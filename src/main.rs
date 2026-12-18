@@ -29,6 +29,8 @@ mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 mod gfx;
 mod icons;
+#[cfg(target_os = "windows")]
+mod winprint;
 mod kinds;
 mod legacy;
 mod model;
@@ -62,6 +64,19 @@ fn main() -> eframe::Result {
     while let Some(a) = args.next() {
         if a == "--screenshot" {
             screenshot = args.next().map(PathBuf::from);
+        } else if a == "--print-test" {
+            // printcraft --print-test ["Printer name"]
+            let printer = args.next().map(|s| s.to_string_lossy().into_owned());
+            std::process::exit(match cli::print_test(printer) {
+                Ok(msg) => {
+                    println!("{msg}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            });
         } else if a == "--export" {
             // printcraft --export <project> <out.png|out.pdf>
             let (Some(src), Some(dst)) = (args.next(), args.next()) else {

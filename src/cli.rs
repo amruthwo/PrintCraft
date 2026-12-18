@@ -19,6 +19,22 @@ pub fn load(path: &Path) -> Result<Project, String> {
     }
 }
 
+/// Prints the printer test page (CI and troubleshooting). PRINTCRAFT_PRINT_TO_FILE
+/// sends a Windows printout to a file instead of paper.
+pub fn print_test(printer: Option<String>) -> Result<String, String> {
+    let p = crate::export::test_page();
+    let fonts = FontBook::new();
+    for _ in 0..50 {
+        if !fonts.scanning() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let pics = PictureCache::default();
+    let o = crate::export::PrintOptions { printer, dpi: 300.0, ..Default::default() };
+    crate::export::print_with(&p, &fonts, &pics, &o)
+}
+
 pub fn export(src: PathBuf, dst: PathBuf) -> Result<String, String> {
     let p = load(&src)?;
     let fonts = FontBook::new();

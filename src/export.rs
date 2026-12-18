@@ -382,12 +382,9 @@ pub fn printers() -> Vec<String> {
     }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "Get-Printer | Select-Object -ExpandProperty Name"]).creation_flags(0x0800_0000).output();
-        if let Ok(o) = out {
-            return String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        }
+        crate::winprint::printers()
     }
+    #[cfg(not(target_os = "windows"))]
     Vec::new()
 }
 
@@ -429,6 +426,19 @@ pub fn print_with(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintO
         crate::platform::save_file("PrintCraft printout.pdf", &[("PDF", &["pdf"])], |_| pdf_bytes(p, fonts, pics, o))?;
         return Ok("Your printout was downloaded as a PDF. Open it and print from there.".into());
     }
+    // Windows: straight to the printer; the PDF viewer is only a fallback.
+    #[cfg(target_os = "windows")]
+    let direct_failed = {
+        let all = arranged_sheets(p, o);
+        let mut picked: Vec<&Sheet> = all.iter().enumerate().filter(|(i, _)| o.sheets.is_empty() || o.sheets.contains(i)).map(|(_, s)| s).collect();
+        if o.reverse {
+            picked.reverse();
+        }
+        match crate::winprint::print(&picked, o, "printout", |s, ppi| finished_sheet(p, s, fonts, pics, &PrintOptions { dpi: ppi, ..o.clone() })) {
+            Ok(msg) => return Ok(msg),
+            Err(e) => e,
+        }
+    };
     #[cfg(not(target_arch = "wasm32"))]
     {
         let path: PathBuf = std::env::temp_dir().join(format!("printcraft-print-{}.pdf", std::process::id()));
@@ -455,7 +465,7 @@ pub fn print_with(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintO
         {
             use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(&path).creation_flags(0x0800_0000).spawn();
-            Ok("Your printout opened in the PDF viewer; print it from there.".into())
+            Ok(format!("{direct_failed} Your printout opened in the PDF viewer instead; print it from there."))
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "windows")))]
         {

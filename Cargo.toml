@@ -45,6 +45,11 @@ sha2 = "0.10"
 tao = "0.37.3"
 wry = "0.57.3"
 
+# Printing straight to the printer on Windows (src/winprint.rs). Same version
+# the clipboard crate already uses, so nothing new is compiled.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
 

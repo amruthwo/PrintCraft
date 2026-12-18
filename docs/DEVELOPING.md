@@ -141,6 +141,7 @@ which problem reports attach.
 | `WGPU_BACKEND` | `dx12`, `gl`, `vulkan`, `metal`: which backends to try |
 | `PRINTCRAFT_TEST_CRASH` | abort just before the window opens in automatic mode (tests the recovery) |
 | `PRINTCRAFT_TEST_QUIT` | close as soon as the window is up |
+| `PRINTCRAFT_PRINT_TO_FILE` | Windows: send a printout to this file instead of paper (used with `printcraft --print-test "Microsoft Print to PDF"`) |
 
 Windows builds link the C runtime statically (`.cargo/config.toml`), so they
 don't need the Visual C++ Redistributable; CI checks this.
