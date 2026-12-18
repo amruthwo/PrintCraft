@@ -50,6 +50,23 @@ jobs:
           cargo packager --release --formats deb,appimage --target ${{ matrix.target }} || true
           cargo generate-rpm --target ${{ matrix.target }} -o dist/ || true
           find target -maxdepth 4 \( -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' \) -exec cp -n {} dist/ \;
+          # Newer appimagetool refuses the AppDir because the packager leaves AppRun
+          # as 0744. linuxdeploy has already filled the AppDir by then, so fix the
+          # modes and pack it with appimagetool directly.
+          appdir=dist/.cargo-packager/appimage/printcraft.AppDir
+          if ! ls dist/*.AppImage >/dev/null 2>&1 && [ -d "$appdir" ]; then
+            arch=$(uname -m)
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+            chmod -R a+rX "$appdir"
+            chmod a+rx "$appdir/AppRun"
+            curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage"
+            chmod +x appimagetool
+            ARCH=$arch ./appimagetool --appimage-extract-and-run "$appdir" "dist/printcraft_${version}_${arch}.AppImage"
+          fi
+          # never ship a release with a package quietly missing
+          for kind in deb rpm AppImage; do
+            ls dist/*.$kind >/dev/null 2>&1 || { echo "::error::No .$kind was made"; exit 1; }
+          done
       # files only: packaging leaves work folders (AppDirs) in dist/ that shouldn't be uploaded
       - uses: actions/upload-artifact@v4
         with:
