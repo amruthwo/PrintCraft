@@ -207,6 +207,12 @@ mod imp {
         arboard::Clipboard::new().ok()?.get_text().ok()
     }
 
+    /// Files copied in the file manager (Windows File Explorer puts no text
+    /// beside them).
+    pub fn clipboard_files() -> Vec<PathBuf> {
+        arboard::Clipboard::new().ok().and_then(|mut c| c.get().file_list().ok()).unwrap_or_default()
+    }
+
     /// A picture on the clipboard: width, height, RGBA.
     pub fn clipboard_image() -> Option<(u32, u32, Vec<u8>)> {
         let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
@@ -419,6 +425,10 @@ mod imp {
     /// (Ctrl+V), which egui handles for text boxes.
     pub fn clipboard_text() -> Option<String> {
         None
+    }
+
+    pub fn clipboard_files() -> Vec<PathBuf> {
+        Vec::new()
     }
 
     pub fn clipboard_image() -> Option<(u32, u32, Vec<u8>)> {

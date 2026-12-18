@@ -93,6 +93,10 @@ packs, My Art, the Google Images window, online fonts and AI pictures need the d
 The installers aren't code-signed. On **Windows**, SmartScreen may say "Windows protected your PC": choose
 *More info → Run anyway*. On **macOS**, right-click the app and choose *Open* the first time.
 
+On older computers, if PrintCraft's window flickers, looks scrambled, or doesn't open, PrintCraft switches to
+**safe drawing** (no graphics chip needed) by itself. You can also choose it under *Settings → Troubleshooting*,
+which also has a start-up log to include when you report a problem.
+
 On Linux, the Google Images window needs WebKitGTK 4.1 (the `.deb`, `.rpm` and Flatpak bring it along). Without it,
 the search opens in your web browser instead, and PrintCraft picks up pictures you copy there.
 
@@ -155,7 +159,8 @@ very welcome.
 ### Where your things are kept
 
 * Designs go wherever you save them.
-* **My Art** is a plain folder, `Pictures/PrintCraft Art`, that you can open and tidy yourself.
+* **My Art** is a plain folder, `Pictures/PrintCraft Art`, that you can open and tidy yourself. You can also
+  right-click a picture in the Pictures window's My Art tab to delete it.
 * Settings, downloaded fonts and safety copies live in PrintCraft's own data folder
   (`%APPDATA%\PrintCraft\PrintCraft` on Windows, `~/Library/Application Support/org.PrintCraft.PrintCraft` on
   macOS, `~/.config/printcraft` and `~/.local/share/printcraft` on Linux; in the browser version, the browser's

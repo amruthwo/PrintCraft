@@ -58,3 +58,16 @@ pub fn open_folder() {
     let _ = std::fs::create_dir_all(&d);
     crate::platform::open_path(&d);
 }
+
+/// Delete a picture from My Art, with its credit note. Only files inside the
+/// My Art folder can be deleted this way.
+pub fn delete(path: &std::path::Path) -> Result<(), String> {
+    let d = dir().canonicalize().map_err(|e| e.to_string())?;
+    let p = path.canonicalize().map_err(|e| e.to_string())?;
+    if p.parent() != Some(d.as_path()) {
+        return Err("That picture isn't in the My Art folder.".into());
+    }
+    std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(p.with_extension("credit.txt"));
+    Ok(())
+}

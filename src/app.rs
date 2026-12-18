@@ -249,6 +249,10 @@ pub struct App {
     pub picture_words: String,
     /// Text that came with the last paste (browser version).
     pub pasted_text: Option<String>,
+    /// When the last paste happened (seconds, egui time).
+    pub last_paste: f64,
+    /// The section showing in Settings.
+    pub settings_section: usize,
     /// The daily update check running in the background.
     pub update_job: Option<crate::update::Slot>,
     /// Opening the problem report: 2 = wait a frame for menus to close,
@@ -334,6 +338,8 @@ impl App {
             scroll_to: None,
             picture_words: String::new(),
             pasted_text: None,
+            last_paste: -10.0,
+            settings_section: 0,
             update_job: None,
             report_stage: 0,
             report_shot: Default::default(),
@@ -373,6 +379,11 @@ impl App {
                 }
                 Ok("update") => app.dialogs.push(Dialog::Update(Box::new(crate::update::UpdateState::checking(ctx)))),
                 Ok("new") => app.dialogs.push(Dialog::new_project()),
+                // settings or settings:<section number>
+                Ok(v) if v.starts_with("settings") => {
+                    app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
+                    app.dialogs.push(Dialog::Settings);
+                }
                 Ok("new-calendar") => {
                     let mut d = Dialog::new_project();
                     if let Dialog::NewProject { kind, landscape, .. } = &mut d {
@@ -524,6 +535,13 @@ impl App {
             let look = TextLook { size: 16.0, ..Default::default() };
             let lines = t.lines().count().max(1) as f32;
             self.add_item(4.0, (lines * 0.3).clamp(0.5, 6.0), Content::Text { text: t, look, shape: None, fit: false, runs: Vec::new() });
+            return true;
+        }
+        let files: Vec<PathBuf> = crate::platform::clipboard_files().into_iter().filter(|f| f.is_file()).collect();
+        if !files.is_empty() {
+            for f in files {
+                self.add_file(f, ctx);
+            }
             return true;
         }
         if let Some(t) = crate::platform::clipboard_text() {

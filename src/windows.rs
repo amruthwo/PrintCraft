@@ -336,101 +336,169 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
     Some(open && !close)
 }
 
+/// Settings: sections down the left, each setting in its own card with a
+/// line saying what it does.
 fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
-    window("Settings").open(open).default_size([520.0, 560.0]).show(ctx, |ui| {
-        let s = &mut app.settings;
+    use crate::icons::Icon;
+    let desktop = !crate::platform::WEB;
+    let sections: Vec<(Icon, &str)> = [
+        (Icon::Sun, "Look"),
+        (Icon::New, "Pages"),
+        (Icon::Wand, "Lining Up"),
+        (Icon::Save, "Safety"),
+        (Icon::Picture, "Pictures"),
+        (Icon::Cloud, "Updates"),
+        (Icon::Help, "Troubleshooting"),
+    ]
+    .into_iter()
+    .filter(|(_, n)| desktop || !matches!(*n, "Updates" | "Troubleshooting"))
+    .collect();
+    app.settings_section = app.settings_section.min(sections.len() - 1);
+    let pal = crate::theme::palette(app.settings.look);
+    window("Settings").open(open).default_size([780.0, 540.0]).show(ctx, |ui| {
         let mut changed = false;
         let mut refit = false;
         let mut check_now = false;
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Look");
-            ui.horizontal(|ui| {
-                ui.label("Theme:");
-                changed |= ui.checkbox(&mut s.follow_system, "Same as my computer").changed();
-                let mut look = s.look;
-                changed |= ui.radio_value(&mut look, crate::theme::Look::Light, "Light").changed();
-                changed |= ui.radio_value(&mut look, crate::theme::Look::Dark, "Dark").changed();
-                if look != s.look {
-                    s.follow_system = false;
-                    s.look = look;
-                    crate::theme::apply(ctx, look);
+        egui::Panel::left("settings-sections").resizable(false).exact_size(190.0).show(ui, |ui| {
+            ui.add_space(4.0);
+            for (k, (icon, name)) in sections.iter().enumerate() {
+                let on = app.settings_section == k;
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(176.0, 42.0), egui::Sense::click());
+                let v = ui.visuals();
+                if on {
+                    ui.painter().rect_filled(r, 8.0, pal.accent);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(r, 8.0, v.widgets.hovered.weak_bg_fill);
                 }
-            });
-            ui.horizontal(|ui| {
-                ui.label("Layout:");
-                changed |= ui.radio_value(&mut s.modern, false, "Classic (tool panel and toolbars)").changed();
-                changed |= ui.radio_value(&mut s.modern, true, "Modern (side bar with big buttons)").changed();
-            });
-            changed |= ui.checkbox(&mut s.show_rulers, "Show rulers").changed();
-            ui.add_space(8.0);
-            ui.heading("Pages");
-            let was = (s.legacy_pages, s.tile_pages);
-            changed |= ui.checkbox(&mut s.legacy_pages, "Legacy Pages (one page at a time, page buttons along the bottom)").changed();
-            ui.add_enabled_ui(!s.legacy_pages, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Show pages:");
-                    changed |= ui.radio_value(&mut s.tile_pages, false, "In a list, one above the other").changed();
-                    changed |= ui.radio_value(&mut s.tile_pages, true, "Side by side").changed();
-                });
-            });
-            refit |= was != (s.legacy_pages, s.tile_pages);
-            ui.add_space(8.0);
-            ui.heading("Page guides");
-            changed |= ui.checkbox(&mut s.show_printable, "Show the printable area (dotted line)").changed();
-            ui.horizontal(|ui| {
-                ui.label("Printer can't reach the outer");
-                changed |= crate::widgets::number(ui, &mut s.printable_margin, 0.0..=1.0, 0.01, |d| d.speed(0.01).suffix(" in")).changed();
-                ui.label("of the paper");
-            });
-            ui.label(RichText::new("Not sure? Print a test page from the Print window.").weak().size(12.0));
-            ui.add_space(8.0);
-            ui.heading("Snapping");
-            changed |= crate::widgets::slider(ui, &mut s.snap_strength, 0.0..=20.0, |s| s.text("How strongly things line up (0 = off)")).changed();
-            changed |= ui.checkbox(&mut s.snap_grid, "Also snap to ruler marks (1/16 inch)").changed();
-            changed |= ui.checkbox(&mut s.show_guides, "Show guidelines (click a ruler to add one; they never print)").changed();
-            ui.label(RichText::new("Hold Alt while dragging to move freely.").weak().size(12.0));
-            ui.add_space(8.0);
-            ui.heading("Safety");
-            ui.horizontal(|ui| {
-                ui.label("Save a safety copy every");
-                changed |= crate::widgets::number(ui, &mut s.autosave_minutes, 1..=30, 1.0, |d| d).changed();
-                ui.label("minutes");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Undo can go back");
-                changed |= crate::widgets::number(ui, &mut s.undo_steps, crate::effects::UNDO_MINIMUM..=500, 1.0, |d| d).changed();
-                ui.label("steps");
-            });
-            ui.add_space(8.0);
-            ui.heading("Pictures");
-            ui.horizontal(|ui| {
-                ui.label(format!("My Art folder: {}", crate::library::dir().display()));
-            });
-            if ui.button("Open My Art Folder").on_hover_text("Rename, delete or add pictures there").clicked() {
-                crate::library::open_folder();
-            }
-            if !crate::platform::WEB {
-                ui.add_space(8.0);
-                ui.heading("Updates");
-                ui.label(format!("You have PrintCraft {}.", crate::update::current_version()));
-                changed |= ui.checkbox(&mut s.check_updates, "Look for a new version once a day").changed();
-                if ui.button("Check Now").clicked() {
-                    check_now = true;
+                let ink = if on { pal.accent_text } else { v.text_color() };
+                let icon_r = egui::Rect::from_center_size(r.left_center() + egui::vec2(24.0, 0.0), egui::vec2(24.0, 24.0));
+                crate::icons::paint(ui.painter(), icon_r, *icon, ink);
+                ui.painter().text(r.left_center() + egui::vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, *name, egui::FontId::proportional(15.5), ink);
+                if resp.clicked() {
+                    app.settings_section = k;
                 }
+                ui.add_space(4.0);
             }
-            ui.add_space(8.0);
-            ui.heading("AI pictures");
-            ui.horizontal(|ui| {
-                ui.label("Service:");
-                changed |= ui.radio_value(&mut s.ai_provider, String::new(), "Google Gemini").changed();
-                changed |= ui.radio_value(&mut s.ai_provider, "openai".to_string(), "OpenAI").changed();
-            });
-            ui.horizontal(|ui| {
-                ui.label("Key:");
-                changed |= ui.add(egui::TextEdit::singleline(&mut s.ai_key).password(true).desired_width(260.0)).changed();
-                if ui.button("Remove").clicked() {
-                    s.ai_key.clear();
-                    changed = true;
+        });
+        let section = sections[app.settings_section].1;
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(2.0);
+                ui.label(RichText::new(section).size(22.0).strong());
+                ui.add_space(10.0);
+                let s = &mut app.settings;
+                match section {
+                    "Look" => {
+                        card(ui, "Light or dark", "How PrintCraft's own windows look. Your projects always print in their real colors.", |ui| {
+                            changed |= ui.checkbox(&mut s.follow_system, "Same as my computer").changed();
+                            ui.add_enabled_ui(!s.follow_system, |ui| {
+                                ui.horizontal(|ui| {
+                                    let mut look = s.look;
+                                    changed |= ui.radio_value(&mut look, crate::theme::Look::Light, "Light").changed();
+                                    ui.add_space(12.0);
+                                    changed |= ui.radio_value(&mut look, crate::theme::Look::Dark, "Dark").changed();
+                                    if look != s.look {
+                                        s.look = look;
+                                        crate::theme::apply(ctx, look);
+                                    }
+                                });
+                            });
+                        });
+                        card(ui, "Layout", "Where the tools are.", |ui| {
+                            changed |= ui.radio_value(&mut s.modern, false, "Classic: a tool panel on the left and toolbars along the top").changed();
+                            ui.add_space(4.0);
+                            changed |= ui.radio_value(&mut s.modern, true, "Modern: a side bar with big buttons").changed();
+                        });
+                        card(ui, "Rulers", "Inch marks along the top and left of the page.", |ui| {
+                            changed |= ui.checkbox(&mut s.show_rulers, "Show rulers").changed();
+                        });
+                    }
+                    "Pages" => {
+                        card(ui, "Showing pages", "For projects with more than one page, like cards and calendars.", |ui| {
+                            let was = (s.legacy_pages, s.tile_pages);
+                            let mut how = if s.legacy_pages { 2 } else if s.tile_pages { 1 } else { 0 };
+                            changed |= ui.radio_value(&mut how, 0, "Every page, one above the other").changed();
+                            ui.add_space(4.0);
+                            changed |= ui.radio_value(&mut how, 1, "Every page, side by side").changed();
+                            ui.add_space(4.0);
+                            changed |= ui.radio_value(&mut how, 2, "One page at a time, with page buttons along the bottom").changed();
+                            s.legacy_pages = how == 2;
+                            s.tile_pages = how == 1;
+                            refit |= was != (s.legacy_pages, s.tile_pages);
+                        });
+                        card(ui, "Printable area", "Most home printers can't print right up to the edge of the paper. A dotted line shows where printing stops.", |ui| {
+                            changed |= ui.checkbox(&mut s.show_printable, "Show the dotted line").changed();
+                            ui.horizontal(|ui| {
+                                ui.label("My printer leaves");
+                                changed |= crate::widgets::number(ui, &mut s.printable_margin, 0.0..=1.0, 0.01, |d| d.speed(0.01).suffix(" in")).changed();
+                                ui.label("blank at the edges");
+                            });
+                            hint(ui, "Not sure? Print a test page from the Print window.");
+                        });
+                    }
+                    "Lining Up" => {
+                        card(ui, "Snapping", "While you drag, things pull toward the page edges, the middle and each other, so they line up neatly.", |ui| {
+                            changed |= crate::widgets::slider(ui, &mut s.snap_strength, 0.0..=20.0, |s| s.text("Strength (0 = off)")).changed();
+                            ui.add_space(4.0);
+                            changed |= ui.checkbox(&mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
+                            hint(ui, "Hold Alt while dragging to move freely.");
+                        });
+                        card(ui, "Guidelines", "Click a ruler to add a line you can line things up against. Guidelines never print.", |ui| {
+                            changed |= ui.checkbox(&mut s.show_guides, "Show guidelines").changed();
+                        });
+                    }
+                    "Safety" => {
+                        card(ui, "Safety copies", "If PrintCraft or the computer stops unexpectedly, your work is offered back the next time you start.", |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Save a safety copy every");
+                                changed |= crate::widgets::number(ui, &mut s.autosave_minutes, 1..=30, 1.0, |d| d).changed();
+                                ui.label("minutes");
+                            });
+                        });
+                        card(ui, "Undo", "How many changes Edit > Undo (Ctrl+Z) can take back.", |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Remember the last");
+                                changed |= crate::widgets::number(ui, &mut s.undo_steps, crate::effects::UNDO_MINIMUM..=500, 1.0, |d| d).changed();
+                                ui.label("changes");
+                            });
+                        });
+                    }
+                    "Pictures" => {
+                        card(ui, "My Art", "Pictures you saved for reuse. In the Pictures window, right-click one to delete it.", |ui| {
+                            if desktop {
+                                hint(ui, &format!("Folder: {}", crate::library::dir().display()));
+                                if ui.button("Open the My Art folder").clicked() {
+                                    crate::library::open_folder();
+                                }
+                            }
+                        });
+                        card(ui, "AI pictures", "Tools > AI Pictures draws a picture from a description. It needs a key from one of these services.", |ui| {
+                            ui.horizontal(|ui| {
+                                changed |= ui.radio_value(&mut s.ai_provider, String::new(), "Google Gemini").changed();
+                                ui.add_space(12.0);
+                                changed |= ui.radio_value(&mut s.ai_provider, "openai".to_string(), "OpenAI").changed();
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Key:");
+                                changed |= ui.add(egui::TextEdit::singleline(&mut s.ai_key).password(true).desired_width(260.0)).changed();
+                                if ui.button("Remove").clicked() {
+                                    s.ai_key.clear();
+                                    changed = true;
+                                }
+                            });
+                            hint(ui, "Your key stays on this computer.");
+                        });
+                    }
+                    "Updates" => {
+                        card(ui, "New versions", &format!("You have PrintCraft {}.", crate::update::current_version()), |ui| {
+                            changed |= ui.checkbox(&mut s.check_updates, "Look for a new version once a day").changed();
+                            ui.add_space(4.0);
+                            if ui.button("Check Now").clicked() {
+                                check_now = true;
+                            }
+                        });
+                    }
+                    _ => troubleshooting(ui),
                 }
             });
         });
@@ -446,6 +514,54 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
         }
     });
 }
+
+/// One setting: a title, a line saying what it does, then its controls.
+fn card(ui: &mut egui::Ui, title: &str, about: &str, add: impl FnOnce(&mut egui::Ui)) {
+    // Outlined rather than filled, so sliders and boxes look as they do elsewhere.
+    let v = ui.visuals();
+    let (fill, edge) = (v.window_fill, v.widgets.noninteractive.bg_stroke.color);
+    egui::Frame::new().fill(fill).stroke(egui::Stroke::new(1.0, edge)).corner_radius(10.0).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(title).size(16.0).strong());
+        if !about.is_empty() {
+            ui.label(RichText::new(about).weak());
+        }
+        ui.add_space(8.0);
+        add(ui);
+    });
+    ui.add_space(12.0);
+}
+
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(2.0);
+    ui.label(RichText::new(text).weak().size(12.0));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn troubleshooting(ui: &mut egui::Ui) {
+    use crate::gfx::Mode;
+    card(ui, "Drawing the window", "If PrintCraft's window flickers, shows scrambled pictures, or closes as it starts, try safe drawing. It doesn't use the graphics chip, so it's a little slower.", |ui| {
+        let mut mode = crate::gfx::saved();
+        let was = mode;
+        ui.radio_value(&mut mode, Mode::Auto, "Automatic (recommended)");
+        ui.add_space(4.0);
+        ui.radio_value(&mut mode, Mode::Software, "Safe drawing");
+        if mode != was {
+            crate::gfx::save(mode);
+        }
+        hint(ui, "Takes effect the next time PrintCraft starts. PrintCraft also switches to safe drawing by itself if its window fails to open.");
+    });
+    card(ui, "Start-up log", "Notes about how PrintCraft started: the graphics chip, its driver, and anything that went wrong. Help > Report a Problem includes it.", |ui| {
+        if let Some(p) = crate::gfx::log_path()
+            && ui.button("Open the start-up log").clicked()
+        {
+            crate::platform::open_path(&p);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn troubleshooting(_ui: &mut egui::Ui) {}
 
 fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut bool) {
     let mut add = false;

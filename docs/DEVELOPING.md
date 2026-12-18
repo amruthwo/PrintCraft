@@ -115,13 +115,35 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_LAYOUT` | `modern` |
 | `PRINTCRAFT_PAGES` | `legacy` (one page at a time) or `tiled` (side by side) |
 | `PRINTCRAFT_LOOK` | `dark` |
-| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
+| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
 
 `printcraft --design-sheet out.png` draws every ready-made design on one
 picture, for checking them after a change.
 
 `printcraft --export <project> <out.pdf|out.png>` converts without a window,
 which is handy for checking how an older project file is read.
+
+## Graphics and starting up
+
+`gfx.rs` chooses how the window is drawn. Windows never uses Vulkan (an older
+Intel driver crashed the whole program while Vulkan started): Direct3D 12,
+then OpenGL, then software (WARP) when there's no usable graphics chip. A
+`graphics-starting` note is written in the data folder just before the window
+opens and removed after three frames; a start that finds it switches to
+software drawing and saves that. On Windows a watcher process starts the
+real one and relaunches it with software drawing if it exits before drawing,
+so the first start already recovers. Everything is logged to `startup.log`,
+which problem reports attach.
+
+| Variable | Effect |
+|---|---|
+| `PRINTCRAFT_GRAPHICS` | `software` or `auto`, overriding Settings (and skipping the watcher) |
+| `WGPU_BACKEND` | `dx12`, `gl`, `vulkan`, `metal`: which backends to try |
+| `PRINTCRAFT_TEST_CRASH` | abort just before the window opens in automatic mode (tests the recovery) |
+| `PRINTCRAFT_TEST_QUIT` | close as soon as the window is up |
+
+Windows builds link the C runtime statically (`.cargo/config.toml`), so they
+don't need the Visual C++ Redistributable; CI checks this.
 
 ## Updates
 

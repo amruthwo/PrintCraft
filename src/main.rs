@@ -26,6 +26,8 @@ mod chrome;
 mod dialogs;
 mod export;
 mod fonts;
+#[cfg(not(target_arch = "wasm32"))]
+mod gfx;
 mod icons;
 mod kinds;
 mod legacy;
@@ -110,6 +112,16 @@ fn main() -> eframe::Result {
         }
     }
 
+    // Windows: a watcher makes sure a crashing graphics driver can't stop
+    // PrintCraft from starting (see gfx.rs).
+    #[cfg(target_os = "windows")]
+    if screenshot.is_none()
+        && let Some(code) = gfx::watch()
+    {
+        std::process::exit(code);
+    }
+    let graphics = gfx::choose();
+
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon_light.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("PrintCraft")
@@ -124,6 +136,7 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(icon);
     }
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    gfx::configure(&mut options, graphics);
     if screenshot.is_some() {
         options.viewport = options.viewport.with_active(false);
         #[cfg(target_os = "windows")]
@@ -138,7 +151,14 @@ fn main() -> eframe::Result {
             }));
         }
     }
-    eframe::run_native("PrintCraft", options, Box::new(move |cc| Ok(Box::new(Shell::new(cc, screenshot, open)))))
+    if screenshot.is_none() {
+        gfx::starting(graphics);
+    }
+    let result = eframe::run_native("PrintCraft", options, Box::new(move |cc| Ok(Box::new(Shell::new(cc, screenshot, open)))));
+    if let Err(e) = &result {
+        gfx::log(&format!("The window couldn't open: {e}"));
+    }
+    result
 }
 
 /// The browser version: draws into the page's `printcraft` canvas (see
@@ -175,6 +195,8 @@ struct Shell {
     icon_dark: Option<egui::TextureHandle>,
     /// The look the window icon was last set for.
     shown_look: Option<theme::Look>,
+    /// Frames drawn so far, until the window counts as started (gfx.rs).
+    frames: u32,
 }
 
 impl Shell {
@@ -254,12 +276,18 @@ impl Shell {
                         self.app.pasted_text = Some(t.clone());
                         paste = true;
                     }
-                    // Pictures on the clipboard don't come as a Paste event.
+                    // A copied picture with no text beside it (Windows: Copy
+                    // Image in a web browser, the Snipping Tool).
+                    egui::Event::PasteImage(_) if !typing => paste = true,
                     egui::Event::Key { key: Key::V, pressed: true, modifiers, .. } if !typing && modifiers.command => paste = true,
+                    // Copied files (File Explorer) bring no paste event at
+                    // all, so letting go of Ctrl+V pastes if nothing did.
+                    egui::Event::Key { key: Key::V, pressed: false, modifiers, .. } if !typing && modifiers.command && i.time - self.app.last_paste > 1.0 => paste = true,
                     _ => {}
                 }
             }
             if paste {
+                self.app.last_paste = i.time;
                 acts.push(Act::Paste);
             }
         });
@@ -360,7 +388,7 @@ impl Shell {
         };
         let icon_dark = load(include_bytes!("../assets/icon_dark.png"), "app-icon-dark");
         let icon = load(include_bytes!("../assets/icon_light.png"), "app-icon");
-        Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None }
+        Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
     }
 
     /// Files dropped in the browser are read there, then arrive with the
@@ -439,6 +467,18 @@ impl Shell {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.frames < 3 {
+            self.frames += 1;
+            if self.frames == 3 {
+                gfx::started();
+                if gfx::quit_when_up() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            } else {
+                ctx.request_repaint();
+            }
+        }
         // Follow the computer's light/dark setting when asked to.
         if self.app.settings.follow_system
             && self.app.screenshot.is_none()

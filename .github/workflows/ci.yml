@@ -41,3 +41,44 @@ jobs:
         if: ${{ matrix.linux }}
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev
       - run: cargo check --locked --target ${{ matrix.target }}
+
+  # Windows on a computer without a graphics chip (like GitHub's), which
+  # also stands in for an old one: the window must open with software
+  # drawing, and a start that crashes must recover by itself.
+  windows-start:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - name: Needs no Visual C++ Redistributable
+        shell: pwsh
+        run: |
+          if (Select-String -Path target/release/printcraft.exe -Pattern 'VCRUNTIME140.dll' -SimpleMatch -Quiet) {
+            Write-Error "printcraft.exe depends on VCRUNTIME140.dll"; exit 1
+          }
+      - name: The window opens
+        shell: pwsh
+        run: |
+          $p = Start-Process target/release/printcraft.exe -ArgumentList '--screenshot','shot.png' -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Error "timed out"; exit 1 }
+          if (-not (Test-Path shot.png)) { Write-Error "no screenshot"; exit 1 }
+      - name: A start that crashes recovers with software drawing
+        shell: pwsh
+        run: |
+          $env:PRINTCRAFT_TEST_CRASH = '1'
+          $env:PRINTCRAFT_TEST_QUIT = '1'
+          $p = Start-Process target/release/printcraft.exe -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Error "watcher timed out"; exit 1 }
+          Start-Sleep -Seconds 10
+          $log = Get-ChildItem -Recurse -Path $env:APPDATA, $env:LOCALAPPDATA -Filter startup.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $log) { Write-Error "no startup.log"; exit 1 }
+          Get-Content $log.FullName
+          $text = Get-Content -Raw $log.FullName
+          if ($text -notmatch 'trying again with software drawing') { Write-Error "no retry"; exit 1 }
+          if ($text -notmatch '(?s)software drawing\..*The window is up\.') { Write-Error "window never came up"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-start
+          path: shot.png

@@ -1,0 +1,4 @@
+# Windows: build Microsoft's C runtime into the .exe, so computers without
+# the Visual C++ Redistributable can still run PrintCraft.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

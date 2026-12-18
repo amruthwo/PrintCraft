@@ -195,6 +195,14 @@ impl ReportState {
         if self.include_project {
             files.push((format!("{}.pcraft", app.display_name()), app.doc.to_json()?));
         }
+        // How the last starts went (graphics chip, driver, crashes).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let log = crate::gfx::log_tail(200);
+            if !log.is_empty() {
+                files.push(("startup.log".into(), log.into_bytes()));
+            }
+        }
         if crate::platform::WEB {
             for (name, bytes) in files.iter().skip(1) {
                 crate::platform::save_file(&format!("PrintCraft report {name}"), &[], |_| Ok(bytes.clone()))?;

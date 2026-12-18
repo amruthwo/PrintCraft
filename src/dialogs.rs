@@ -92,6 +92,8 @@ pub struct GalleryState {
     /// Also save picked pictures to My Art.
     pub keep: bool,
     pub mine: Vec<std::path::PathBuf>,
+    /// A My Art picture waiting for "Delete it?" to be answered.
+    pub forget: Option<std::path::PathBuf>,
     pub searched: bool,
 }
 
@@ -198,6 +200,7 @@ impl Dialog {
             clip_poll: -10.0,
             clip_pic: None,
             clip_url: None,
+            forget: None,
             in_browser: false,
             keep: false,
             mine: crate::library::list(),
@@ -1296,6 +1299,33 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
 
 fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut bool, close: &mut bool) {
     const PER_PAGE: usize = 48;
+    if let Some(path) = g.forget.clone() {
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("this picture").to_string();
+        let mut keep_open = true;
+        let mut answered = false;
+        window("Delete from My Art?").open(&mut keep_open).resizable(false).collapsible(false).order(egui::Order::Foreground).show(ctx, |ui| {
+            ui.label(format!("Delete “{name}” from My Art?"));
+            ui.label(RichText::new("Projects that already use it keep their copy.").weak().size(12.0));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new("Delete").strong()).min_size(egui::vec2(90.0, 28.0))).clicked() {
+                    match crate::library::delete(&path) {
+                        Ok(()) => app.notify(format!("Deleted “{name}” from My Art."), ctx),
+                        Err(e) => app.notify(format!("Couldn't delete “{name}”: {e}"), ctx),
+                    }
+                    g.mine = crate::library::list();
+                    g.thumbs.retain(|k, _| *k < 1_000_000_000);
+                    answered = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    answered = true;
+                }
+            });
+        });
+        if answered || !keep_open {
+            g.forget = None;
+        }
+    }
     window("Pictures").open(open).default_size([900.0, 620.0]).show(ctx, |ui| {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut g.tab, 1, RichText::new("Google Images").size(15.0));
@@ -1321,7 +1351,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
             });
             if g.tab == 2 {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Pictures you saved for reuse. They live in a normal folder, so you can rename or delete them there.").weak().size(12.0));
+                ui.label(RichText::new("Pictures you saved for reuse. Click one to add it; right-click one to delete it.").weak().size(12.0));
                 if ui.button("Open My Art Folder").clicked() {
                     crate::library::open_folder();
                 }
@@ -1426,7 +1456,19 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                                 g.thumbs.insert(key, tex);
                             }
                             let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Picture").to_string();
-                            if tile(ui, g.thumbs.get(&key).and_then(|t| t.as_ref()), &title).clicked() {
+                            let r = tile(ui, g.thumbs.get(&key).and_then(|t| t.as_ref()), &title);
+                            let mut add = r.clicked();
+                            r.context_menu(|ui| {
+                                if ui.button("➕  Add to my project").clicked() {
+                                    add = true;
+                                    ui.close();
+                                }
+                                if ui.button("🗑  Delete from My Art…").clicked() {
+                                    g.forget = Some(path.clone());
+                                    ui.close();
+                                }
+                            });
+                            if add {
                                 app.add_file(path.clone(), ctx);
                                 *close = true;
                             }
