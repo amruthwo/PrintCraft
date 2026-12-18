@@ -162,6 +162,8 @@ jobs:
             lipo -info "$APP/Contents/MacOS/$BIN"
           done
           cp packaging/icons/printcraft.icns "$APP/Contents/Resources/printcraft.icns"
+          # Older project types (src/kinds.rs, legacy_extension) are "Alternate":
+          # PrintCraft is offered in Open With without becoming the default.
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -181,6 +183,12 @@ jobs:
               <key>CFBundleTypeName</key><string>PrintCraft design</string>
               <key>CFBundleTypeExtensions</key><array><string>pcraft</string></array>
               <key>CFBundleTypeRole</key><string>Editor</string>
+              <key>LSHandlerRank</key><string>Owner</string>
+            </dict><dict>
+              <key>CFBundleTypeName</key><string>Older project</string>
+              <key>CFBundleTypeExtensions</key><array><string>sig</string><string>ban</string><string>car</string><string>hcr</string><string>cal</string><string>lbl</string><string>env</string><string>biz</string><string>cer</string><string>not</string><string>let</string><string>nws</string><string>bro</string><string>pcr</string><string>fax</string><string>sbp</string><string>sti</string><string>tsh</string></array>
+              <key>CFBundleTypeRole</key><string>Viewer</string>
+              <key>LSHandlerRank</key><string>Alternate</string>
             </dict></array>
           </dict></plist>
           EOF

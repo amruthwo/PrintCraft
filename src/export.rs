@@ -234,6 +234,9 @@ pub struct PrintOptions {
     pub start_at: u32,
     /// Address merge: print a copy for each of these people.
     pub merge: Vec<crate::settings::Contact>,
+    /// Windows: the printer driver's own settings (tray, paper type, quality)
+    /// from "Printer settings…", and which printer they belong to.
+    pub driver: Option<(String, Vec<u8>)>,
 }
 
 impl Default for PrintOptions {
@@ -253,6 +256,7 @@ impl Default for PrintOptions {
             reverse: false,
             start_at: 1,
             merge: Vec::new(),
+            driver: None,
         }
     }
 }

@@ -770,6 +770,15 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
                     }
                 }
             });
+            #[cfg(target_os = "windows")]
+            {
+                let tuned = p.opts.driver.as_ref().is_some_and(|(pr, _)| Some(pr.as_str()) == p.opts.printer.as_deref() || p.opts.printer.is_none());
+                if ui.button(if tuned { "Printer settings… (changed)" } else { "Printer settings…" }).on_hover_text("The printer's own choices: paper tray, paper type, print quality").clicked() {
+                    if let Err(e) = crate::winprint::printer_settings(&mut p.opts, sheets.first()) {
+                        app.toast = Some((e, ctx.input(|i| i.time) + 6.0));
+                    }
+                }
+            }
             crate::widgets::stepper(ui, &mut p.opts.copies, 1, 99, "Copies:");
             ui.add_space(6.0);
             ui.label(RichText::new("What to print").strong());

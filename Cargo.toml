@@ -45,13 +45,17 @@ sha2 = "0.10"
 tao = "0.37.3"
 wry = "0.57.3"
 
-# Printing straight to the printer on Windows (src/winprint.rs). Same version
+# Printing straight to the printer on Windows (src/winprint.rs) and the "Open
+# with" list for older projects (src/winassoc.rs). Same version
 # the clipboard crate already uses, so nothing new is compiled.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
+# Opening files from Finder (src/macopen.rs); the versions the clipboard crate uses.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSURL", "NSString"] }
 
 # Browser build (`trunk build --release web/index.html`, see web/).
 [target.'cfg(target_arch = "wasm32")'.dependencies]

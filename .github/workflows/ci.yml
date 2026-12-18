@@ -77,6 +77,14 @@ jobs:
           $text = Get-Content -Raw $log.FullName
           if ($text -notmatch 'trying again with software drawing') { Write-Error "no retry"; exit 1 }
           if ($text -notmatch '(?s)software drawing\..*The window is up\.') { Write-Error "window never came up"; exit 1 }
+      - name: Offered in "Open with" for older projects, not made the default
+        shell: pwsh
+        run: |
+          $owp = Get-ItemProperty 'HKCU:\Software\Classes\.sig\OpenWithProgids' -ErrorAction SilentlyContinue
+          if (-not $owp -or -not ($owp.PSObject.Properties.Name -contains 'PrintCraft.OlderProject')) { Write-Error "not in Open with for .sig"; exit 1 }
+          $def = (Get-ItemProperty 'HKCU:\Software\Classes\.sig' -ErrorAction SilentlyContinue).'(default)'
+          if ($def) { Write-Error ".sig default was changed to $def"; exit 1 }
+          (Get-ItemProperty 'HKCU:\Software\Classes\PrintCraft.OlderProject\shell\open\command').'(default)'
       - name: Prints straight to a printer
         shell: pwsh
         run: |

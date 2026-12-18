@@ -29,6 +29,10 @@ mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 mod gfx;
 mod icons;
+#[cfg(target_os = "macos")]
+mod macopen;
+#[cfg(target_os = "windows")]
+mod winassoc;
 #[cfg(target_os = "windows")]
 mod winprint;
 mod kinds;
@@ -135,6 +139,10 @@ fn main() -> eframe::Result {
     {
         std::process::exit(code);
     }
+    #[cfg(target_os = "windows")]
+    if screenshot.is_none() {
+        winassoc::offer_for_older_projects();
+    }
     let graphics = gfx::choose();
 
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon_light.png")).ok();
@@ -165,6 +173,10 @@ fn main() -> eframe::Result {
                 b.with_activate_ignoring_other_apps(false);
             }));
         }
+    }
+    #[cfg(target_os = "macos")]
+    if screenshot.is_none() {
+        macopen::install();
     }
     if screenshot.is_none() {
         gfx::starting(graphics);
@@ -403,6 +415,8 @@ impl Shell {
         };
         let icon_dark = load(include_bytes!("../assets/icon_dark.png"), "app-icon-dark");
         let icon = load(include_bytes!("../assets/icon_light.png"), "app-icon");
+        #[cfg(target_os = "macos")]
+        macopen::set_context(&cc.egui_ctx);
         Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
     }
 
@@ -482,6 +496,11 @@ impl Shell {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Files opened from Finder (double-click, Open With, the Dock icon)
+        #[cfg(target_os = "macos")]
+        for path in macopen::take() {
+            self.app.open_path(path);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.frames < 3 {
             self.frames += 1;

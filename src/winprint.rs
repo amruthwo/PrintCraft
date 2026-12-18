@@ -15,6 +15,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::Graphics::Printing::{ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW, PRINTER_HANDLE, PRINTER_INFO_4W};
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 // GetDeviceCaps
 const LOGPIXELSX: i32 = 88;
@@ -24,6 +25,7 @@ const PHYSICALOFFSETY: i32 = 113;
 // DocumentProperties modes
 const DM_OUT_BUFFER: u32 = 2;
 const DM_IN_BUFFER: u32 = 8;
+const DM_IN_PROMPT: u32 = 4;
 // DEVMODE fields
 const DM_ORIENTATION: u32 = 0x0000_0001;
 const DM_PAPERSIZE: u32 = 0x0000_0002;
@@ -118,21 +120,34 @@ impl Drop for Dc {
     }
 }
 
-/// The printer's settings (DEVMODE), with ours applied and checked by the driver.
+/// The printer's settings (DEVMODE) to start from: the ones chosen in
+/// "Printer settings…" for this printer, else the printer's defaults.
 /// Kept as u64s so the record is aligned; DEVMODE has driver data after it.
-fn settings(pr: &Printer, name: &[u16], first: &Sheet, o: &PrintOptions) -> Result<Vec<u64>, String> {
+fn base_settings(pr: &Printer, name: &[u16], name_s: &str, o: &PrintOptions) -> Result<Vec<u64>, String> {
     let size = unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), null_mut(), null(), 0) };
     if size <= 0 {
         return Err(format!("Couldn't read the printer's settings.{}", code()));
     }
     let mut buf = vec![0u64; (size as usize).div_ceil(8)];
-    let dm = buf.as_mut_ptr() as *mut DEVMODEW;
-    if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), dm, null(), DM_OUT_BUFFER) } < 0 {
-        return Err(format!("Couldn't read the printer's settings.{}", code()));
+    match &o.driver {
+        Some((for_printer, bytes)) if for_printer == name_s && bytes.len() <= buf.len() * 8 => {
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.as_mut_ptr() as *mut u8, bytes.len()) };
+        }
+        _ => {
+            if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), buf.as_mut_ptr() as *mut DEVMODEW, null(), DM_OUT_BUFFER) } < 0 {
+                return Err(format!("Couldn't read the printer's settings.{}", code()));
+            }
+        }
     }
-    {
-        let d = unsafe { &mut *dm };
-        let paper = unsafe { &mut d.Anonymous1.Anonymous1 };
+    Ok(buf)
+}
+
+/// Puts PrintCraft's choices into the settings: paper and orientation from
+/// the sheet, copies and two-sided printing from the print window.
+fn apply(buf: &mut [u64], first: Option<&Sheet>, o: &PrintOptions) {
+    let d = unsafe { &mut *(buf.as_mut_ptr() as *mut DEVMODEW) };
+    let paper = unsafe { &mut d.Anonymous1.Anonymous1 };
+    if let Some(first) = first {
         // Our sheets are always described upright; landscape turns them.
         let landscape = first.w > first.h + 0.01;
         let (pw, ph) = if landscape { (first.h, first.w) } else { (first.w, first.h) };
@@ -153,23 +168,70 @@ fn settings(pr: &Printer, name: &[u16], first: &Sheet, o: &PrintOptions) -> Resu
                 d.dmFields &= !DM_PAPERSIZE;
             }
         }
-        paper.dmCopies = o.copies.clamp(1, 999) as i16;
-        d.dmFields |= DM_COPIES;
-        d.dmCollate = DMCOLLATE_TRUE;
-        d.dmFields |= DM_COLLATE;
-        d.dmDuplex = match (o.two_sided, o.short_edge) {
-            (false, _) => DMDUP_SIMPLEX,
-            // Windows names the binding edge as if the page were portrait.
-            (true, false) => DMDUP_VERTICAL,
-            (true, true) => DMDUP_HORIZONTAL,
-        };
-        d.dmFields |= DM_DUPLEX;
     }
+    paper.dmCopies = o.copies.clamp(1, 999) as i16;
+    d.dmFields |= DM_COPIES;
+    d.dmCollate = DMCOLLATE_TRUE;
+    d.dmFields |= DM_COLLATE;
+    d.dmDuplex = match (o.two_sided, o.short_edge) {
+        (false, _) => DMDUP_SIMPLEX,
+        // Windows names the binding edge as if the page were portrait.
+        (true, false) => DMDUP_VERTICAL,
+        (true, true) => DMDUP_HORIZONTAL,
+    };
+    d.dmFields |= DM_DUPLEX;
+}
+
+/// The settings to print with, checked by the driver.
+fn settings(pr: &Printer, name: &[u16], name_s: &str, first: &Sheet, o: &PrintOptions) -> Result<Vec<u64>, String> {
+    let mut buf = base_settings(pr, name, name_s, o)?;
+    apply(&mut buf, Some(first), o);
+    let dm = buf.as_mut_ptr() as *mut DEVMODEW;
     // Let the driver merge our changes with what it supports.
     if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) } < 0 {
         return Err(format!("The printer didn't accept the page settings.{}", code()));
     }
     Ok(buf)
+}
+
+/// Opens the printer's own settings window (tray, paper type, quality…).
+/// Returns false if the person cancelled. Copies and two-sided choices made
+/// there come back into the print window.
+pub fn printer_settings(o: &mut PrintOptions, first: Option<&Sheet>) -> Result<bool, String> {
+    let name_s = match &o.printer {
+        Some(p) => p.clone(),
+        None => default_printer().ok_or("This computer has no printer set up. Add one in Windows Settings › Printers & scanners.")?,
+    };
+    let name = wide(&name_s);
+    let mut handle = PRINTER_HANDLE::default();
+    if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, null()) } == 0 {
+        return Err(format!("Couldn't reach the printer \"{name_s}\".{}", code()));
+    }
+    let pr = Printer(handle);
+    let mut buf = base_settings(&pr, &name, &name_s, o)?;
+    apply(&mut buf, first, o);
+    let dm = buf.as_mut_ptr() as *mut DEVMODEW;
+    let owner = unsafe { GetActiveWindow() };
+    let r = unsafe { DocumentPropertiesW(owner, pr.0, name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_IN_PROMPT | DM_OUT_BUFFER) };
+    const IDOK: i32 = 1;
+    if r < 0 {
+        return Err(format!("Couldn't open the printer's settings.{}", code()));
+    }
+    if r != IDOK {
+        return Ok(false);
+    }
+    let d = unsafe { &*dm };
+    if d.dmFields & DM_COPIES != 0 {
+        o.copies = (unsafe { d.Anonymous1.Anonymous1.dmCopies }).max(1) as u32;
+    }
+    if d.dmFields & DM_DUPLEX != 0 {
+        o.two_sided = d.dmDuplex != DMDUP_SIMPLEX;
+        o.short_edge = d.dmDuplex == DMDUP_HORIZONTAL;
+    }
+    let len = (d.dmSize as usize + d.dmDriverExtra as usize).min(buf.len() * 8);
+    let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, len) }.to_vec();
+    o.driver = Some((name_s, bytes));
+    Ok(true)
 }
 
 /// Windows' number for a common paper size (inches, portrait), if it has one.
@@ -200,7 +262,7 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
         return Err(format!("Couldn't reach the printer \"{name_s}\". Is it turned on and connected?{}", code()));
     }
     let pr = Printer(handle);
-    let mut dm = settings(&pr, &name, first, o)?;
+    let mut dm = settings(&pr, &name, &name_s, first, o)?;
     let dc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), name.as_ptr(), null(), dm.as_ptr() as *const DEVMODEW) };
     if dc.is_null() {
         return Err(format!("Couldn't start printing on \"{name_s}\".{}", code()));
