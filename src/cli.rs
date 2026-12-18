@@ -44,6 +44,7 @@ pub fn print_test(printer: Option<String>) -> Result<String, String> {
     #[cfg(not(target_os = "windows"))]
     let result = crate::export::print_with(&p, &fonts, &pics, &o);
     // A windowed program has no console on Windows, so note the outcome in the log.
+    #[cfg(not(target_arch = "wasm32"))]
     crate::gfx::log(&format!("Printer test: {}", match &result {
         Ok(m) => m.clone(),
         Err(e) => format!("failed: {e}"),
