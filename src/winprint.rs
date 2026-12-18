@@ -47,6 +47,11 @@ const DIB_RGB_COLORS: u32 = 0;
 const SRCCOPY: u32 = 0x00CC_0020;
 const ERROR_CANCELLED: u32 = 1223;
 
+/// Windows' error number, for the end of a message ("(error 5)").
+fn code() -> String {
+    format!(" (error {})", unsafe { GetLastError() })
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -118,12 +123,12 @@ impl Drop for Dc {
 fn settings(pr: &Printer, name: &[u16], first: &Sheet, o: &PrintOptions) -> Result<Vec<u64>, String> {
     let size = unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), null_mut(), null(), 0) };
     if size <= 0 {
-        return Err("Couldn't read the printer's settings.".into());
+        return Err(format!("Couldn't read the printer's settings.{}", code()));
     }
     let mut buf = vec![0u64; (size as usize).div_ceil(8)];
     let dm = buf.as_mut_ptr() as *mut DEVMODEW;
     if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), dm, null(), DM_OUT_BUFFER) } < 0 {
-        return Err("Couldn't read the printer's settings.".into());
+        return Err(format!("Couldn't read the printer's settings.{}", code()));
     }
     {
         let d = unsafe { &mut *dm };
@@ -162,7 +167,7 @@ fn settings(pr: &Printer, name: &[u16], first: &Sheet, o: &PrintOptions) -> Resu
     }
     // Let the driver merge our changes with what it supports.
     if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) } < 0 {
-        return Err("The printer didn't accept the page settings.".into());
+        return Err(format!("The printer didn't accept the page settings.{}", code()));
     }
     Ok(buf)
 }
@@ -192,13 +197,13 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
     let name = wide(&name_s);
     let mut handle = PRINTER_HANDLE::default();
     if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, null()) } == 0 {
-        return Err(format!("Couldn't reach the printer \"{name_s}\". Is it turned on and connected?"));
+        return Err(format!("Couldn't reach the printer \"{name_s}\". Is it turned on and connected?{}", code()));
     }
     let pr = Printer(handle);
     let mut dm = settings(&pr, &name, first, o)?;
     let dc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), name.as_ptr(), null(), dm.as_ptr() as *const DEVMODEW) };
     if dc.is_null() {
-        return Err(format!("Couldn't start printing on \"{name_s}\"."));
+        return Err(format!("Couldn't start printing on \"{name_s}\".{}", code()));
     }
     let dc = Dc(dc);
     let doc_name = wide(&format!("PrintCraft – {title}"));
@@ -213,7 +218,7 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
     };
     if unsafe { StartDocW(dc.0, &info) } <= 0 {
         // e.g. "Microsoft Print to PDF" asks for a file name and the person cancels
-        return if unsafe { GetLastError() } == ERROR_CANCELLED { Ok("Printing was cancelled.".into()) } else { Err(format!("\"{name_s}\" wouldn't start the printout.")) };
+        return if unsafe { GetLastError() } == ERROR_CANCELLED { Ok("Printing was cancelled.".into()) } else { Err(format!("\"{name_s}\" wouldn't start the printout.{}", code())) };
     }
     let mut landscape_now = first.w > first.h + 0.01;
     for s in sheets {
@@ -227,7 +232,7 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
         }
         if unsafe { StartPage(dc.0) } <= 0 {
             unsafe { AbortDoc(dc.0) };
-            return Err("The printer stopped before the first page.".into());
+            return Err(format!("The printer stopped before the first page.{}", code()));
         }
         let (dpx, dpy) = unsafe { (GetDeviceCaps(dc.0, LOGPIXELSX) as f32, GetDeviceCaps(dc.0, LOGPIXELSY) as f32) };
         // Draw no finer than the printer can print.
@@ -241,11 +246,11 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
         blit(dc.0, &pm, ppi, dpx, dpy, -ox, -oy);
         if unsafe { EndPage(dc.0) } <= 0 {
             unsafe { AbortDoc(dc.0) };
-            return Err("The printer stopped part way through.".into());
+            return Err(format!("The printer stopped part way through.{}", code()));
         }
     }
     if unsafe { EndDoc(dc.0) } <= 0 {
-        return Err("The printer didn't finish the printout.".into());
+        return Err(format!("The printer didn't finish the printout.{}", code()));
     }
     let n = sheets.len();
     Ok(format!("Sent {n} {} to {name_s}.", if n == 1 { "sheet" } else { "sheets" }))

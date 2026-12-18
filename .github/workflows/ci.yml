@@ -85,10 +85,12 @@ jobs:
           }
           Get-Printer | Format-Table Name, DriverName
           $env:PRINTCRAFT_PRINT_TO_FILE = "$PWD\printed.pdf"
-          $p = Start-Process target/release/printcraft.exe -ArgumentList '--print-test','Microsoft Print to PDF' -PassThru
+          $p = Start-Process target/release/printcraft.exe -ArgumentList '--print-test','"Microsoft Print to PDF"' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "printing timed out"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "printing failed ($($p.ExitCode))"; exit 1 }
           for ($i = 0; $i -lt 30 -and -not (Test-Path printed.pdf); $i++) { Start-Sleep -Seconds 1 }
+          $log = Get-ChildItem -Recurse -Path $env:APPDATA, $env:LOCALAPPDATA -Filter startup.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($log) { Get-Content $log.FullName | Select-String 'Printer test' }
           if (-not (Test-Path printed.pdf)) { Write-Error "nothing was printed"; exit 1 }
           $size = (Get-Item printed.pdf).Length
           Write-Host "printed.pdf is $size bytes"

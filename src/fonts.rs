@@ -179,7 +179,16 @@ fn font_dirs() -> Vec<PathBuf> {
         PathBuf::from("/Library/Fonts"),
         PathBuf::from("/System/Library/Fonts"),
         PathBuf::from("C:\\Windows\\Fonts"),
+        // Flatpak shows the computer's fonts here, not in /usr/share/fonts.
+        PathBuf::from("/run/host/fonts"),
+        PathBuf::from("/run/host/local-fonts"),
+        PathBuf::from("/run/host/user-fonts"),
     ];
+    // Windows 10 and 11 install fonts for one person here unless
+    // "Install for all users" is chosen.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        v.push(PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts"));
+    }
     if let Some(home) = crate::platform::home_dir() {
         v.push(home.join(".fonts"));
         v.push(home.join(".local/share/fonts"));

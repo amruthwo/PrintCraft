@@ -88,6 +88,9 @@ icons = ["packaging/icons/printcraft.png", "packaging/icons/printcraft.ico", "pa
 formats = ["deb", "appimage", "wix", "nsis"]
 binaries = [{ path = "printcraft", main = true }, { path = "printcraft-web", main = false }]
 resources = []
+# Double-clicking a saved design opens PrintCraft (Windows installers; Linux
+# packages also register it through packaging/linux/printcraft-mime.xml).
+file-associations = [{ extensions = ["pcraft"], name = "PrintCraft design", description = "PrintCraft design", mime-type = "application/x-printcraft" }]
 
 [package.metadata.packager.deb]
 depends = ["libgl1", "libxkbcommon0", "libwayland-client0", "libwebkit2gtk-4.1-0", "libgtk-3-0"]

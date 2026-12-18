@@ -32,7 +32,23 @@ pub fn print_test(printer: Option<String>) -> Result<String, String> {
     }
     let pics = PictureCache::default();
     let o = crate::export::PrintOptions { printer, dpi: 300.0, ..Default::default() };
-    crate::export::print_with(&p, &fonts, &pics, &o)
+    // Windows: the direct route only, so a failure isn't hidden by the PDF-viewer fallback.
+    #[cfg(target_os = "windows")]
+    let result = {
+        let sheets = crate::export::arranged_sheets(&p, &o);
+        let picked: Vec<&crate::export::Sheet> = sheets.iter().collect();
+        crate::winprint::print(&picked, &o, "printer test", |s, ppi| {
+            crate::export::finished_sheet(&p, s, &fonts, &pics, &crate::export::PrintOptions { dpi: ppi, ..o.clone() })
+        })
+    };
+    #[cfg(not(target_os = "windows"))]
+    let result = crate::export::print_with(&p, &fonts, &pics, &o);
+    // A windowed program has no console on Windows, so note the outcome in the log.
+    crate::gfx::log(&format!("Printer test: {}", match &result {
+        Ok(m) => m.clone(),
+        Err(e) => format!("failed: {e}"),
+    }));
+    result
 }
 
 pub fn export(src: PathBuf, dst: PathBuf) -> Result<String, String> {
