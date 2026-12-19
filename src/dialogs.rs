@@ -495,103 +495,84 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         }
         Dialog::NewProject { kind, landscape, option, sheets, tall, design, cal } => {
             let mut create = false;
-            window("New Project").open(&mut open).default_size([900.0, 760.0]).show(ctx, |ui| {
-              egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.label(RichText::new("What would you like to make?").size(17.0));
-                ui.add_space(6.0);
-                egui::Grid::new("kinds").spacing([8.0, 8.0]).show(ui, |ui| {
-                    for (i, k) in Kind::ALL.iter().enumerate() {
-                        let [r, g, b] = k.tile_color();
-                        let on = *kind == *k;
-                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(134.0, 96.0), egui::Sense::click());
-                        let v = ui.visuals();
-                        ui.painter().rect_filled(rect, 10.0, if on { v.selection.bg_fill.gamma_multiply(0.35) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-                        if on {
-                            ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(2.0, v.selection.bg_fill), egui::StrokeKind::Inside);
-                        }
-                        let _ = (r, g, b);
-                        let pic = egui::Rect::from_min_max(rect.min + egui::vec2(8.0, 6.0), egui::pos2(rect.right() - 8.0, rect.bottom() - 28.0));
-                        crate::kind_icons::paint(ui.painter(), pic, *k);
-                        let label = egui::WidgetText::from(RichText::new(crate::kind_icons::short(*k)).size(12.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width() - 10.0, egui::TextStyle::Body);
-                        ui.painter().galley(rect.center_bottom() - egui::vec2(label.size().x / 2.0, 22.0), label, v.text_color());
-                        if resp.clicked() {
-                            *kind = *k;
-                            *landscape = k.default_landscape();
-                            *design = 0;
-                            // Paper kinds start on their usual paper; others on their first size.
-                            *option = Project::new(*k, *landscape).paper().and_then(crate::kinds::paper_index).unwrap_or(0);
-                        }
-                        if resp.double_clicked() {
-                            create = true;
-                        }
-                        if i % 6 == 5 {
-                            ui.end_row();
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                // Size choices for kinds that come in standard sizes.
-                let presets = crate::kinds::sheet_presets(*kind);
-                if kind.paper_use().is_some() {
-                    let papers = crate::kinds::PAPERS;
-                    *option = (*option).min(papers.len() - 1);
-                    egui::ComboBox::from_label("Paper").width(260.0).selected_text(papers[*option].0).show_ui(ui, |ui| {
-                        for (i, p) in papers.iter().enumerate() {
-                            ui.selectable_value(option, i, p.0);
-                        }
-                    });
-                } else if !presets.is_empty() {
-                    *option = (*option).min(presets.len() - 1);
-                    egui::ComboBox::from_label("Sheet").width(380.0).selected_text(presets[*option].label).show_ui(ui, |ui| {
-                        for (i, p) in presets.iter().enumerate() {
-                            ui.selectable_value(option, i, p.label);
-                        }
-                    });
-                } else if *kind == Kind::Envelope {
-                    *option = (*option).min(crate::kinds::ENVELOPES.len() - 1);
-                    egui::ComboBox::from_label("Envelope size").width(300.0).selected_text(crate::kinds::ENVELOPES[*option].0).show_ui(ui, |ui| {
-                        for (i, e) in crate::kinds::ENVELOPES.iter().enumerate() {
-                            ui.selectable_value(option, i, e.0);
-                        }
-                    });
-                } else if *kind == Kind::Banner {
-                    crate::widgets::stepper(ui, sheets, 1, 20, "Sheets of paper:");
-                    ui.horizontal(|ui| {
-                        ui.label("Each sheet:");
-                        crate::widgets::radio_value(ui, tall, false, "Sideways (banner 8½ in tall)");
-                        crate::widgets::radio_value(ui, tall, true, "Upright (banner 11 in tall)");
-                    });
-                    let b = crate::model::BannerSetup { sheets: *sheets, tall: *tall };
-                    let (seg, h) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
-                    ui.label(RichText::new(format!("Banner {:.1} × {:.1} in. Sheets overlap a little so nothing is cut off; trim and tape along the dashed lines.", seg * *sheets as f32, h)).weak().size(12.0));
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Orientation:");
-                    crate::widgets::radio_value(ui, landscape, false, "Tall");
-                    crate::widgets::radio_value(ui, landscape, true, "Wide");
-                    let (w, h) = if kind.paper_use().is_some() {
-                        let p = crate::kinds::PAPERS[(*option).min(crate::kinds::PAPERS.len() - 1)];
-                        crate::kinds::page_for_paper(*kind, (p.1, p.2), *landscape)
-                    } else {
-                        let (mut w, mut h) = kind.size();
-                        if *landscape != kind.default_landscape() {
-                            std::mem::swap(&mut w, &mut h);
-                        }
-                        (w, h)
-                    };
-                    ui.label(RichText::new(format!("{} × {} in", (w * 100.0).round() / 100.0, (h * 100.0).round() / 100.0)).weak());
-                });
-                ui.add_space(6.0);
-                if *kind == Kind::Calendar {
-                    ui.label(RichText::new("Your calendar").bold());
-                    calendar_options(ui, cal, *landscape);
+            window("New Project").open(&mut open).default_size([1100.0, 700.0]).min_size([760.0, 480.0]).show(ctx, |ui| {
+                // The page size for the choices so far, for the footer.
+                let (pw, ph) = if kind.paper_use().is_some() {
+                    let p = crate::kinds::PAPERS[(*option).min(crate::kinds::PAPERS.len() - 1)];
+                    crate::kinds::page_for_paper(*kind, (p.1, p.2), *landscape)
                 } else {
-                    // Ready-made designs for this kind, or a blank page.
-                    let designs = crate::templates::for_kind(*kind);
-                    if !designs.is_empty() {
-                        ui.label(RichText::new("Start with").bold());
-                        egui::ScrollArea::horizontal().id_salt("designs").show(ui, |ui| {
-                            ui.horizontal(|ui| {
+                    let (mut w, mut h) = kind.size();
+                    if *landscape != kind.default_landscape() {
+                        std::mem::swap(&mut w, &mut h);
+                    }
+                    (w, h)
+                };
+                let size_text = format!("{} × {} in", (pw * 100.0).round() / 100.0, (ph * 100.0).round() / 100.0);
+                let (go, cancel) = crate::widgets::footer(ui, "new-project", "Create", true, Some("Cancel"), |ui| {
+                    ui.label(RichText::new(crate::kind_icons::short(*kind)).bold());
+                    ui.label(RichText::new(format!("· {size_text}")).color(ui.visuals().weak_text_color()));
+                });
+                create |= go;
+                close |= cancel;
+                // The chosen kind's settings, on the right.
+                egui::Panel::right("new-project-details").resizable(false).exact_size(348.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+                  egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).show(ui, |ui| {
+                    crate::widgets::heading(ui, "Size");
+                    let presets = crate::kinds::sheet_presets(*kind);
+                    let field_w = ui.available_width() - 8.0;
+                    if kind.paper_use().is_some() {
+                        let papers = crate::kinds::PAPERS;
+                        *option = (*option).min(papers.len() - 1);
+                        egui::ComboBox::from_id_salt("paper").width(field_w).selected_text(papers[*option].0).show_ui(ui, |ui| {
+                            for (i, p) in papers.iter().enumerate() {
+                                ui.selectable_value(option, i, p.0);
+                            }
+                        });
+                    } else if !presets.is_empty() {
+                        *option = (*option).min(presets.len() - 1);
+                        egui::ComboBox::from_id_salt("sheet").width(field_w).selected_text(presets[*option].label).show_ui(ui, |ui| {
+                            for (i, p) in presets.iter().enumerate() {
+                                ui.selectable_value(option, i, p.label);
+                            }
+                        });
+                    } else if *kind == Kind::Envelope {
+                        *option = (*option).min(crate::kinds::ENVELOPES.len() - 1);
+                        egui::ComboBox::from_id_salt("envelope").width(field_w).selected_text(crate::kinds::ENVELOPES[*option].0).show_ui(ui, |ui| {
+                            for (i, e) in crate::kinds::ENVELOPES.iter().enumerate() {
+                                ui.selectable_value(option, i, e.0);
+                            }
+                        });
+                    } else if *kind == Kind::Banner {
+                        crate::widgets::stepper(ui, sheets, 1, 20, "Sheets of paper");
+                        ui.add_space(6.0);
+                        let mut up = usize::from(*tall);
+                        if crate::widgets::segmented(ui, &mut up, &["Sideways sheets", "Upright sheets"]) {
+                            *tall = up == 1;
+                        }
+                        let b = crate::model::BannerSetup { sheets: *sheets, tall: *tall };
+                        let (seg, h) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
+                        crate::widgets::hint(ui, &format!("A banner {:.1} × {:.1} in. The sheets overlap a little; trim and tape along the dashed lines.", seg * *sheets as f32, h));
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let mut wide = usize::from(*landscape);
+                        if crate::widgets::segmented(ui, &mut wide, &["Tall", "Wide"]) {
+                            *landscape = wide == 1;
+                        }
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(&size_text).color(ui.visuals().weak_text_color()));
+                    });
+                    ui.add_space(18.0);
+                    if *kind == Kind::Calendar {
+                        crate::widgets::heading(ui, "Your calendar");
+                        calendar_options(ui, cal, *landscape);
+                    } else {
+                        // Ready-made designs for this kind, or a blank page.
+                        let designs = crate::templates::for_kind(*kind);
+                        if !designs.is_empty() {
+                            crate::widgets::heading(ui, "Start with");
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
                                 if design_tile(ui, app, ctx, *design == 0, "Blank", None) {
                                     *design = 0;
                                 }
@@ -601,19 +582,39 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                                     }
                                 }
                             });
-                        });
+                        }
                     }
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Create").size(16.0)).min_size(egui::vec2(120.0, 32.0))).clicked() {
-                        create = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        close = true;
-                    }
+                  });
                 });
-              });
+                egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                  egui::ScrollArea::vertical().id_salt("kinds").auto_shrink([false, false]).show(ui, |ui| {
+                    crate::widgets::heading(ui, "What would you like to make?");
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                        for k in Kind::ALL.iter() {
+                            let on = *kind == *k;
+                            let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 104.0), egui::Sense::click());
+                            let v = ui.visuals();
+                            crate::widgets::chosen_tile(ui, rect, 14.0, on, resp.hovered());
+                            let pic = egui::Rect::from_min_max(rect.min + egui::vec2(10.0, 10.0), egui::pos2(rect.right() - 10.0, rect.bottom() - 32.0));
+                            crate::kind_icons::paint(ui.painter(), pic, *k);
+                            let label = egui::WidgetText::from(RichText::new(crate::kind_icons::short(*k)).size(12.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width() - 8.0, egui::TextStyle::Body);
+                            ui.painter().galley(rect.center_bottom() - egui::vec2(label.size().x / 2.0, 24.0), label, v.text_color());
+                            if resp.clicked() {
+                                *kind = *k;
+                                *landscape = k.default_landscape();
+                                *design = 0;
+                                // Paper kinds start on their usual paper; others on their first size.
+                                *option = Project::new(*k, *landscape).paper().and_then(crate::kinds::paper_index).unwrap_or(0);
+                            }
+                            if resp.double_clicked() {
+                                create = true;
+                            }
+                        }
+                    });
+                  });
+                });
             });
             if create {
                 let mut p = Project::new(*kind, *landscape);
@@ -659,7 +660,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     make = ui.add(egui::Button::new(RichText::new("Make the Calendar").size(15.0)).min_size(egui::vec2(170.0, 30.0))).clicked();
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -745,7 +746,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     chosen = true;
                 }
                 ui.label(RichText::new("You can also paste a picture now (Ctrl+V).").weak().size(12.0));
-                if ui.button("Cancel").clicked() {
+                if crate::widgets::tertiary(ui, "Cancel").clicked() {
                     app.replace_target = None;
                     close = true;
                 }
@@ -838,7 +839,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     if ui.add(egui::Button::new("OK").min_size(egui::vec2(90.0, 28.0))).clicked() {
                         done = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -991,7 +992,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         });
                         let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 92.0), egui::Sense::click());
                         let v = ui.visuals();
-                        ui.painter().rect_filled(r, 8.0, if current as usize == k { v.selection.bg_fill.gamma_multiply(0.4) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
+                        crate::widgets::chosen_tile(ui, r, 8.0, current as usize == k, resp.hovered());
                         if let Some(t) = tex {
                             let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 36.0), egui::vec2(80.0, 60.0));
                             ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
@@ -1077,7 +1078,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         acts.push(Act::PrintPreview);
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -1332,7 +1333,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                     g.thumbs.retain(|k, _| *k < 1_000_000_000);
                     answered = true;
                 }
-                if ui.button("Cancel").clicked() {
+                if crate::widgets::tertiary(ui, "Cancel").clicked() {
                     answered = true;
                 }
             });
@@ -1341,128 +1342,79 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
             g.forget = None;
         }
     }
-    window("Pictures").open(open).default_size([900.0, 620.0]).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut g.tab, 1, RichText::new("Google Images").size(15.0));
-            ui.selectable_value(&mut g.tab, 2, RichText::new("My Art").size(15.0));
-            if !crate::platform::WEB {
-                ui.selectable_value(&mut g.tab, 0, RichText::new("Content Packs").size(15.0));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if g.tab != 2 {
-                    crate::widgets::check(ui, &mut g.keep, "Also keep a copy in My Art");
-                }
-            });
-        });
-        ui.separator();
+    window("Pictures").open(open).default_size([1000.0, 660.0]).min_size([720.0, 460.0]).show(ctx, |ui| {
+        use crate::icons::Icon;
         let mut chosen: Option<usize> = None;
-        egui::Panel::left("gallery-side").resizable(false).exact_size(220.0).show(ui, |ui| {
-            ui.label(if g.tab == 1 { "What are you looking for?" } else { "Enter search words, then click Go:" });
+        egui::Panel::left("gallery-nav").resizable(false).exact_size(200.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 18, top: 0, bottom: 0 })).show(ui, |ui| {
+            if crate::widgets::nav_item(ui, Icon::Search, "Google Images", g.tab == 1).clicked() {
+                g.tab = 1;
+            }
+            if crate::widgets::nav_item(ui, Icon::Heart, "My Art", g.tab == 2).clicked() {
+                g.tab = 2;
+                g.mine = crate::library::list();
+            }
+            if !crate::platform::WEB && crate::widgets::nav_item(ui, Icon::Book, "Content Packs", g.tab == 0).clicked() {
+                g.tab = 0;
+            }
+            if g.tab != 2 {
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    crate::widgets::hint(ui, "So you can find it again in My Art.");
+                    crate::widgets::switch(ui, &mut g.keep, "Keep a copy");
+                });
+            }
+        });
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            // The search line along the top.
             let mut go = false;
+            let mut search_google = false;
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut g.words).desired_width(ui.available_width() - 44.0));
+                let hint = match g.tab {
+                    1 => "What are you looking for?",
+                    2 => "Find in My Art",
+                    _ => "Find in the content packs",
+                };
+                let extra = match g.tab {
+                    1 => 236.0,
+                    2 => 250.0,
+                    _ => 0.0,
+                };
+                let r = crate::widgets::search(ui, &mut g.words, hint, (ui.available_width() - extra).max(160.0));
                 go |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                go |= ui.button("Go").clicked();
-            });
-            if g.tab == 2 {
-                ui.add_space(6.0);
-                ui.label(RichText::new("Pictures you saved for reuse. Click one to add it; right-click one to delete it.").weak().size(12.0));
-                if ui.button("Open My Art Folder").clicked() {
-                    crate::library::open_folder();
+                if g.tab == 1 {
+                    search_google = crate::widgets::primary_icon(ui, Icon::Search, "Search Google Images").on_hover_text("Opens Google Images; pictures you pick go straight onto your page").clicked();
+                } else if g.tab == 2 {
+                    if crate::widgets::icon_text_button(ui, Icon::Open, "Open the Folder").clicked() {
+                        crate::library::open_folder();
+                    }
+                    if crate::widgets::tertiary(ui, "Refresh").clicked() {
+                        go = true;
+                    }
                 }
-                if ui.button("Refresh").clicked() || go {
+            });
+            ui.add_space(12.0);
+            if g.tab == 2 {
+                if go {
                     g.mine = crate::library::list();
                     g.thumbs.retain(|k, _| *k < 1_000_000_000);
                 }
-            } else if g.tab == 0 {
-                ui.add_space(6.0);
-                ui.label("Choose a pack:");
-                let packs = app.library.as_ref().map(|l| l.packs.clone()).unwrap_or_default();
-                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                    if ui.selectable_label(g.pack.is_none(), "All packs").clicked() {
-                        g.pack = None;
-                        go = true;
-                    }
-                    for (i, p) in packs.iter().enumerate().filter(|(_, p)| p.data.is_some() && p.items > 0) {
-                        if ui.selectable_label(g.pack == Some(i), &p.name).clicked() {
-                            g.pack = Some(i);
-                            go = true;
-                        }
-                    }
-                });
-                if go || !g.searched {
-                    if let Some(lib) = &app.library {
-                        g.hits = lib.search(&g.words, g.pack).into_iter().filter(|i| lib.packs[lib.items[*i].pack].data.is_some()).collect();
-                    }
-                    g.page = 0;
-                    g.searched = true;
-                }
-                if ui.button("Add content folders...").clicked() {
-                    app.dialogs.push(Dialog::ContentPacks);
-                }
-            } else {
-                ui.add_space(6.0);
-                crate::widgets::radio_value(ui, &mut g.web_kind, 0, "Any kind of picture");
-                crate::widgets::radio_value(ui, &mut g.web_kind, 1, "Clip art");
-                crate::widgets::radio_value(ui, &mut g.web_kind, 2, "Photos");
-                crate::widgets::radio_value(ui, &mut g.web_kind, 3, "Line drawings");
-                ui.add_space(4.0);
-                crate::widgets::check(ui, &mut g.web_clear, "See-through background");
-                crate::widgets::check(ui, &mut g.web_free, "Free to reuse (open licenses)");
-                ui.add_space(8.0);
-                let search = ui.add(egui::Button::new(RichText::new("🔍  Search Google Images").size(15.0)).min_size(egui::vec2(200.0, 34.0))).on_hover_text("Opens Google Images; pictures you pick go straight onto your page");
-                let url = google_images_url(&g.words, g.web_kind, g.web_free, g.web_clear);
-                if go || search.clicked() {
-                    app.online.web_words = g.words.clone();
-                    app.online.web_keep = g.keep;
-                    if crate::platform::WEB {
-                        // In the browser version a pasted or dropped picture goes
-                        // straight onto the page, so this window isn't needed.
-                        crate::platform::open_url(&url);
-                        app.web_search_hint(ctx);
-                        *close = true;
-                    } else {
-                        match app.online.google_window(&url, ctx) {
-                        Ok(()) => {
-                            // Picks go straight onto the page; this window has done its job.
-                            g.in_browser = false;
-                            app.google_window_hint(ctx);
-                            *close = true;
-                        }
-                        Err(e) => {
-                            // No web engine here: use the web browser instead.
-                            app.notify(format!("{e} Opening your web browser instead."), ctx);
-                            g.in_browser = true;
-                            crate::ai::open_in_browser(&url);
-                            g.clip_seen = clipboard_look().map(|c| c.0);
-                            g.clip_pic = None;
-                            g.clip_url = None;
-                        }
-                        }
-                    }
-                }
-                ui.add_space(4.0);
-                if !crate::platform::WEB && ui.link("Use my web browser instead").on_hover_text("Opens Google Images in your usual web browser; copy a picture there and it shows up here").clicked() {
-                    g.in_browser = true;
-                    crate::ai::open_in_browser(&url);
-                    g.clip_seen = clipboard_look().map(|c| c.0);
-                    g.clip_pic = None;
-                    g.clip_url = None;
-                }
-                ui.add_space(8.0);
-                ui.label(RichText::new("Pictures on Google belong to the people who made them. For things you share or sell, tick \"Free to reuse\".").weak().size(12.0));
-            }
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            if g.tab == 2 {
                 let words = g.words.to_lowercase();
                 let list: Vec<(usize, std::path::PathBuf)> = g.mine.iter().cloned().enumerate().filter(|(_, p)| words.is_empty() || p.to_string_lossy().to_lowercase().contains(&words)).collect();
                 if list.is_empty() {
-                    ui.label("Nothing here yet. Save a picture to My Art from Pictures, or tick \"Also keep a copy in My Art\" when you pick one.");
+                    ui.add_space(40.0);
+                    ui.vertical_centered(|ui| {
+                        crate::icons::paint(ui.painter(), egui::Rect::from_center_size(ui.cursor().center_top() + egui::vec2(0.0, 24.0), egui::vec2(48.0, 48.0)), Icon::Heart, ui.visuals().weak_text_color());
+                        ui.add_space(58.0);
+                        ui.label(RichText::new("Nothing in My Art yet").size(17.0).bold());
+                        ui.label(RichText::new("Turn on \"Keep a copy\" when you pick a picture, and it's saved here.").color(ui.visuals().weak_text_color()));
+                    });
+                } else {
+                    crate::widgets::hint(ui, "Click a picture to add it. Right-click one to delete it.");
+                    ui.add_space(6.0);
                 }
                 let mut budget = 4;
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
                         for (i, path) in list {
                             let key = 1_000_000_000 + i;
                             if !g.thumbs.contains_key(&key) && budget > 0 {
@@ -1474,11 +1426,11 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                             let r = tile(ui, g.thumbs.get(&key).and_then(|t| t.as_ref()), &title);
                             let mut add = r.clicked();
                             r.context_menu(|ui| {
-                                if ui.button("➕  Add to my project").clicked() {
+                                if ui.button("Add to My Project").clicked() {
                                     add = true;
                                     ui.close();
                                 }
-                                if ui.button("🗑  Delete from My Art…").clicked() {
+                                if ui.button("Delete from My Art…").clicked() {
                                     g.forget = Some(path.clone());
                                     ui.close();
                                 }
@@ -1496,30 +1448,69 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                 return;
             }
             if g.tab == 0 {
-                let Some(lib) = app.library.as_mut() else {
-                    ui.add_space(30.0);
+                let packs = app.library.as_ref().map(|l| l.packs.clone()).unwrap_or_default();
+                if app.library.is_none() {
+                    ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
-                        ui.label("No content packs yet.");
-                        if ui.button("Add My Content Packs...").clicked() {
+                        ui.label(RichText::new("No content packs yet").size(17.0).bold());
+                        ui.label(RichText::new("Content packs are picture collections you already own, on a disc or in a folder.").color(ui.visuals().weak_text_color()));
+                        ui.add_space(10.0);
+                        if crate::widgets::primary(ui, "Add My Content Packs…").clicked() {
                             app.dialogs.push(Dialog::ContentPacks);
                         }
                     });
                     return;
-                };
-                let total = g.hits.len();
+                }
                 ui.horizontal(|ui| {
-                    ui.label(format!("{total} pictures"));
-                    if ui.add_enabled(g.page > 0, egui::Button::new("◀")).clicked() {
-                        g.page -= 1;
+                    let current = g.pack.and_then(|i| packs.get(i)).map(|p| p.name.clone()).unwrap_or_else(|| "All packs".into());
+                    egui::ComboBox::from_id_salt("pack").width(260.0).selected_text(current).show_ui(ui, |ui| {
+                        if ui.selectable_label(g.pack.is_none(), "All packs").clicked() {
+                            g.pack = None;
+                            go = true;
+                        }
+                        for (i, p) in packs.iter().enumerate().filter(|(_, p)| p.data.is_some() && p.items > 0) {
+                            if ui.selectable_label(g.pack == Some(i), &p.name).clicked() {
+                                g.pack = Some(i);
+                                go = true;
+                            }
+                        }
+                    });
+                    ui.label(RichText::new(format!("{} pictures", g.hits.len())).color(ui.visuals().weak_text_color()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::tertiary(ui, "Add Content Folders…").clicked() {
+                            app.dialogs.push(Dialog::ContentPacks);
+                        }
+                    });
+                });
+                if go || !g.searched {
+                    if let Some(lib) = &app.library {
+                        g.hits = lib.search(&g.words, g.pack).into_iter().filter(|i| lib.packs[lib.items[*i].pack].data.is_some()).collect();
                     }
-                    ui.label(format!("Page {} of {}", g.page + 1, total.div_ceil(PER_PAGE).max(1)));
-                    if ui.add_enabled((g.page + 1) * PER_PAGE < total, egui::Button::new("▶")).clicked() {
-                        g.page += 1;
-                    }
+                    g.page = 0;
+                    g.searched = true;
+                }
+                ui.add_space(8.0);
+                let Some(lib) = app.library.as_mut() else { return };
+                let total = g.hits.len();
+                let pages = total.div_ceil(PER_PAGE).max(1);
+                // The page buttons go along the bottom.
+                egui::Panel::bottom("pack-pages").resizable(false).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 8, bottom: 0 })).show_inside(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        crate::widgets::pill_group(ui, |ui| {
+                            if ui.add_enabled_ui(g.page > 0, |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(Icon::ChevronLeft), false, "Page before")).inner.clicked() {
+                                g.page -= 1;
+                            }
+                            ui.label(RichText::new(format!("Page {} of {pages}", g.page + 1)).bold());
+                            if ui.add_enabled_ui(g.page + 1 < pages, |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(Icon::ChevronRight), false, "Next page")).inner.clicked() {
+                                g.page += 1;
+                            }
+                        });
+                    });
                 });
                 let mut budget = 4; // thumbnails made per frame
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
                         for &hit in g.hits.iter().skip(g.page * PER_PAGE).take(PER_PAGE) {
                             if !g.thumbs.contains_key(&hit) && budget > 0 {
                                 budget -= 1;
@@ -1537,9 +1528,64 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                 if budget == 0 {
                     ctx.request_repaint();
                 }
-            } else {
-                google_tab(ctx, ui, app, g, close);
+                return;
             }
+            // Google Images: what kind of picture, then how it works.
+            ui.horizontal_wrapped(|ui| {
+                for (i, name) in ["Any kind", "Clip art", "Photos", "Line drawings"].iter().enumerate() {
+                    if crate::widgets::chip(ui, name, g.web_kind == i).clicked() {
+                        g.web_kind = i;
+                    }
+                }
+                ui.add_space(14.0);
+                crate::widgets::switch(ui, &mut g.web_clear, "See-through background");
+                ui.add_space(10.0);
+                crate::widgets::switch(ui, &mut g.web_free, "Free to reuse").on_hover_text("Pictures on Google belong to the people who made them. For things you share or sell, choose pictures that are free to reuse.");
+            });
+            let url = google_images_url(&g.words, g.web_kind, g.web_free, g.web_clear);
+            if go || search_google {
+                app.online.web_words = g.words.clone();
+                app.online.web_keep = g.keep;
+                if crate::platform::WEB {
+                    // In the browser version a pasted or dropped picture goes
+                    // straight onto the page, so this window isn't needed.
+                    crate::platform::open_url(&url);
+                    app.web_search_hint(ctx);
+                    *close = true;
+                } else {
+                    match app.online.google_window(&url, ctx) {
+                        Ok(()) => {
+                            // Picks go straight onto the page; this window has done its job.
+                            g.in_browser = false;
+                            app.google_window_hint(ctx);
+                            *close = true;
+                        }
+                        Err(e) => {
+                            // No web engine here: use the web browser instead.
+                            app.notify(format!("{e} Opening your web browser instead."), ctx);
+                            g.in_browser = true;
+                            crate::ai::open_in_browser(&url);
+                            g.clip_seen = clipboard_look().map(|c| c.0);
+                            g.clip_pic = None;
+                            g.clip_url = None;
+                        }
+                    }
+                }
+            }
+            ui.add_space(16.0);
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                google_tab(ctx, ui, app, g, close);
+                if !crate::platform::WEB {
+                    ui.add_space(10.0);
+                    if ui.link("Use my web browser instead").on_hover_text("Opens Google Images in your usual web browser; copy a picture there and it shows up here").clicked() {
+                        g.in_browser = true;
+                        crate::ai::open_in_browser(&url);
+                        g.clip_seen = clipboard_look().map(|c| c.0);
+                        g.clip_pic = None;
+                        g.clip_url = None;
+                    }
+                }
+            });
         });
         if let Some(hit) = chosen
             && let Some(lib) = app.library.as_mut()
@@ -1592,12 +1638,10 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
     ctx.request_repaint_after(std::time::Duration::from_millis(1000));
 
     let strong = ui.visuals().strong_text_color();
-    ui.add_space(10.0);
-    ui.label(RichText::new("Find a picture with Google Images").size(20.0).color(strong));
-    ui.add_space(10.0);
+    let _ = strong;
     let steps: [&str; 3] = if crate::platform::WEB {
         [
-            "Type what you're looking for on the left, then click Search Google Images. Google opens in a new browser tab.",
+            "Type what you're looking for above, then click Search Google Images. Google opens in a new browser tab.",
             "Right-click a picture you like and choose Copy Image.",
             "Come back to PrintCraft and press Ctrl+V (⌘V on a Mac): the picture goes onto your page. You can also drag a picture from the Google tab onto your page.",
         ]
@@ -1609,26 +1653,24 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
         ]
     } else {
         [
-            "Type what you're looking for on the left, then click Search Google Images. Google opens in a PrintCraft window.",
+            "Type what you're looking for above, then click Search Google Images. Google opens in a PrintCraft window.",
             "Point at a picture you like and click \"+ Add to my project\". (Click the picture first for a bigger, sharper copy.)",
             "The picture goes straight onto your page. Add as many as you like, then close the Google window.",
         ]
     };
-    for (n, step) in steps
-    .iter()
-    .enumerate()
-    {
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
-            ui.painter().circle_filled(r.center(), 12.0, ui.visuals().selection.bg_fill);
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{}", n + 1), egui::FontId::proportional(14.0), Color32::WHITE);
-            ui.add(egui::Label::new(RichText::new(*step).size(15.0)).wrap());
-        });
-        ui.add_space(6.0);
-    }
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(8.0);
+    crate::widgets::card(ui, "How it works", "", |ui| {
+        let pal = crate::theme::palette(crate::widgets::look(ui));
+        for (n, step) in steps.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 13.0, pal.text);
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{}", n + 1), egui::FontId::new(14.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.panel);
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new(*step).size(15.0)).wrap());
+            });
+            ui.add_space(8.0);
+        }
+    });
     let credit = if g.words.trim().is_empty() { "Copied from Google Images".to_string() } else { format!("Copied from a Google Images search for “{}”", g.words.trim()) };
     let name = if g.words.trim().is_empty() { "Picture".to_string() } else { g.words.trim().to_string() };
     if let Some((png, tex)) = g.clip_pic.clone() {
@@ -1637,14 +1679,14 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
             ui.vertical(|ui| {
                 ui.label(RichText::new("You copied this picture.").size(15.0));
                 ui.add_space(8.0);
-                if ui.add(egui::Button::new(RichText::new("Add to Page").size(15.0)).min_size(egui::vec2(140.0, 34.0))).clicked() {
+                if crate::widgets::primary(ui, "Add to Page").clicked() {
                     if g.keep {
                         let _ = crate::library::save(&name, &png, &credit);
                     }
                     app.add_picture_bytes(&name, png.clone(), &credit, ctx);
                     *close = true;
                 }
-                if ui.button("Not this one").clicked() {
+                if crate::widgets::tertiary(ui, "Not This One").clicked() {
                     g.clip_pic = None;
                 }
             });
@@ -1654,13 +1696,13 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
         ui.label(RichText::new(&url).weak().size(11.0));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("Add to Page").size(15.0)).min_size(egui::vec2(140.0, 34.0))).clicked() {
+            if crate::widgets::primary(ui, "Add to Page").clicked() {
                 app.notify("Getting the picture…", ctx);
                 app.keep_web = g.keep;
                 app.online.fetch_picture(WebPicture { title: name.clone(), thumb_url: url.clone(), full_url: url.clone(), credit: format!("{credit} ({url})") }, ctx);
                 *close = true;
             }
-            if ui.button("Not this one").clicked() {
+            if crate::widgets::tertiary(ui, "Not This One").clicked() {
                 g.clip_url = None;
             }
         });
@@ -1710,39 +1752,47 @@ fn tile(ui: &mut egui::Ui, tex: Option<&TextureHandle>, title: &str) -> egui::Re
 /// The calendar maker's choices (New Project and Tools > Calendar Maker).
 fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOptions, landscape: bool) {
     use crate::calendar::{MONTHS, SCHEMES};
-    egui::Grid::new("calendar-options").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        ui.label("Starting with:");
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("cal-month").width(120.0).selected_text(MONTHS[cal.month as usize - 1]).show_ui(ui, |ui| {
-                for (i, m) in MONTHS.iter().enumerate() {
-                    ui.selectable_value(&mut cal.month, i as u32 + 1, *m);
-                }
-            });
-            crate::widgets::number(ui, &mut cal.year, 1900..=2200, 1.0, |d| d.speed(0.2));
-        });
-        ui.end_row();
-        ui.label("How many months:");
-        crate::widgets::stepper(ui, &mut cal.months, 1, 12, "");
-        ui.end_row();
-        ui.label("Weeks start on:");
-        ui.horizontal(|ui| {
-            crate::widgets::radio_value(ui, &mut cal.monday_first, false, "Sunday");
-            crate::widgets::radio_value(ui, &mut cal.monday_first, true, "Monday");
-        });
-        ui.end_row();
-        ui.label("Colors:");
-        ui.horizontal_wrapped(|ui| {
-            for (i, s) in SCHEMES.iter().enumerate() {
-                let fill = Color32::from_rgb(u8::from_str_radix(&s.2[1..3], 16).unwrap_or(0), u8::from_str_radix(&s.2[3..5], 16).unwrap_or(0), u8::from_str_radix(&s.2[5..7], 16).unwrap_or(0));
-                let ink = Color32::from_rgb(u8::from_str_radix(&s.3[1..3], 16).unwrap_or(255), u8::from_str_radix(&s.3[3..5], 16).unwrap_or(255), u8::from_str_radix(&s.3[5..7], 16).unwrap_or(255));
-                let b = egui::Button::new(RichText::new(s.0).color(ink)).fill(fill).selected(cal.scheme == i);
-                if ui.add(b).clicked() {
-                    cal.scheme = i;
-                }
+    let label = |ui: &mut egui::Ui, t: &str| {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t).color(ui.visuals().weak_text_color()));
+    };
+    label(ui, "Starts with");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("cal-month").width(150.0).selected_text(MONTHS[cal.month as usize - 1]).show_ui(ui, |ui| {
+            for (i, m) in MONTHS.iter().enumerate() {
+                ui.selectable_value(&mut cal.month, i as u32 + 1, *m);
             }
         });
-        ui.end_row();
+        crate::widgets::number(ui, &mut cal.year, 1900..=2200, 1.0, |d| d.speed(0.2));
     });
+    label(ui, "How many months");
+    crate::widgets::stepper(ui, &mut cal.months, 1, 12, "");
+    label(ui, "Weeks start on");
+    let mut mon = usize::from(cal.monday_first);
+    if crate::widgets::segmented(ui, &mut mon, &["Sunday", "Monday"]) {
+        cal.monday_first = mon == 1;
+    }
+    label(ui, "Colors");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+        let hex = |h: &str, d: u8| Color32::from_rgb(u8::from_str_radix(&h[1..3], 16).unwrap_or(d), u8::from_str_radix(&h[3..5], 16).unwrap_or(d), u8::from_str_radix(&h[5..7], 16).unwrap_or(d));
+        for (i, s) in SCHEMES.iter().enumerate() {
+            let (fill, ink) = (hex(s.2, 0), hex(s.3, 255));
+            let font = egui::FontId::proportional(14.0);
+            let w = ui.fonts_mut(|f| f.layout_no_wrap(s.0.to_string(), font.clone(), ink).size().x) + 30.0;
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 34.0), egui::Sense::click());
+            let on = cal.scheme == i;
+            ui.painter().rect_filled(r.shrink(if on { 4.0 } else { 2.0 }), 15.0, if resp.hovered() { crate::theme::mix(fill, ink, 0.12) } else { fill });
+            if on {
+                ui.painter().rect_stroke(r, 17.0, egui::Stroke::new(2.0, ui.visuals().text_color()), egui::StrokeKind::Inside);
+            }
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, s.0, font, ink);
+            if resp.clicked() {
+                cal.scheme = i;
+            }
+        }
+    });
+    ui.add_space(10.0);
     crate::widgets::check(ui, &mut cal.holidays, "Show holidays (US)");
     crate::widgets::check(ui, &mut cal.birthdays, "Show birthdays from my address book");
     if !landscape {
@@ -1756,10 +1806,7 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
 fn design_tile(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context, on: bool, name: &str, d: Option<&crate::templates::Design>) -> bool {
     let (r, resp) = ui.allocate_exact_size(egui::vec2(150.0, 168.0), egui::Sense::click());
     let v = ui.visuals().clone();
-    ui.painter().rect_filled(r, 10.0, if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-    if on {
-        ui.painter().rect_stroke(r, 10.0, egui::Stroke::new(2.0, v.selection.bg_fill), egui::StrokeKind::Inside);
-    }
+    crate::widgets::chosen_tile(ui, r, 10.0, on, resp.hovered());
     let pic = egui::Rect::from_min_max(r.min + egui::vec2(8.0, 8.0), egui::pos2(r.right() - 8.0, r.bottom() - 36.0));
     match d {
         Some(d) => {
@@ -1891,7 +1938,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
             if ui.add(egui::Button::new(RichText::new("OK").size(15.0)).min_size(egui::vec2(90.0, 30.0))).clicked() {
                 ok = true;
             }
-            if ui.button("Cancel").clicked() {
+            if crate::widgets::tertiary(ui, "Cancel").clicked() {
                 *close = true;
             }
         });

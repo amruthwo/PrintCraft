@@ -189,11 +189,12 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     v.selection.stroke = Stroke::new(1.5, p.accent_text);
     v.text_cursor.stroke = Stroke::new(2.0, p.accent);
     ctx.set_visuals(v);
-    ctx.add_widget_theme::<egui::widget_style::ButtonStyle>(ButtonTheme);
+    ctx.add_widget_theme::<egui::widget_style::ButtonStyle>(ButtonTheme { text: p.text, panel: p.panel });
     ctx.add_widget_theme::<egui::widget_style::TextEditStyle>(FieldTheme { accent: p.accent });
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
         s.spacing.button_padding = egui::vec2(12.0, 5.0);
+        s.spacing.window_margin = egui::Margin::same(18);
         s.spacing.interact_size.y = 28.0;
         s.spacing.slider_width = 180.0;
         s.spacing.combo_height = 320.0;
@@ -249,13 +250,28 @@ pub fn tones(look: Look) -> Tones {
 }
 
 /// Buttons: egui's own, without the border (Gestalt buttons are filled).
-struct ButtonTheme;
+/// Buttons: egui's own, with no outline, and a chosen (selected) button in
+/// the inverse look, text colour behind panel-coloured words, as the
+/// toggles are. The accent stays for the main button of each window.
+struct ButtonTheme {
+    text: Color32,
+    panel: Color32,
+}
 
 impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for ButtonTheme {
     fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::ButtonStyle {
         let mut st = egui::theme::StyleProvider::<egui::widget_style::ButtonStyle>::style(&mut egui::theme::DefaultStyle, args);
         // Keep the width, so nothing shifts, but don't draw it.
         st.atom_layout.frame.stroke.color = Color32::TRANSPARENT;
+        use egui::class::HasClasses as _;
+        if args.classes.has_class(egui::Button::CLASS_SELECTED.as_ref()) {
+            use egui::widget_style::WidgetState as S;
+            st.atom_layout.frame.fill = match args.state {
+                S::Hovered | S::Active => mix(self.text, self.panel, 0.18),
+                _ => self.text,
+            };
+            st.atom_layout.text_style.color = self.panel;
+        }
         st
     }
 }

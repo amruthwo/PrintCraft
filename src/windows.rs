@@ -152,7 +152,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                 ok = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.horizontal(|ui| {
                     ok |= ui.button("OK").clicked();
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -187,7 +187,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         app.close_tab(i);
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -222,7 +222,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         app.quit = true;
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         close = true;
                     }
                 });
@@ -391,25 +391,12 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
         let mut changed = false;
         let mut refit = false;
         let mut check_now = false;
-        egui::Panel::left("settings-sections").resizable(false).exact_size(190.0).show(ui, |ui| {
+        egui::Panel::left("settings-sections").resizable(false).exact_size(196.0).show(ui, |ui| {
             ui.add_space(4.0);
             for (k, (icon, name)) in sections.iter().enumerate() {
-                let on = app.settings_section == k;
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(176.0, 42.0), egui::Sense::click());
-                let v = ui.visuals();
-                if on {
-                    ui.painter().rect_filled(r, 8.0, pal.accent);
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(r, 8.0, v.widgets.hovered.weak_bg_fill);
-                }
-                let ink = if on { pal.accent_text } else { v.text_color() };
-                let icon_r = egui::Rect::from_center_size(r.left_center() + egui::vec2(24.0, 0.0), egui::vec2(24.0, 24.0));
-                crate::icons::paint(ui.painter(), icon_r, *icon, ink);
-                ui.painter().text(r.left_center() + egui::vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, *name, egui::FontId::proportional(15.5), ink);
-                if resp.clicked() {
+                if crate::widgets::nav_item(ui, *icon, name, app.settings_section == k).clicked() {
                     app.settings_section = k;
                 }
-                ui.add_space(4.0);
             }
         });
         let section = sections[app.settings_section].1;
@@ -646,7 +633,7 @@ fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut b
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(120.0, 160.0), egui::Sense::click());
                     let v = ui.visuals();
                     let on = b.style as usize == k;
-                    ui.painter().rect_filled(r, 8.0, if on { v.selection.bg_fill.gamma_multiply(0.35) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
+                    crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
                     if let Some(Some(t)) = b.previews.get(k) {
                         let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 68.0), egui::vec2(98.0, 124.0));
                         ui.painter().rect_filled(img, 2.0, Color32::WHITE);
@@ -806,57 +793,134 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
     }
     let mut go = false;
     let mut test = false;
-    window("Print").open(open).default_size([900.0, 640.0]).show(ctx, |ui| {
-        egui::Panel::left("print-options").exact_size(300.0).resizable(false).show(ui, |ui| {
-            ui.heading(app.doc.kind.label());
-            ui.label(RichText::new(format!("{} sheet{} of paper", sheets.len(), if sheets.len() == 1 { "" } else { "s" })).weak());
-            ui.add_space(6.0);
-            ui.label(RichText::new("Printer").bold());
-            let current = p.opts.printer.clone().unwrap_or_else(|| "System default".into());
-            egui::ComboBox::from_id_salt("printer").selected_text(current).width(260.0).show_ui(ui, |ui| {
-                if ui.selectable_label(p.opts.printer.is_none(), "System default").clicked() {
-                    p.opts.printer = None;
+    window("Print").open(open).default_size([1000.0, 680.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
+        let (print_now, cancel) = crate::widgets::footer(ui, "print", "Print", true, Some("Cancel"), |ui| {
+            if crate::widgets::icon_text_button(ui, crate::icons::Icon::Download, "Save as PDF Instead").clicked() {
+                match crate::platform::save_file("My Project.pdf", &[("PDF", &["pdf"])], |_| crate::export::pdf_bytes(&app.doc, &app.fonts, &app.pics, &p.opts)) {
+                    Ok(Some(_)) => app.notify("Saved as PDF.", ctx),
+                    Ok(None) => {}
+                    Err(e) => app.notify(e, ctx),
                 }
-                for pr in &p.printers {
-                    if ui.selectable_label(p.opts.printer.as_deref() == Some(pr.as_str()), pr).clicked() {
-                        p.opts.printer = Some(pr.clone());
+            }
+            test = crate::widgets::tertiary(ui, "Print a Test Page").on_hover_text("Shows how close to the edge your printer can print").clicked();
+        });
+        go |= print_now;
+        *close |= cancel;
+        let muted = ui.visuals().weak_text_color();
+        // One labelled row of the options column.
+        fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(96.0, 34.0), egui::Sense::hover());
+                ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(15.0), ui.visuals().text_color());
+                add(ui);
+            });
+            ui.add_space(8.0);
+        }
+        egui::Panel::right("print-options").exact_size(360.0).resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+          egui::ScrollArea::vertical().id_salt("print-options-scroll").auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(RichText::new(app.doc.kind.label()).size(20.0).bold());
+            ui.label(RichText::new(format!("{} sheet{} of paper", sheets.len(), if sheets.len() == 1 { "" } else { "s" })).color(muted));
+            ui.add_space(14.0);
+            row(ui, "Printer", |ui| {
+                let current = p.opts.printer.clone().unwrap_or_else(|| "System default".into());
+                egui::ComboBox::from_id_salt("printer").selected_text(current).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(p.opts.printer.is_none(), "System default").clicked() {
+                        p.opts.printer = None;
                     }
-                }
+                    for pr in &p.printers {
+                        if ui.selectable_label(p.opts.printer.as_deref() == Some(pr.as_str()), pr).clicked() {
+                            p.opts.printer = Some(pr.clone());
+                        }
+                    }
+                });
             });
             #[cfg(target_os = "windows")]
             {
                 let tuned = p.opts.driver.as_ref().is_some_and(|(pr, _)| Some(pr.as_str()) == p.opts.printer.as_deref() || p.opts.printer.is_none());
-                if ui.button(if tuned { "Printer settings… (changed)" } else { "Printer settings…" }).on_hover_text("The printer's own choices: paper tray, paper type, print quality").clicked() {
-                    if let Err(e) = crate::winprint::printer_settings(&mut p.opts, sheets.first()) {
-                        app.toast = Some((e, ctx.input(|i| i.time) + 6.0));
+                row(ui, "", |ui| {
+                    if ui.button(if tuned { "Printer Settings… (changed)" } else { "Printer Settings…" }).on_hover_text("The printer's own choices: paper tray, paper type, print quality").clicked() {
+                        if let Err(e) = crate::winprint::printer_settings(&mut p.opts, sheets.first()) {
+                            app.toast = Some((e, ctx.input(|i| i.time) + 6.0));
+                        }
                     }
-                }
+                });
             }
-            crate::widgets::stepper(ui, &mut p.opts.copies, 1, 99, "Copies:");
-            ui.add_space(6.0);
-            ui.label(RichText::new("What to print").bold());
-            crate::widgets::radio_value(ui, &mut p.which, 0, "Everything");
-            crate::widgets::radio_value(ui, &mut p.which, 1, "Just the page I'm on");
-            ui.horizontal(|ui| {
-                crate::widgets::radio_value(ui, &mut p.which, 2, "Sheets:");
-                ui.add_enabled(p.which == 2, egui::TextEdit::singleline(&mut p.range).hint_text("e.g. 1-2, 4").desired_width(100.0));
+            row(ui, "Copies", |ui| {
+                crate::widgets::stepper(ui, &mut p.opts.copies, 1, 99, "");
             });
-            if crate::merge::has_fields(&app.doc) {
+            row(ui, "Pages", |ui| {
+                let mut w = p.which as usize;
+                if crate::widgets::segmented(ui, &mut w, &["All", "This page", "Choose"]) {
+                    p.which = w as u8;
+                }
+            });
+            if p.which == 2 {
+                row(ui, "", |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut p.range).hint_text("Sheets, e.g. 1-2, 4").desired_width(ui.available_width() - 8.0));
+                });
+            }
+            row(ui, "Quality", |ui| {
+                let mut q = p.quality as usize;
+                if crate::widgets::segmented(ui, &mut q, &["Draft", "Normal", "Best"]) {
+                    p.quality = q as u8;
+                }
+            });
+            row(ui, "Color", |ui| {
+                let mut g = usize::from(p.opts.gray);
+                if crate::widgets::segmented(ui, &mut g, &["Color", "Black & white"]) {
+                    p.opts.gray = g == 1;
+                }
+            });
+            ui.add_space(4.0);
+            crate::widgets::switch(ui, &mut p.opts.two_sided, "Print on both sides (if your printer can)");
+            if p.opts.two_sided {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(52.0);
+                    let mut e = usize::from(p.opts.short_edge);
+                    if crate::widgets::segmented(ui, &mut e, &["Flip on long edge", "Short edge"]) {
+                        p.opts.short_edge = e == 1;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add_space(52.0);
+                    ui.vertical(|ui| crate::widgets::hint(ui, "Long edge turns like a book; short edge flips up like a notepad (for folded cards)."));
+                });
+            }
+            ui.add_space(6.0);
+            let mut fit = p.opts.fit_margin.is_some();
+            if crate::widgets::switch(ui, &mut fit, "Shrink to fit the printable area").on_hover_text("Use if edges get cut off").changed() {
+                p.opts.fit_margin = fit.then_some(app.settings.printable_margin);
+            }
+            if matches!(app.doc.kind, crate::kinds::Kind::Label | crate::kinds::Kind::BusinessCard | crate::kinds::Kind::CardQuarter | crate::kinds::Kind::CardHalf | crate::kinds::Kind::NoteCard) {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Address merge").bold());
+                crate::widgets::switch(ui, &mut p.opts.cut_marks, "Add cut marks");
+            }
+            if matches!(app.doc.kind, crate::kinds::Kind::Label | crate::kinds::Kind::BusinessCard) {
+                ui.add_space(10.0);
+                row(ui, "Start at", |ui| {
+                    crate::widgets::stepper(ui, &mut p.opts.start_at, 1, 80, "");
+                });
+                crate::widgets::hint(ui, "To use the rest of a partly used sheet: count across, then down.");
+            }
+            if crate::merge::has_fields(&app.doc) {
+                ui.add_space(16.0);
+                crate::widgets::heading(ui, "Address merge");
                 if app.settings.contacts.is_empty() {
-                    ui.label(RichText::new("Add people in the Address Book to print one for each of them.").weak().size(12.0));
+                    crate::widgets::hint(ui, "Add people in the Address Book to print one for each of them.");
                 } else {
-                    ui.label(RichText::new("Print one for each person ticked:").weak().size(12.0));
                     ui.horizontal(|ui| {
-                        if ui.small_button("Everyone").clicked() {
-                            p.opts.merge = app.settings.contacts.clone();
-                        }
-                        if ui.small_button("No one").clicked() {
-                            p.opts.merge.clear();
-                        }
+                        ui.label(RichText::new("One for each person ticked").color(muted));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::chip(ui, "No one", false).clicked() {
+                                p.opts.merge.clear();
+                            }
+                            if crate::widgets::chip(ui, "Everyone", false).clicked() {
+                                p.opts.merge = app.settings.contacts.clone();
+                            }
+                        });
                     });
-                    egui::ScrollArea::vertical().id_salt("merge-people").max_height(130.0).show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("merge-people").max_height(150.0).show(ui, |ui| {
                         for c in &app.settings.contacts {
                             let mut on = p.opts.merge.contains(c);
                             let name = if c.name.is_empty() { "(no name)" } else { c.name.as_str() };
@@ -870,118 +934,103 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
                         }
                     });
                     if p.opts.merge.is_empty() {
-                        ui.label(RichText::new("No one ticked: the «fields» print as they are.").weak().size(12.0));
+                        crate::widgets::hint(ui, "No one ticked: the «fields» print as they are.");
                     }
                 }
             }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Quality").bold());
-            ui.horizontal(|ui| {
-                crate::widgets::radio_value(ui, &mut p.quality, 0, "Draft");
-                crate::widgets::radio_value(ui, &mut p.quality, 1, "Normal");
-                crate::widgets::radio_value(ui, &mut p.quality, 2, "Best");
-            });
-            crate::widgets::check(ui, &mut p.opts.gray, "Black and white (saves color ink)");
-            let mut fit = p.opts.fit_margin.is_some();
-            if crate::widgets::check(ui, &mut fit, "Shrink to fit the printable area").on_hover_text("Use if edges get cut off").changed() {
-                p.opts.fit_margin = fit.then_some(app.settings.printable_margin);
-            }
-            if matches!(app.doc.kind, crate::kinds::Kind::Label | crate::kinds::Kind::BusinessCard | crate::kinds::Kind::CardQuarter | crate::kinds::Kind::CardHalf | crate::kinds::Kind::NoteCard) {
-                crate::widgets::check(ui, &mut p.opts.cut_marks, "Add cut marks");
-            }
-            crate::widgets::check(ui, &mut p.opts.two_sided, "Print on both sides (if your printer can)");
-            if p.opts.two_sided {
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    crate::widgets::radio_value(ui, &mut p.opts.short_edge, false, "Flip on long edge");
-                    crate::widgets::radio_value(ui, &mut p.opts.short_edge, true, "Flip on short edge");
-                });
-                ui.label(RichText::new("Long edge: turn pages like a book. Short edge: flip up like a notepad (used for folded cards).").weak().size(12.0));
-            }
-            if matches!(app.doc.kind, crate::kinds::Kind::Label | crate::kinds::Kind::BusinessCard) {
-                crate::widgets::stepper(ui, &mut p.opts.start_at, 1, 80, "Start at position:").then(|| ());
-                ui.label(RichText::new("Use the rest of a partly used sheet: count across, then down.").weak().size(12.0));
-            }
-            egui::CollapsingHeader::new("More printing choices").show(ui, |ui| {
-                crate::widgets::check(ui, &mut p.opts.mirror, "Mirror (for iron-on transfers)");
-                crate::widgets::check(ui, &mut p.opts.reverse, "Print the last sheet first");
-                ui.label("Line-up adjustment (if prints come out shifted):");
+            ui.add_space(14.0);
+            egui::CollapsingHeader::new(RichText::new("More printing choices").bold()).show(ui, |ui| {
+                crate::widgets::switch(ui, &mut p.opts.mirror, "Mirror (for iron-on transfers)");
+                ui.add_space(4.0);
+                crate::widgets::switch(ui, &mut p.opts.reverse, "Print the last sheet first");
+                ui.add_space(8.0);
+                ui.label("If prints come out shifted, move them:");
                 ui.horizontal(|ui| {
                     crate::widgets::number(ui, &mut p.opts.nudge.0, -0.5..=0.5, 0.01, |d| d.speed(0.01).prefix("Right ").suffix(" in"));
                     crate::widgets::number(ui, &mut p.opts.nudge.1, -0.5..=0.5, 0.01, |d| d.speed(0.01).prefix("Down ").suffix(" in"));
                 });
             });
             if matches!(app.doc.kind, crate::kinds::Kind::CardHalf | crate::kinds::Kind::NoteCard) && !p.opts.two_sided {
-                ui.label(RichText::new("Tip: after the first sheet prints, put it back in blank side up for the inside.").weak().size(12.0));
+                ui.add_space(8.0);
+                crate::widgets::hint(ui, "Tip: after the first sheet prints, put it back in blank side up for the inside.");
             }
             if app.doc.kind == crate::kinds::Kind::NoteCard {
-                ui.label(RichText::new("Two cards print on each sheet: cut it in half, then fold each card.").weak().size(12.0));
+                crate::widgets::hint(ui, "Two cards print on each sheet: cut it in half, then fold each card.");
             }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                go = ui.add(egui::Button::new(RichText::new("🖨 Print").size(16.0).bold()).min_size(egui::vec2(110.0, 34.0))).clicked();
-                if ui.button("Cancel").clicked() {
-                    *close = true;
-                }
-            });
-            ui.add_space(6.0);
-            if ui.button("Save as PDF Instead...").clicked() {
-                match crate::platform::save_file("My Project.pdf", &[("PDF", &["pdf"])], |_| crate::export::pdf_bytes(&app.doc, &app.fonts, &app.pics, &p.opts)) {
-                    Ok(Some(_)) => app.notify("Saved as PDF.", ctx),
-                    Ok(None) => {}
-                    Err(e) => app.notify(e, ctx),
-                }
-            }
-            test = ui.button("Print a Test Page").on_hover_text("Shows how close to the edge your printer can print").clicked();
+          });
         });
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui.add_enabled(p.at > 0, egui::Button::new("◀")).clicked() {
-                    p.at -= 1;
-                }
-                ui.label(format!("Sheet {} of {}", (p.at + 1).min(p.pages.len()), p.pages.len()));
-                if ui.add_enabled(p.at + 1 < p.pages.len(), egui::Button::new("▶")).clicked() {
-                    p.at += 1;
-                }
-                ui.separator();
-                if ui.button("−").on_hover_text("Smaller").clicked() {
-                    p.zoom = (p.zoom / 1.25).max(0.5);
-                }
-                ui.label(format!("{:.0}%", p.zoom * 100.0));
-                if ui.button("+").on_hover_text("Bigger").clicked() {
-                    p.zoom = (p.zoom * 1.25).min(4.0);
-                }
-                if ui.button("Fit").clicked() {
-                    p.zoom = 1.0;
-                }
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            let t = crate::theme::tones(app.settings.look);
+            let thumbs = if p.pages.len() > 1 { 96.0 } else { 0.0 };
+            let full = ui.available_rect_before_wrap();
+            let stage = egui::Rect::from_min_max(full.min, egui::pos2(full.right(), full.bottom() - thumbs));
+            ui.painter().rect_filled(stage, 16.0, t.button);
+            // The sheet, fitted to the grey stage at 100%.
+            let room = stage.shrink2(egui::vec2(28.0, 28.0)) - egui::Margin { left: 0, right: 0, top: 0, bottom: 44 };
+            ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                egui::ScrollArea::both().id_salt("print-preview").auto_shrink([false, false]).show(ui, |ui| {
+                    if let Some(tex) = p.pages.get(p.at) {
+                        let s = tex.size_vec2();
+                        let k = (room.width() / s.x).min(room.height() / s.y).max(0.05) * p.zoom;
+                        let size = s * k;
+                        let pad = egui::vec2(((room.width() - size.x) / 2.0).max(0.0), ((room.height() - size.y) / 2.0).max(0.0));
+                        ui.add_space(pad.y);
+                        ui.horizontal(|ui| {
+                            ui.add_space(pad.x);
+                            let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                            ui.painter().rect_filled(r.translate(egui::vec2(0.0, 4.0)).expand(1.0), 2.0, Color32::from_black_alpha(40));
+                            ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                            // Printable area.
+                            let m = app.settings.printable_margin * 60.0 * k;
+                            if app.settings.show_printable && m > 0.0 {
+                                ui.painter().rect_stroke(r.shrink(m), 0.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 60, 140)), egui::StrokeKind::Middle);
+                            }
+                        });
+                    }
+                });
             });
-            // Fit the whole sheet in the space left (zoom 100% = fits).
-            let thumbs = if p.pages.len() > 1 { 90.0 } else { 0.0 };
-            let avail = ui.available_size() - egui::vec2(24.0, 30.0 + thumbs);
-            egui::ScrollArea::both().max_height(avail.y + 24.0).show(ui, |ui| {
-                if let Some(t) = p.pages.get(p.at) {
-                    let s = t.size_vec2();
-                    let k = (avail.x / s.x).min(avail.y / s.y).max(0.05) * p.zoom;
-                    egui::Frame::new().fill(Color32::from_gray(150)).inner_margin(10.0).show(ui, |ui| {
-                        let (r, _) = ui.allocate_exact_size(s * k, egui::Sense::hover());
-                        ui.painter().rect_filled(r.translate(egui::vec2(3.0, 4.0)), 0.0, Color32::from_black_alpha(80));
-                        ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                        // Printable area.
-                        let m = app.settings.printable_margin * 60.0 * k;
-                        if app.settings.show_printable && m > 0.0 {
-                            ui.painter().rect_stroke(r.shrink(m), 0.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 60, 140)), egui::StrokeKind::Middle);
-                        }
-                    });
-                }
+            // Sheet arrows and zoom, in one pill under the sheet.
+            let bar = egui::Rect::from_center_size(egui::pos2(stage.center().x, stage.bottom() - 30.0), egui::vec2(330.0, 40.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+                crate::widgets::pill_group(ui, |ui| {
+                    if ui.add_enabled_ui(p.at > 0, |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::ChevronLeft), false, "Sheet before")).inner.clicked() {
+                        p.at -= 1;
+                    }
+                    ui.label(RichText::new(format!("Sheet {} of {}", (p.at + 1).min(p.pages.len()), p.pages.len())).bold());
+                    if ui.add_enabled_ui(p.at + 1 < p.pages.len(), |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::ChevronRight), false, "Next sheet")).inner.clicked() {
+                        p.at += 1;
+                    }
+                });
+                ui.add_space(8.0);
+                crate::widgets::pill_group(ui, |ui| {
+                    if crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::Minus), false, "Smaller").clicked() {
+                        p.zoom = (p.zoom / 1.25).max(0.5);
+                    }
+                    if crate::widgets::toggle(ui, crate::widgets::Face::Words(&format!("{:.0}%", p.zoom * 100.0)), false, "Fit").clicked() {
+                        p.zoom = 1.0;
+                    }
+                    if crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::Plus), false, "Bigger").clicked() {
+                        p.zoom = (p.zoom * 1.25).min(4.0);
+                    }
+                });
             });
             if p.pages.len() > 1 {
-                ui.horizontal_wrapped(|ui| {
-                    for (i, t) in p.pages.iter().enumerate() {
-                        let r = ui.add(egui::Button::image(egui::Image::new(t).max_height(70.0)).selected(i == p.at));
-                        if r.clicked() {
-                            p.at = i;
-                        }
-                    }
+                let strip = egui::Rect::from_min_max(egui::pos2(full.left(), stage.bottom() + 10.0), full.max);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
+                    egui::ScrollArea::horizontal().id_salt("print-thumbs").show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (i, tex) in p.pages.iter().enumerate() {
+                                let s = tex.size_vec2();
+                                let size = s * (70.0 / s.y);
+                                let (r, resp) = ui.allocate_exact_size(size + egui::vec2(12.0, 12.0), egui::Sense::click());
+                                crate::widgets::chosen_tile(ui, r, 10.0, i == p.at, resp.hovered());
+                                ui.painter().image(tex.id(), egui::Rect::from_center_size(r.center(), size), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                                if resp.clicked() {
+                                    p.at = i;
+                                }
+                            }
+                        });
+                    });
                 });
             }
         });

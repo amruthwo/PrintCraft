@@ -90,13 +90,13 @@ pub fn radio_value<V: PartialEq>(ui: &mut egui::Ui, current: &mut V, value: V, t
         let c = egui::pos2(resp.rect.left() + size / 2.0, resp.rect.center().y);
         let r = size / 2.0 + 1.0;
         let p = ui.painter();
-        p.circle_filled(c, r, if resp.enabled() { pal.accent } else { pal.muted });
-        p.circle_filled(c, r * 0.42, egui::Color32::WHITE);
+        p.circle_filled(c, r, if resp.enabled() { pal.text } else { pal.muted });
+        p.circle_filled(c, r * 0.42, pal.panel);
     }
     resp
 }
 
-/// A check box, filled with the accent and a white tick when ticked
+/// A check box, filled with the text colour and a panel-coloured tick when ticked
 /// (egui's own underneath, so keys and screen readers work as usual).
 pub fn check(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::WidgetText>) -> egui::Response {
     let resp = ui.checkbox(&mut *checked, text.into());
@@ -104,11 +104,11 @@ pub fn check(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::Widget
         let pal = theme::palette(look(ui));
         let size = ui.spacing().icon_width;
         let bx = egui::Rect::from_center_size(egui::pos2(resp.rect.left() + size / 2.0, resp.rect.center().y), vec2(size, size)).expand(1.0);
-        let fill = if resp.enabled() { pal.accent } else { pal.muted };
+        let fill = if resp.enabled() { pal.text } else { pal.muted };
         let p = ui.painter();
         p.rect_filled(bx, egui::CornerRadius::same(4), fill);
         let tick = [egui::pos2(bx.left() + bx.width() * 0.24, bx.center().y + bx.height() * 0.02), egui::pos2(bx.left() + bx.width() * 0.43, bx.bottom() - bx.height() * 0.27), egui::pos2(bx.right() - bx.width() * 0.22, bx.top() + bx.height() * 0.27)];
-        p.add(egui::Shape::line(tick.to_vec(), egui::Stroke::new(2.0, pal.accent_text)));
+        p.add(egui::Shape::line(tick.to_vec(), egui::Stroke::new(2.0, pal.panel)));
     }
     resp
 }
@@ -175,7 +175,7 @@ pub fn wheel_steps(ui: &egui::Ui, resp: &egui::Response) -> f64 {
 use crate::theme::{self, Look};
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, Vec2};
 
-fn look(ui: &egui::Ui) -> Look {
+pub fn look(ui: &egui::Ui) -> Look {
     if ui.visuals().dark_mode { Look::Dark } else { Look::Light }
 }
 
@@ -183,18 +183,18 @@ fn look(ui: &egui::Ui) -> Look {
 /// with the accent.
 pub fn primary(ui: &mut egui::Ui, text: &str) -> Response {
     let pal = theme::palette(look(ui));
-    let b = egui::Button::new(RichText::new(text).bold().color(pal.accent_text)).fill(pal.accent).corner_radius(CornerRadius::same(theme::RADIUS)).min_size(vec2(0.0, 32.0));
+    let b = egui::Button::new(RichText::new(text).bold().color(pal.accent_text)).fill(pal.accent).corner_radius(CornerRadius::same(18)).min_size(vec2(96.0, 36.0));
     let r = ui.add(b);
     if r.hovered() && r.enabled() {
         // a touch darker on hover
-        ui.painter().rect_filled(r.rect, CornerRadius::same(theme::RADIUS), Color32::from_black_alpha(28));
+        ui.painter().rect_filled(r.rect, CornerRadius::same(18), Color32::from_black_alpha(28));
     }
     r
 }
 
 /// A quiet button: text only, with a grey wash on hover (Cancel, Skip).
 pub fn tertiary(ui: &mut egui::Ui, text: &str) -> Response {
-    ui.add(egui::Button::new(text).frame_when_inactive(false).min_size(vec2(0.0, 32.0)))
+    ui.add(egui::Button::new(text).frame_when_inactive(false).corner_radius(CornerRadius::same(18)).min_size(vec2(80.0, 36.0)))
 }
 
 /// A round icon button with a grey wash on hover, and the accent when `on`.
@@ -256,7 +256,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> Response {
     let w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 26.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
     let (fill, ink) = if on {
-        (pal.accent, pal.accent_text)
+        (pal.text, pal.panel)
     } else if resp.hovered() {
         (t.button_hover, pal.text)
     } else {
@@ -275,10 +275,10 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
         .horizontal(|ui| {
             let (rect, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
             let k = ui.ctx().animate_bool(resp.id, *on);
-            let track = if *on { pal.accent } else { t.edge };
+            let track = if *on { pal.text } else { t.edge };
             ui.painter().rect_filled(rect, CornerRadius::same(12), track);
             let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, k);
-            ui.painter().circle_filled(egui::pos2(x, rect.center().y), 9.0, Color32::WHITE);
+            ui.painter().circle_filled(egui::pos2(x, rect.center().y), 9.0, if *on { pal.panel } else { Color32::WHITE });
             if !label.is_empty() {
                 resp |= ui.add(egui::Label::new(label).sense(Sense::click()));
             }
@@ -525,4 +525,64 @@ pub fn round_text_button(ui: &mut egui::Ui, text: &str) -> Response {
     ui.painter().circle_filled(rect.center(), 18.0, fill);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::new(16.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
     resp
+}
+
+/// The background of a picture tile (a project kind, a border, a look):
+/// grey, a shade darker on hover, and ringed in the text colour when it's
+/// the chosen one, like the chosen toggles.
+pub fn chosen_tile(ui: &egui::Ui, rect: egui::Rect, radius: f32, on: bool, hovered: bool) {
+    let t = theme::tones(look(ui));
+    ui.painter().rect_filled(rect, radius, if hovered { t.button_hover } else { t.button });
+    if on {
+        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(2.5, ui.visuals().text_color()), egui::StrokeKind::Inside);
+    }
+}
+
+/// A row in a window's side navigation (Settings, Pictures, Photo Editor):
+/// an icon and a name, filled in the text colour when chosen.
+pub fn nav_item(ui: &mut egui::Ui, icon: crate::icons::Icon, name: &str, on: bool) -> Response {
+    let pal = theme::palette(look(ui));
+    let t = theme::tones(look(ui));
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    let fill = if on {
+        if resp.hovered() { theme::mix(pal.text, pal.panel, 0.12) } else { pal.text }
+    } else if resp.hovered() {
+        t.button
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(r, CornerRadius::same(12), fill);
+    let ink = if on { pal.panel } else { pal.text };
+    let icon_r = Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), vec2(22.0, 22.0));
+    crate::icons::paint(ui.painter(), icon_r, icon, ink);
+    let font = if on { egui::FontId::new(15.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(15.5) };
+    ui.painter().text(r.left_center() + vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, name, font, ink);
+    ui.add_space(2.0);
+    resp
+}
+
+/// A heading inside a window, for one step or group ("Paper", "Start with").
+pub fn heading(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(16.0).bold());
+    ui.add_space(4.0);
+}
+
+/// A window's bottom bar: a fine line, then `left` (quiet extras such as
+/// Save as PDF), and at the right Cancel and the main button. Call it
+/// before the window's other panels so it keeps its place at the bottom.
+/// Returns (main clicked, cancel clicked).
+pub fn footer(ui: &mut egui::Ui, id: &str, main: &str, main_enabled: bool, cancel: Option<&str>, left: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    let mut out = (false, false);
+    egui::Panel::bottom(egui::Id::new(("footer", id))).resizable(false).show_separator_line(true).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 })).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            left(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                out.0 = ui.add_enabled_ui(main_enabled, |ui| primary(ui, main)).inner.clicked();
+                if let Some(c) = cancel {
+                    out.1 = tertiary(ui, c).clicked();
+                }
+            });
+        });
+    });
+    out
 }

@@ -288,7 +288,7 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
                     crate::platform::set_clipboard_text(ctx, &st.as_text());
                     app.notify("The report is copied. Paste it into an email.", ctx);
                 }
-                if ui.button("Cancel").clicked() {
+                if crate::widgets::tertiary(ui, "Cancel").clicked() {
                     *close = true;
                 }
             });

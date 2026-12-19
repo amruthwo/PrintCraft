@@ -287,11 +287,7 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
 fn choice(ui: &mut egui::Ui, on: bool, icon: &str, title: &str, sub: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     let v = ui.visuals();
-    let fill = if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill };
-    ui.painter().rect_filled(r, 8.0, fill);
-    if on {
-        ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
-    }
+    crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
     ui.painter().text(r.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(18.0), v.text_color());
     ui.painter().text(r.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, title, egui::FontId::proportional(14.0), v.strong_text_color());
     ui.painter().text(r.left_top() + vec2(36.0, 25.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(11.5), v.weak_text_color());
@@ -311,10 +307,7 @@ fn heading(ui: &mut egui::Ui, title: &str, help: &str) {
 fn shape_tile(ui: &mut egui::Ui, on: bool, shape: Option<Outline>, tip: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::click());
     let v = ui.visuals();
-    ui.painter().rect_filled(r, 8.0, if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-    if on {
-        ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
-    }
+    crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
     let inner = r.shrink(10.0);
     match shape {
         Some(o) => {
@@ -724,10 +717,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                     let on = a.effect == *e;
                     let (r, resp) = ui.allocate_exact_size(vec2(132.0, 118.0), Sense::click());
                     let v = ui.visuals();
-                    ui.painter().rect_filled(r, 8.0, if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-                    if on {
-                        ui.painter().rect_stroke(r, 8.0, Stroke::new(2.0, v.selection.bg_fill), egui::StrokeKind::Inside);
-                    }
+                    crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
                     if let Some(t) = p.effect_tiles.as_ref().and_then(|(_, t)| t.get(i)) {
                         let img = fit(Rect::from_min_max(r.min + vec2(6.0, 6.0), pos2(r.right() - 6.0, r.bottom() - 24.0)), t.size_vec2());
                         ui.painter().image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

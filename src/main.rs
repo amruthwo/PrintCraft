@@ -653,6 +653,18 @@ impl eframe::App for Shell {
         }
 
         acts.extend(self.shortcuts(&ctx));
+        // For checking a window's look: PRINTCRAFT_OPEN=tool:<words> runs the
+        // first tool (or menu item) whose name has those words, once.
+        static TOOL_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Ok(v) = std::env::var("PRINTCRAFT_OPEN")
+            && let Some(words) = v.strip_prefix("tool:")
+            && !TOOL_OPENED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            let w = words.to_lowercase();
+            if let Some((_, a, _)) = chrome::search_index().into_iter().find(|(t, _, _)| t.to_lowercase().contains(&w)) {
+                acts.push(a);
+            }
+        }
         for a in acts {
             self.app.run(a, &ctx);
         }
