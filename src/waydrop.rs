@@ -260,6 +260,11 @@ pub fn install(cc: &eframe::CreationContext<'_>) {
             let mut state = State { registry: RegistryState::new(&globals), seats, manager, devices, ours, at: None };
             crate::gfx::log("Drag and drop: ready for files and pictures from web browsers.");
             while queue.blocking_dispatch(&mut state).is_ok() {}
+            // The display is gone (PrintCraft is closing): releasing our
+            // objects on it now would crash, and the process is ending anyway.
+            std::mem::forget(state);
+            std::mem::forget(queue);
+            std::mem::forget(conn);
         })
         .ok();
 }
