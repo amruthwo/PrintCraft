@@ -34,9 +34,7 @@ fn value(c: &Contact, field: &str) -> String {
 
 fn item_has_fields(it: &Item) -> bool {
     match &it.content {
-        Content::Text { text, .. } | Content::Headline { text, .. } => {
-            FIELDS.iter().any(|(f, _)| text.contains(f))
-        }
+        Content::Text { text, .. } | Content::Headline { text, .. } => FIELDS.iter().any(|(f, _)| text.contains(f)),
         Content::Group { items, .. } => items.iter().any(item_has_fields),
         _ => false,
     }
@@ -44,9 +42,7 @@ fn item_has_fields(it: &Item) -> bool {
 
 /// Whether any page has a merge field in it.
 pub fn has_fields(p: &Project) -> bool {
-    p.panels
-        .iter()
-        .any(|pn| pn.items.iter().any(item_has_fields))
+    p.panels.iter().any(|pn| pn.items.iter().any(item_has_fields))
 }
 
 /// Replace the fields in `text` with one person's details, moving styled
@@ -62,15 +58,7 @@ pub fn fill_text(text: &str, runs: &mut [Span], c: &Contact) -> String {
             out.replace_range(byte_at..byte_at + field.len(), &new);
             let end = at + old_len;
             for r in runs.iter_mut() {
-                let shift = |v: usize| {
-                    if v >= end {
-                        (v as isize + delta).max(0) as usize
-                    } else if v > at {
-                        at + (v - at).min(new.chars().count())
-                    } else {
-                        v
-                    }
-                };
+                let shift = |v: usize| if v >= end { (v as isize + delta).max(0) as usize } else if v > at { at + (v - at).min(new.chars().count()) } else { v };
                 r.start = shift(r.start);
                 r.end = shift(r.end);
             }
@@ -102,33 +90,13 @@ mod tests {
     use super::*;
 
     fn ann() -> Contact {
-        Contact {
-            name: "Ann Lee".into(),
-            street: "12 Oak St".into(),
-            city: "Mesa".into(),
-            region: "AZ".into(),
-            postcode: "85201".into(),
-            ..Default::default()
-        }
+        Contact { name: "Ann Lee".into(), street: "12 Oak St".into(), city: "Mesa".into(), region: "AZ".into(), postcode: "85201".into(), ..Default::default() }
     }
 
     #[test]
     fn fields_fill_in_and_styles_follow() {
         // "Dear «Name»," with the name in bold (letters 5..11).
-        let mut runs = vec![
-            Span {
-                start: 5,
-                end: 11,
-                bold: Some(true),
-                ..Default::default()
-            },
-            Span {
-                start: 11,
-                end: 12,
-                italic: Some(true),
-                ..Default::default()
-            },
-        ];
+        let mut runs = vec![Span { start: 5, end: 11, bold: Some(true), ..Default::default() }, Span { start: 11, end: 12, italic: Some(true), ..Default::default() }];
         let t = fill_text("Dear «Name»,", &mut runs, &ann());
         assert_eq!(t, "Dear Ann Lee,");
         assert_eq!((runs[0].start, runs[0].end), (5, 12));
@@ -137,9 +105,6 @@ mod tests {
 
     #[test]
     fn whole_address() {
-        assert_eq!(
-            fill_text("«Address»", &mut [], &ann()),
-            "Ann Lee\n12 Oak St\nMesa, AZ 85201"
-        );
+        assert_eq!(fill_text("«Address»", &mut [], &ann()), "Ann Lee\n12 Oak St\nMesa, AZ 85201");
     }
 }

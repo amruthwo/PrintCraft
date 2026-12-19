@@ -41,16 +41,8 @@ impl Library {
         let mut inis = Vec::new();
         for f in folders {
             for p in files_in(f) {
-                let ext = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let stem = p
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                 match ext.as_str() {
                     "cdt" => {
                         data_files.insert(stem, p.clone());
@@ -62,19 +54,8 @@ impl Library {
         }
         // Data files whose index (name.ini + name.IDT) isn't next to them:
         // look in nearby folders, since installs often keep the two apart.
-        let have: std::collections::HashSet<String> = inis
-            .iter()
-            .filter_map(|p| {
-                p.file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.to_ascii_lowercase())
-            })
-            .collect();
-        let missing: Vec<String> = data_files
-            .keys()
-            .filter(|k| !have.contains(*k))
-            .cloned()
-            .collect();
+        let have: std::collections::HashSet<String> = inis.iter().filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase())).collect();
+        let missing: Vec<String> = data_files.keys().filter(|k| !have.contains(*k)).cloned().collect();
         if !missing.is_empty() {
             let mut roots: Vec<PathBuf> = Vec::new();
             for f in folders {
@@ -87,108 +68,54 @@ impl Library {
             }
             for r in roots {
                 for p in files_in(&r) {
-                    let is_ini = p
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("ini"));
-                    let stem = p
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("")
-                        .to_ascii_lowercase();
-                    if is_ini
-                        && missing.contains(&stem)
-                        && !inis.iter().any(|i| {
-                            i.file_stem()
-                                .and_then(|s| s.to_str())
-                                .is_some_and(|s| s.eq_ignore_ascii_case(&stem))
-                        })
-                    {
+                    let is_ini = p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ini"));
+                    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+                    if is_ini && missing.contains(&stem) && !inis.iter().any(|i| i.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&stem))) {
                         inis.push(p);
                     }
                 }
             }
         }
         for ini in inis {
-            let stem = ini
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
+            let stem = ini.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let idt = ini.with_extension("IDT");
-            let idt = if idt.exists() {
-                idt
-            } else {
-                ini.with_extension("idt")
-            };
-            let Ok(bytes) = std::fs::read(&idt) else {
-                continue;
-            };
+            let idt = if idt.exists() { idt } else { ini.with_extension("idt") };
+            let Ok(bytes) = std::fs::read(&idt) else { continue };
             let (name, kind) = read_ini(&ini, &stem);
             let pack_no = lib.packs.len();
             let mut count = 0;
             let mut at = 0usize;
             while at + 6 <= bytes.len() {
-                let (Some(len), Some(n_keys)) = (le32(&bytes, at), le16(&bytes, at + 4)) else {
-                    break;
-                };
+                let (Some(len), Some(n_keys)) = (le32(&bytes, at), le16(&bytes, at + 4)) else { break };
                 let body_start = at + 6;
                 let body_end = body_start + len as usize;
                 if body_end > bytes.len() {
                     break;
                 }
-                let rest = bytes
-                    .get(body_start + 4 * n_keys as usize..body_end)
-                    .unwrap_or(&[]);
+                let rest = bytes.get(body_start + 4 * n_keys as usize..body_end).unwrap_or(&[]);
                 let mut parts = rest.split(|b| *b == 0);
                 let file_name = String::from_utf8_lossy(parts.next().unwrap_or(&[])).to_string();
                 let raw_title = String::from_utf8_lossy(parts.next().unwrap_or(&[])).to_string();
-                lib.items.push(PackItem {
-                    pack: pack_no,
-                    index: count,
-                    file_name,
-                    title: clean_title(&raw_title),
-                });
+                lib.items.push(PackItem { pack: pack_no, index: count, file_name, title: clean_title(&raw_title) });
                 count += 1;
                 at = body_end;
             }
-            lib.packs.push(Pack {
-                name,
-                kind,
-                data: data_files.remove(&stem.to_ascii_lowercase()),
-                items: count,
-            });
+            lib.packs.push(Pack { name, kind, data: data_files.remove(&stem.to_ascii_lowercase()), items: count });
         }
         // Data files with no index next to them: still usable, numbered.
         let mut orphans: Vec<(String, PathBuf)> = data_files.into_iter().collect();
         orphans.sort();
         for (stem, path) in orphans {
-            let Ok(offs) = walk_offsets(&path) else {
-                continue;
-            };
+            let Ok(offs) = walk_offsets(&path) else { continue };
             if offs.is_empty() {
                 continue;
             }
             let pack_no = lib.packs.len();
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&stem)
-                .replace('_', " ");
+            let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(&stem).replace('_', " ");
             for i in 0..offs.len() {
-                lib.items.push(PackItem {
-                    pack: pack_no,
-                    index: i,
-                    file_name: String::new(),
-                    title: format!("{name} #{}", i + 1),
-                });
+                lib.items.push(PackItem { pack: pack_no, index: i, file_name: String::new(), title: format!("{name} #{}", i + 1) });
             }
-            lib.packs.push(Pack {
-                name,
-                kind: String::new(),
-                data: Some(path),
-                items: offs.len(),
-            });
+            lib.packs.push(Pack { name, kind: String::new(), data: Some(path), items: offs.len() });
             lib.offsets.insert(pack_no, offs);
         }
         lib
@@ -197,19 +124,12 @@ impl Library {
     /// The bytes of one item: JPEG/BMP/PNG or a Windows metafile.
     pub fn load(&mut self, item: &PackItem) -> Result<Vec<u8>, String> {
         let pack = self.packs.get(item.pack).ok_or("unknown pack")?;
-        let path = pack.data.clone().ok_or_else(|| {
-            format!(
-                "The picture data for “{}” wasn't found. Add the folder holding its .CDT file.",
-                pack.name
-            )
-        })?;
+        let path = pack.data.clone().ok_or_else(|| format!("The picture data for “{}” wasn't found. Add the folder holding its .CDT file.", pack.name))?;
         if !self.offsets.contains_key(&item.pack) {
             let offs = walk_offsets(&path).map_err(|e| e.to_string())?;
             self.offsets.insert(item.pack, offs);
         }
-        let off = *self.offsets[&item.pack]
-            .get(item.index)
-            .ok_or("This picture is missing from its pack.")?;
+        let off = *self.offsets[&item.pack].get(item.index).ok_or("This picture is missing from its pack.")?;
         let mut f = File::open(&path).map_err(|e| e.to_string())?;
         f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
         let mut head = [0u8; 10];
@@ -226,14 +146,10 @@ impl Library {
             0 => Ok(data),
             2 => {
                 let mut out = Vec::with_capacity(full);
-                flate2::read::DeflateDecoder::new(&data[..])
-                    .read_to_end(&mut out)
-                    .map_err(|e| e.to_string())?;
+                flate2::read::DeflateDecoder::new(&data[..]).read_to_end(&mut out).map_err(|e| e.to_string())?;
                 Ok(out)
             }
-            m => Err(format!(
-                "This picture is stored in a way PrintCraft can't read yet (method {m})."
-            )),
+            m => Err(format!("This picture is stored in a way PrintCraft can't read yet (method {m}).")),
         }
     }
 
@@ -294,9 +210,7 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn read_ini(path: &Path, stem: &str) -> (String, String) {
-    let text = std::fs::read(path)
-        .map(|b| String::from_utf8_lossy(&b).to_string())
-        .unwrap_or_default();
+    let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
     let mut name = stem.to_string();
     let mut kind = String::new();
     for line in text.lines() {

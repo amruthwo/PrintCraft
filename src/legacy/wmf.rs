@@ -8,15 +8,8 @@ use super::{le16, le32};
 
 #[derive(Clone, Copy)]
 enum Obj {
-    Pen {
-        color: Color,
-        width: f32,
-        none: bool,
-    },
-    Brush {
-        color: Color,
-        none: bool,
-    },
+    Pen { color: Color, width: f32, none: bool },
+    Brush { color: Color, none: bool },
     Other,
 }
 
@@ -59,15 +52,8 @@ pub fn render(d: &[u8], max_px: u32) -> Option<Pixmap> {
     let mut st = State {
         org: (l.min(r), t.min(b)),
         ext: (bw, bh),
-        pen: Obj::Pen {
-            color: Color::BLACK,
-            width: 1.0,
-            none: false,
-        },
-        brush: Obj::Brush {
-            color: Color::WHITE,
-            none: false,
-        },
+        pen: Obj::Pen { color: Color::BLACK, width: 1.0, none: false },
+        brush: Obj::Brush { color: Color::WHITE, none: false },
         winding: false,
         pos: (0.0, 0.0),
     };
@@ -81,12 +67,7 @@ pub fn render(d: &[u8], max_px: u32) -> Option<Pixmap> {
             break;
         }
         let p = at + 6;
-        let map = |st: &State, x: f32, y: f32| {
-            (
-                (x - st.org.0) / st.ext.0 * pw as f32,
-                (y - st.org.1) / st.ext.1 * ph as f32,
-            )
-        };
+        let map = |st: &State, x: f32, y: f32| ((x - st.org.0) / st.ext.0 * pw as f32, (y - st.org.1) / st.ext.1 * ph as f32);
         let line_w = |st: &State, w: f32| (w / st.ext.0.abs() * pw as f32).max(1.0);
         match func {
             0x0000 => break,
@@ -107,24 +88,11 @@ pub fn render(d: &[u8], max_px: u32) -> Option<Pixmap> {
             0x02FA => {
                 let style = le16(d, p).unwrap_or(0);
                 let w = i16_at(d, p + 2);
-                add(
-                    &mut table,
-                    Obj::Pen {
-                        color: colorref(d, p + 6),
-                        width: w,
-                        none: style & 0x0F == 5,
-                    },
-                );
+                add(&mut table, Obj::Pen { color: colorref(d, p + 6), width: w, none: style & 0x0F == 5 });
             }
             0x02FC => {
                 let style = le16(d, p).unwrap_or(0);
-                add(
-                    &mut table,
-                    Obj::Brush {
-                        color: colorref(d, p + 2),
-                        none: style == 1,
-                    },
-                );
+                add(&mut table, Obj::Brush { color: colorref(d, p + 2), none: style == 1 });
             }
             0x00F7 | 0x0142 | 0x02FB | 0x01F9 | 0x06FF => add(&mut table, Obj::Other),
             0x012D => {
@@ -196,33 +164,19 @@ pub fn render(d: &[u8], max_px: u32) -> Option<Pixmap> {
             }
             0x041B | 0x0418 | 0x061C => {
                 let (bottom, right, top, left) = if func == 0x061C {
-                    (
-                        i16_at(d, p + 4),
-                        i16_at(d, p + 6),
-                        i16_at(d, p + 8),
-                        i16_at(d, p + 10),
-                    )
+                    (i16_at(d, p + 4), i16_at(d, p + 6), i16_at(d, p + 8), i16_at(d, p + 10))
                 } else {
-                    (
-                        i16_at(d, p),
-                        i16_at(d, p + 2),
-                        i16_at(d, p + 4),
-                        i16_at(d, p + 6),
-                    )
+                    (i16_at(d, p), i16_at(d, p + 2), i16_at(d, p + 4), i16_at(d, p + 6))
                 };
                 let a = map(&st, left, top);
                 let b2 = map(&st, right, bottom);
                 let (x0, y0, x1, y1) = (a.0.min(b2.0), a.1.min(b2.1), a.0.max(b2.0), a.1.max(b2.1));
                 let mut pb = PathBuilder::new();
                 if func == 0x0418 {
-                    if let Some(r) =
-                        tiny_skia::Rect::from_ltrb(x0, y0, x1.max(x0 + 0.1), y1.max(y0 + 0.1))
-                    {
+                    if let Some(r) = tiny_skia::Rect::from_ltrb(x0, y0, x1.max(x0 + 0.1), y1.max(y0 + 0.1)) {
                         pb.push_oval(r);
                     }
-                } else if let Some(r) =
-                    tiny_skia::Rect::from_ltrb(x0, y0, x1.max(x0 + 0.1), y1.max(y0 + 0.1))
-                {
+                } else if let Some(r) = tiny_skia::Rect::from_ltrb(x0, y0, x1.max(x0 + 0.1), y1.max(y0 + 0.1)) {
                     pb.push_rect(r);
                 }
                 fill_and_stroke(&mut pm, pb, &st, line_w(&st, pen_w(&st)));
@@ -253,119 +207,50 @@ fn add(table: &mut Vec<Option<Obj>>, o: Obj) {
 fn fill_and_stroke(pm: &mut Pixmap, pb: PathBuilder, st: &State, w: f32) {
     let Some(path) = pb.finish() else { return };
     if let Obj::Brush { color, none: false } = st.brush {
-        let paint = Paint {
-            shader: tiny_skia::Shader::SolidColor(color),
-            anti_alias: true,
-            ..Default::default()
-        };
-        let rule = if st.winding {
-            FillRule::Winding
-        } else {
-            FillRule::EvenOdd
-        };
+        let paint = Paint { shader: tiny_skia::Shader::SolidColor(color), anti_alias: true, ..Default::default() };
+        let rule = if st.winding { FillRule::Winding } else { FillRule::EvenOdd };
         pm.fill_path(&path, &paint, rule, Transform::identity(), None);
     }
-    if let Obj::Pen {
-        color, none: false, ..
-    } = st.pen
-    {
-        let paint = Paint {
-            shader: tiny_skia::Shader::SolidColor(color),
-            anti_alias: true,
-            ..Default::default()
-        };
-        pm.stroke_path(
-            &path,
-            &paint,
-            &Stroke {
-                width: w,
-                ..Default::default()
-            },
-            Transform::identity(),
-            None,
-        );
+    if let Obj::Pen { color, none: false, .. } = st.pen {
+        let paint = Paint { shader: tiny_skia::Shader::SolidColor(color), anti_alias: true, ..Default::default() };
+        pm.stroke_path(&path, &paint, &Stroke { width: w, ..Default::default() }, Transform::identity(), None);
     }
 }
 
 fn stroke(pm: &mut Pixmap, pb: PathBuilder, st: &State, w: f32) {
     let Some(path) = pb.finish() else { return };
-    if let Obj::Pen {
-        color, none: false, ..
-    } = st.pen
-    {
-        let paint = Paint {
-            shader: tiny_skia::Shader::SolidColor(color),
-            anti_alias: true,
-            ..Default::default()
-        };
-        pm.stroke_path(
-            &path,
-            &paint,
-            &Stroke {
-                width: w,
-                ..Default::default()
-            },
-            Transform::identity(),
-            None,
-        );
+    if let Obj::Pen { color, none: false, .. } = st.pen {
+        let paint = Paint { shader: tiny_skia::Shader::SolidColor(color), anti_alias: true, ..Default::default() };
+        pm.stroke_path(&path, &paint, &Stroke { width: w, ..Default::default() }, Transform::identity(), None);
     }
 }
 
 /// StretchDIB / DIBStretchBlt with an embedded device-independent bitmap.
-fn draw_dib(
-    pm: &mut Pixmap,
-    d: &[u8],
-    p: usize,
-    end: usize,
-    func: u16,
-    st: &State,
-    map: &dyn Fn(&State, f32, f32) -> (f32, f32),
-) {
+fn draw_dib(pm: &mut Pixmap, d: &[u8], p: usize, end: usize, func: u16, st: &State, map: &dyn Fn(&State, f32, f32) -> (f32, f32)) {
     // StretchDIB: rop(4) usage(2) srcH srcW srcY srcX destH destW destY destX, then DIB.
     // DIBStretchBlt: rop(4) srcH srcW srcY srcX destH destW destY destX, then DIB.
     let skip = if func == 0x0F43 { 6 } else { 4 };
     let q = p + skip;
-    let (dh, dw, dy, dx) = (
-        i16_at(d, q + 8),
-        i16_at(d, q + 10),
-        i16_at(d, q + 12),
-        i16_at(d, q + 14),
-    );
+    let (dh, dw, dy, dx) = (i16_at(d, q + 8), i16_at(d, q + 10), i16_at(d, q + 12), i16_at(d, q + 14));
     let dib = q + 16;
     let Some(bytes) = d.get(dib..end) else { return };
     // Wrap the DIB in a BMP file header so the image decoder can read it.
     let hdr_size = le32(bytes, 0).unwrap_or(40) as usize;
     let bits = le16(bytes, 14).unwrap_or(24) as usize;
     let colors = le32(bytes, 32).unwrap_or(0) as usize;
-    let palette = if bits <= 8 {
-        (if colors == 0 { 1usize << bits } else { colors }) * 4
-    } else {
-        0
-    };
+    let palette = if bits <= 8 { (if colors == 0 { 1usize << bits } else { colors }) * 4 } else { 0 };
     let mut bmp = Vec::with_capacity(bytes.len() + 14);
     bmp.extend_from_slice(b"BM");
     bmp.extend_from_slice(&((bytes.len() + 14) as u32).to_le_bytes());
     bmp.extend_from_slice(&[0, 0, 0, 0]);
     bmp.extend_from_slice(&((14 + hdr_size + palette) as u32).to_le_bytes());
     bmp.extend_from_slice(bytes);
-    let Ok(img) = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp) else {
-        return;
-    };
+    let Ok(img) = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp) else { return };
     let rgba = img.to_rgba8();
-    let Some(src) = crate::raster::rgba_to_pixmap(rgba.width(), rgba.height(), rgba.as_raw())
-    else {
-        return;
-    };
+    let Some(src) = crate::raster::rgba_to_pixmap(rgba.width(), rgba.height(), rgba.as_raw()) else { return };
     let a = map(st, dx, dy);
     let b = map(st, dx + dw, dy + dh);
     let sx = (b.0 - a.0) / src.width() as f32;
     let sy = (b.1 - a.1) / src.height() as f32;
-    pm.draw_pixmap(
-        0,
-        0,
-        src.as_ref(),
-        &PixmapPaint::default(),
-        Transform::from_row(sx, 0.0, 0.0, sy, a.0, a.1),
-        None,
-    );
+    pm.draw_pixmap(0, 0, src.as_ref(), &PixmapPaint::default(), Transform::from_row(sx, 0.0, 0.0, sy, a.0, a.1), None);
 }

@@ -73,12 +73,7 @@ impl Kind {
     /// Page size (width, height) in the kind's usual orientation.
     pub fn size(self) -> (f32, f32) {
         match self {
-            Kind::Sign
-            | Kind::Letterhead
-            | Kind::Newsletter
-            | Kind::FaxCover
-            | Kind::Sticker
-            | Kind::IronOn => (8.5, 11.0),
+            Kind::Sign | Kind::Letterhead | Kind::Newsletter | Kind::FaxCover | Kind::Sticker | Kind::IronOn => (8.5, 11.0),
             Kind::Banner => (44.0, 8.5),
             Kind::CardQuarter => (4.25, 5.5),
             Kind::CardHalf => (5.5, 8.5),
@@ -97,16 +92,7 @@ impl Kind {
     /// something else: label and card sheets, envelopes, banners.
     pub fn paper_use(self) -> Option<PaperUse> {
         match self {
-            Kind::Sign
-            | Kind::Letterhead
-            | Kind::Newsletter
-            | Kind::FaxCover
-            | Kind::Sticker
-            | Kind::IronOn
-            | Kind::Calendar
-            | Kind::Certificate
-            | Kind::Brochure
-            | Kind::Scrapbook => Some(PaperUse::Whole),
+            Kind::Sign | Kind::Letterhead | Kind::Newsletter | Kind::FaxCover | Kind::Sticker | Kind::IronOn | Kind::Calendar | Kind::Certificate | Kind::Brochure | Kind::Scrapbook => Some(PaperUse::Whole),
             Kind::CardQuarter => Some(PaperUse::Quarter),
             Kind::CardHalf => Some(PaperUse::Half),
             _ => None,
@@ -235,25 +221,13 @@ pub fn page_for_paper(kind: Kind, paper: (f32, f32), landscape: bool) -> (f32, f
     let (s, l) = (paper.0.min(paper.1), paper.0.max(paper.1));
     match kind.paper_use() {
         Some(PaperUse::Quarter) => {
-            if landscape {
-                (l / 2.0, s / 2.0)
-            } else {
-                (s / 2.0, l / 2.0)
-            }
+            if landscape { (l / 2.0, s / 2.0) } else { (s / 2.0, l / 2.0) }
         }
         Some(PaperUse::Half) => {
-            if landscape {
-                (s, l / 2.0)
-            } else {
-                (l / 2.0, s)
-            }
+            if landscape { (s, l / 2.0) } else { (l / 2.0, s) }
         }
         _ => {
-            if landscape {
-                (l, s)
-            } else {
-                (s, l)
-            }
+            if landscape { (l, s) } else { (s, l) }
         }
     }
 }
@@ -261,39 +235,13 @@ pub fn page_for_paper(kind: Kind, paper: (f32, f32), landscape: bool) -> (f32, f
 /// Which of `PAPERS` a sheet is, if any.
 pub fn paper_index(paper: (f32, f32)) -> Option<usize> {
     let (s, l) = (paper.0.min(paper.1), paper.0.max(paper.1));
-    PAPERS
-        .iter()
-        .position(|(_, w, h)| (w.min(*h) - s).abs() < 0.02 && (w.max(*h) - l).abs() < 0.02)
+    PAPERS.iter().position(|(_, w, h)| (w.min(*h) - s).abs() < 0.02 && (w.max(*h) - l).abs() < 0.02)
 }
 const A4: (f32, f32) = (210.0 / 25.4, 297.0 / 25.4);
 
 #[allow(clippy::too_many_arguments)]
-const fn sheet(
-    label: &'static str,
-    w: f32,
-    h: f32,
-    cols: u32,
-    rows: u32,
-    left: f32,
-    top: f32,
-    step_x: f32,
-    step_y: f32,
-    corner: f32,
-) -> Sheet {
-    Sheet {
-        label,
-        w,
-        h,
-        cols,
-        rows,
-        left,
-        top,
-        step_x,
-        step_y,
-        corner,
-        round: false,
-        paper: LETTER,
-    }
+const fn sheet(label: &'static str, w: f32, h: f32, cols: u32, rows: u32, left: f32, top: f32, step_x: f32, step_y: f32, corner: f32) -> Sheet {
+    Sheet { label, w, h, cols, rows, left, top, step_x, step_y, corner, round: false, paper: LETTER }
 }
 
 const fn round(s: Sheet) -> Sheet {
@@ -333,312 +281,36 @@ impl Sheet {
 // product number is the familiar stock number printed on the package. See
 // docs/DESIGN.md "Paper sheets".
 const LABEL_SHEETS: [Sheet; 17] = [
-    sheet(
-        "Address 2⅝ × 1 in, 30 per sheet (5160 size)",
-        2.625,
-        1.0,
-        3,
-        10,
-        0.1875,
-        0.5,
-        2.75,
-        1.0,
-        0.1875,
-    ),
-    sheet(
-        "Address 2⅝ × 1 in, 30 per sheet (8160 size)",
-        2.625,
-        1.0,
-        3,
-        10,
-        0.1875,
-        0.5,
-        2.75,
-        1.0,
-        0.25,
-    ),
-    sheet(
-        "Address 4 × 1 in, 20 per sheet (5161 size)",
-        4.0,
-        1.0,
-        2,
-        10,
-        0.15625,
-        0.5,
-        4.1875,
-        1.0,
-        0.1875,
-    ),
-    sheet(
-        "Address 4 × 1⅓ in, 14 per sheet (5162 size)",
-        4.0,
-        1.33333,
-        2,
-        7,
-        0.15625,
-        0.83333,
-        4.1875,
-        1.33333,
-        0.1875,
-    ),
-    sheet(
-        "Address 4 × 1½ in, 14 per sheet (5159 size)",
-        4.0,
-        1.5,
-        2,
-        7,
-        0.15625,
-        0.25,
-        4.1875,
-        1.5,
-        0.1875,
-    ),
-    sheet(
-        "Shipping 4 × 2 in, 10 per sheet (5163 size)",
-        4.0,
-        2.0,
-        2,
-        5,
-        0.15625,
-        0.5,
-        4.1875,
-        2.0,
-        0.375,
-    ),
-    sheet(
-        "Shipping 4 × 3⅓ in, 6 per sheet (5164 size)",
-        4.0,
-        3.33333,
-        2,
-        3,
-        0.15625,
-        0.5,
-        4.1875,
-        3.33333,
-        0.375,
-    ),
-    sheet(
-        "Shipping 3½ × 5 in, 4 per sheet (5168 size)",
-        3.5,
-        5.0,
-        2,
-        2,
-        0.5,
-        0.5,
-        4.0,
-        5.0,
-        0.09375,
-    ),
-    sheet(
-        "Return address 1¾ × ½ in, 80 per sheet (5267 size)",
-        1.75,
-        0.5,
-        4,
-        20,
-        0.28125,
-        0.5,
-        2.0625,
-        0.5,
-        0.1875,
-    ),
-    sheet(
-        "Return address 2¼ × ¾ in, 30 per sheet (8257 size)",
-        2.25,
-        0.75,
-        3,
-        10,
-        0.375,
-        0.625,
-        2.75,
-        1.0,
-        0.09375,
-    ),
-    sheet(
-        "File folder 3 7/16 × ⅔ in, 30 per sheet (5266 size)",
-        3.4375,
-        0.66667,
-        2,
-        15,
-        0.53125,
-        0.5,
-        4.0,
-        0.66667,
-        0.25,
-    ),
-    sheet(
-        "Name badge 3⅜ × 2⅓ in, 8 per sheet (5395 size)",
-        3.375,
-        2.33333,
-        2,
-        4,
-        0.6875,
-        0.58333,
-        3.75,
-        2.5,
-        0.25,
-    ),
-    round(sheet(
-        "Round 1⅝ in, 24 per sheet (5293 size)",
-        1.625,
-        1.625,
-        4,
-        6,
-        0.4375,
-        0.5,
-        2.0,
-        1.66667,
-        0.0,
-    )),
-    round(sheet(
-        "Round 2½ in, 12 per sheet (5294 size)",
-        2.5,
-        2.5,
-        3,
-        4,
-        0.25,
-        0.5,
-        2.75,
-        2.5,
-        0.0,
-    )),
-    sheet(
-        "Full sheet 8½ × 11 in (5165 size)",
-        8.5,
-        11.0,
-        1,
-        1,
-        0.0,
-        0.0,
-        8.5,
-        11.0,
-        0.0,
-    ),
-    on(
-        A4,
-        sheet(
-            "A4 address 63.5 × 38.1 mm, 21 per sheet (L7160 size)",
-            2.5,
-            1.5,
-            3,
-            7,
-            0.28386,
-            0.59646,
-            2.6,
-            1.5,
-            0.23622,
-        ),
-    ),
-    on(
-        A4,
-        sheet(
-            "A4 address 99.1 × 38.1 mm, 14 per sheet (L7163 size)",
-            3.90157,
-            1.5,
-            2,
-            7,
-            0.18307,
-            0.59646,
-            4.0,
-            1.5,
-            0.23622,
-        ),
-    ),
+    sheet("Address 2⅝ × 1 in, 30 per sheet (5160 size)", 2.625, 1.0, 3, 10, 0.1875, 0.5, 2.75, 1.0, 0.1875),
+    sheet("Address 2⅝ × 1 in, 30 per sheet (8160 size)", 2.625, 1.0, 3, 10, 0.1875, 0.5, 2.75, 1.0, 0.25),
+    sheet("Address 4 × 1 in, 20 per sheet (5161 size)", 4.0, 1.0, 2, 10, 0.15625, 0.5, 4.1875, 1.0, 0.1875),
+    sheet("Address 4 × 1⅓ in, 14 per sheet (5162 size)", 4.0, 1.33333, 2, 7, 0.15625, 0.83333, 4.1875, 1.33333, 0.1875),
+    sheet("Address 4 × 1½ in, 14 per sheet (5159 size)", 4.0, 1.5, 2, 7, 0.15625, 0.25, 4.1875, 1.5, 0.1875),
+    sheet("Shipping 4 × 2 in, 10 per sheet (5163 size)", 4.0, 2.0, 2, 5, 0.15625, 0.5, 4.1875, 2.0, 0.375),
+    sheet("Shipping 4 × 3⅓ in, 6 per sheet (5164 size)", 4.0, 3.33333, 2, 3, 0.15625, 0.5, 4.1875, 3.33333, 0.375),
+    sheet("Shipping 3½ × 5 in, 4 per sheet (5168 size)", 3.5, 5.0, 2, 2, 0.5, 0.5, 4.0, 5.0, 0.09375),
+    sheet("Return address 1¾ × ½ in, 80 per sheet (5267 size)", 1.75, 0.5, 4, 20, 0.28125, 0.5, 2.0625, 0.5, 0.1875),
+    sheet("Return address 2¼ × ¾ in, 30 per sheet (8257 size)", 2.25, 0.75, 3, 10, 0.375, 0.625, 2.75, 1.0, 0.09375),
+    sheet("File folder 3 7/16 × ⅔ in, 30 per sheet (5266 size)", 3.4375, 0.66667, 2, 15, 0.53125, 0.5, 4.0, 0.66667, 0.25),
+    sheet("Name badge 3⅜ × 2⅓ in, 8 per sheet (5395 size)", 3.375, 2.33333, 2, 4, 0.6875, 0.58333, 3.75, 2.5, 0.25),
+    round(sheet("Round 1⅝ in, 24 per sheet (5293 size)", 1.625, 1.625, 4, 6, 0.4375, 0.5, 2.0, 1.66667, 0.0)),
+    round(sheet("Round 2½ in, 12 per sheet (5294 size)", 2.5, 2.5, 3, 4, 0.25, 0.5, 2.75, 2.5, 0.0)),
+    sheet("Full sheet 8½ × 11 in (5165 size)", 8.5, 11.0, 1, 1, 0.0, 0.0, 8.5, 11.0, 0.0),
+    on(A4, sheet("A4 address 63.5 × 38.1 mm, 21 per sheet (L7160 size)", 2.5, 1.5, 3, 7, 0.28386, 0.59646, 2.6, 1.5, 0.23622)),
+    on(A4, sheet("A4 address 99.1 × 38.1 mm, 14 per sheet (L7163 size)", 3.90157, 1.5, 2, 7, 0.18307, 0.59646, 4.0, 1.5, 0.23622)),
 ];
 
 const CARD_SHEETS: [Sheet; 2] = [
-    sheet(
-        "Business cards 3½ × 2 in, 10 per sheet (8871 size)",
-        3.5,
-        2.0,
-        2,
-        5,
-        0.75,
-        0.5,
-        3.5,
-        2.0,
-        0.0,
-    ),
-    sheet(
-        "One card per sheet (centered)",
-        3.5,
-        2.0,
-        1,
-        1,
-        2.5,
-        4.5,
-        3.5,
-        2.0,
-        0.0,
-    ),
+    sheet("Business cards 3½ × 2 in, 10 per sheet (8871 size)", 3.5, 2.0, 2, 5, 0.75, 0.5, 3.5, 2.0, 0.0),
+    sheet("One card per sheet (centered)", 3.5, 2.0, 1, 1, 2.5, 4.5, 3.5, 2.0, 0.0),
 ];
 
 const POSTCARD_SHEETS: [Sheet; 5] = [
-    sheet(
-        "Postcards 6 × 4 in, 2 per sheet (8386 size)",
-        6.0,
-        4.0,
-        1,
-        2,
-        1.25,
-        1.25,
-        6.0,
-        4.5,
-        0.0,
-    ),
-    sheet(
-        "Postcards 4¼ × 5½ in, 4 per sheet (8387 size)",
-        4.25,
-        5.5,
-        2,
-        2,
-        0.0,
-        0.0,
-        4.25,
-        5.5,
-        0.0,
-    ),
-    sheet(
-        "Index cards 5 × 3 in, 3 per sheet (5388 size)",
-        5.0,
-        3.0,
-        1,
-        3,
-        1.75,
-        1.0,
-        5.0,
-        3.0,
-        0.0,
-    ),
-    on(
-        (4.0, 6.0),
-        sheet(
-            "4 × 6 in postcard stock (one per sheet)",
-            6.0,
-            4.0,
-            1,
-            1,
-            0.0,
-            0.0,
-            6.0,
-            4.0,
-            0.0,
-        ),
-    ),
-    on(
-        A4,
-        sheet(
-            "A4 postcards 146.5 × 110.4 mm, 2 per sheet",
-            5.7677,
-            4.3465,
-            1,
-            2,
-            1.25,
-            1.25,
-            5.7677,
-            4.8465,
-            0.0,
-        ),
-    ),
+    sheet("Postcards 6 × 4 in, 2 per sheet (8386 size)", 6.0, 4.0, 1, 2, 1.25, 1.25, 6.0, 4.5, 0.0),
+    sheet("Postcards 4¼ × 5½ in, 4 per sheet (8387 size)", 4.25, 5.5, 2, 2, 0.0, 0.0, 4.25, 5.5, 0.0),
+    sheet("Index cards 5 × 3 in, 3 per sheet (5388 size)", 5.0, 3.0, 1, 3, 1.75, 1.0, 5.0, 3.0, 0.0),
+    on((4.0, 6.0), sheet("4 × 6 in postcard stock (one per sheet)", 6.0, 4.0, 1, 1, 0.0, 0.0, 6.0, 4.0, 0.0)),
+    on(A4, sheet("A4 postcards 146.5 × 110.4 mm, 2 per sheet", 5.7677, 4.3465, 1, 2, 1.25, 1.25, 5.7677, 4.8465, 0.0)),
 ];
 
 /// Label and card sheets for kinds printed several to a page.
@@ -681,10 +353,7 @@ mod paper_tests {
         let letter = (PAPERS[0].1, PAPERS[0].2);
         assert_eq!(page_for_paper(Kind::Sign, letter, false), (8.5, 11.0));
         assert_eq!(page_for_paper(Kind::Certificate, letter, true), (11.0, 8.5));
-        assert_eq!(
-            page_for_paper(Kind::CardQuarter, letter, false),
-            (4.25, 5.5)
-        );
+        assert_eq!(page_for_paper(Kind::CardQuarter, letter, false), (4.25, 5.5));
         assert_eq!(page_for_paper(Kind::CardHalf, letter, false), (5.5, 8.5));
         assert_eq!(page_for_paper(Kind::CardHalf, letter, true), (8.5, 5.5));
     }

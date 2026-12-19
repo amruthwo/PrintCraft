@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use ab_glyph::{Font, FontRef, OutlineCurve};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point,
-    RadialGradient, Shader, SpreadMode, Stroke, Transform,
+    Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient,
+    Shader, SpreadMode, Stroke, Transform,
 };
 
 use crate::fonts::FontBook;
@@ -87,37 +87,20 @@ fn draw_frame(pm: &mut Pixmap, item: &Item, pad: f32, w: f32, h: f32, ppi: f32) 
     if style == FrameStyle::None {
         return;
     }
-    let c = color(
-        if item.stroke.is_clear() {
-            Rgba::BLACK
-        } else {
-            item.stroke
-        },
-        item.tint,
-    );
+    let c = color(if item.stroke.is_clear() { Rgba::BLACK } else { item.stroke }, item.tint);
     let (line, gap) = style.lines();
     let (line, gap) = (line * ppi, gap * ppi);
     let paint = solid(c);
-    let st = Stroke {
-        width: line.max(1.0),
-        ..Default::default()
-    };
+    let st = Stroke { width: line.max(1.0), ..Default::default() };
     // Lines sit just inside the item's edge.
-    let rect_at = |inset: f32| {
-        tiny_skia::Rect::from_xywh(pad + inset, pad + inset, w - 2.0 * inset, h - 2.0 * inset)
-    };
+    let rect_at = |inset: f32| tiny_skia::Rect::from_xywh(pad + inset, pad + inset, w - 2.0 * inset, h - 2.0 * inset);
     match style {
         FrameStyle::RoundCorner => {
             let r = crate::effects::corner_radius() * ppi;
             let pts = outline_points(Outline::Rectangle, 1.0, 1.0);
             let _ = pts;
             let mut pb = PathBuilder::new();
-            let (x0, y0, x1, y1) = (
-                pad + line / 2.0,
-                pad + line / 2.0,
-                pad + w - line / 2.0,
-                pad + h - line / 2.0,
-            );
+            let (x0, y0, x1, y1) = (pad + line / 2.0, pad + line / 2.0, pad + w - line / 2.0, pad + h - line / 2.0);
             pb.move_to(x0 + r, y0);
             pb.line_to(x1 - r, y0);
             pb.quad_to(x1, y0, x1, y0 + r);
@@ -135,56 +118,28 @@ fn draw_frame(pm: &mut Pixmap, item: &Item, pad: f32, w: f32, h: f32, ppi: f32) 
         FrameStyle::DropShadow => {
             let off = crate::effects::FRAME_SHADOW_OFFSET * ppi;
             if let Some(r) = rect_at(line / 2.0) {
-                pm.stroke_path(
-                    &PathBuilder::from_rect(r),
-                    &paint,
-                    &st,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&PathBuilder::from_rect(r), &paint, &st, Transform::identity(), None);
             }
             // Solid bars along the right and bottom, offset down and right.
-            for r in [
-                tiny_skia::Rect::from_xywh(pad + w, pad + off, off, h),
-                tiny_skia::Rect::from_xywh(pad + off, pad + h, w, off),
-            ]
-            .into_iter()
-            .flatten()
-            {
+            for r in [tiny_skia::Rect::from_xywh(pad + w, pad + off, off, h), tiny_skia::Rect::from_xywh(pad + off, pad + h, w, off)].into_iter().flatten() {
                 pm.fill_rect(r, &paint, Transform::identity(), None);
             }
         }
         _ => {
             if let Some(r) = rect_at(line / 2.0) {
-                pm.stroke_path(
-                    &PathBuilder::from_rect(r),
-                    &paint,
-                    &st,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&PathBuilder::from_rect(r), &paint, &st, Transform::identity(), None);
             }
             if gap > 0.0
                 && let Some(r) = rect_at(line * 1.5 + gap)
             {
-                pm.stroke_path(
-                    &PathBuilder::from_rect(r),
-                    &paint,
-                    &st,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&PathBuilder::from_rect(r), &paint, &st, Transform::identity(), None);
             }
         }
     }
 }
 
 fn solid(c: Color) -> Paint<'static> {
-    Paint {
-        shader: Shader::SolidColor(c),
-        anti_alias: true,
-        ..Default::default()
-    }
+    Paint { shader: Shader::SolidColor(c), anti_alias: true, ..Default::default() }
 }
 
 /// Points of an outline shape inside a w×h box, clockwise.
@@ -195,12 +150,7 @@ pub fn outline_points(o: Outline, w: f32, h: f32) -> Vec<(f32, f32)> {
         Outline::Rounded => {
             let r = 0.15 * w.min(h);
             let mut v = Vec::new();
-            let corners = [
-                (w - r, r, -90.0),
-                (w - r, h - r, 0.0),
-                (r, h - r, 90.0),
-                (r, r, 180.0),
-            ];
+            let corners = [(w - r, r, -90.0), (w - r, h - r, 0.0), (r, h - r, 90.0), (r, r, 180.0)];
             for (cx, cy, start) in corners {
                 for i in 0..=8 {
                     let a = (start + i as f32 * 11.25f32).to_radians();
@@ -223,50 +173,24 @@ pub fn outline_points(o: Outline, w: f32, h: f32) -> Vec<(f32, f32)> {
             .map(|i| {
                 let t = i as f32 / 90.0 * std::f32::consts::TAU;
                 let x = 16.0 * t.sin().powi(3);
-                let y = 13.0 * t.cos()
-                    - 5.0 * (2.0 * t).cos()
-                    - 2.0 * (3.0 * t).cos()
-                    - (4.0 * t).cos();
+                let y = 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
                 (w / 2.0 + x / 34.0 * w, h * 0.42 - y / 30.0 * h)
             })
             .collect(),
-        Outline::Arrow => n(&[
-            (0.0, 0.3),
-            (0.6, 0.3),
-            (0.6, 0.0),
-            (1.0, 0.5),
-            (0.6, 1.0),
-            (0.6, 0.7),
-            (0.0, 0.7),
-        ]),
+        Outline::Arrow => n(&[(0.0, 0.3), (0.6, 0.3), (0.6, 0.0), (1.0, 0.5), (0.6, 1.0), (0.6, 0.7), (0.0, 0.7)]),
         Outline::Pentagon => regular(w, h, 5),
         Outline::Hexagon => regular(w, h, 6),
         Outline::Octagon => regular(w, h, 8),
         Outline::Parallelogram => n(&[(0.22, 0.0), (1.0, 0.0), (0.78, 1.0), (0.0, 1.0)]),
         Outline::Trapezoid => n(&[(0.2, 0.0), (0.8, 0.0), (1.0, 1.0), (0.0, 1.0)]),
-        Outline::Cross => n(&[
-            (0.33, 0.0),
-            (0.67, 0.0),
-            (0.67, 0.33),
-            (1.0, 0.33),
-            (1.0, 0.67),
-            (0.67, 0.67),
-            (0.67, 1.0),
-            (0.33, 1.0),
-            (0.33, 0.67),
-            (0.0, 0.67),
-            (0.0, 0.33),
-            (0.33, 0.33),
-        ]),
+        Outline::Cross => n(&[(0.33, 0.0), (0.67, 0.0), (0.67, 0.33), (1.0, 0.33), (1.0, 0.67), (0.67, 0.67), (0.67, 1.0), (0.33, 1.0), (0.33, 0.67), (0.0, 0.67), (0.0, 0.33), (0.33, 0.33)]),
         Outline::Star6 => star(w, h, 6, 0.55),
         Outline::Star8 => star(w, h, 8, 0.6),
         Outline::Moon => {
-            let mut v: Vec<(f32, f32)> = (0..=40)
-                .map(|i| {
-                    let a = std::f32::consts::FRAC_PI_2 + i as f32 / 40.0 * std::f32::consts::PI;
-                    (w * 0.55 + w * 0.45 * a.cos(), h / 2.0 + h / 2.0 * a.sin())
-                })
-                .collect();
+            let mut v: Vec<(f32, f32)> = (0..=40).map(|i| {
+                let a = std::f32::consts::FRAC_PI_2 + i as f32 / 40.0 * std::f32::consts::PI;
+                (w * 0.55 + w * 0.45 * a.cos(), h / 2.0 + h / 2.0 * a.sin())
+            }).collect();
             v.extend((0..=40).rev().map(|i| {
                 let a = std::f32::consts::FRAC_PI_2 + i as f32 / 40.0 * std::f32::consts::PI;
                 (w * 0.75 + w * 0.33 * a.cos(), h / 2.0 + h * 0.42 * a.sin())
@@ -274,120 +198,60 @@ pub fn outline_points(o: Outline, w: f32, h: f32) -> Vec<(f32, f32)> {
             v
         }
         Outline::Cloud => {
-            let bumps = [
-                (0.25, 0.62, 0.22),
-                (0.42, 0.4, 0.24),
-                (0.65, 0.38, 0.26),
-                (0.8, 0.6, 0.2),
-                (0.55, 0.7, 0.22),
-                (0.3, 0.75, 0.18),
-            ];
-            (0..120)
-                .map(|i| {
-                    let a = i as f32 / 120.0 * std::f32::consts::TAU;
-                    let (dx, dy) = (a.cos(), a.sin());
-                    // Farthest bump edge in this direction from the middle.
-                    let r = bumps
-                        .iter()
-                        .map(|(bx, by, br)| {
-                            let (ox, oy) = (bx - 0.5, by - 0.55);
-                            let b = ox * dx + oy * dy;
-                            let c = ox * ox + oy * oy - br * br;
-                            let disc = b * b - c;
-                            if disc > 0.0 { b + disc.sqrt() } else { 0.0 }
-                        })
-                        .fold(0.0f32, f32::max);
-                    (w * (0.5 + r * dx), h * (0.55 + r * dy))
-                })
-                .collect()
+            let bumps = [(0.25, 0.62, 0.22), (0.42, 0.4, 0.24), (0.65, 0.38, 0.26), (0.8, 0.6, 0.2), (0.55, 0.7, 0.22), (0.3, 0.75, 0.18)];
+            (0..120).map(|i| {
+                let a = i as f32 / 120.0 * std::f32::consts::TAU;
+                let (dx, dy) = (a.cos(), a.sin());
+                // Farthest bump edge in this direction from the middle.
+                let r = bumps.iter().map(|(bx, by, br)| {
+                    let (ox, oy) = (bx - 0.5, by - 0.55);
+                    let b = ox * dx + oy * dy;
+                    let c = ox * ox + oy * oy - br * br;
+                    let disc = b * b - c;
+                    if disc > 0.0 { b + disc.sqrt() } else { 0.0 }
+                }).fold(0.0f32, f32::max);
+                (w * (0.5 + r * dx), h * (0.55 + r * dy))
+            }).collect()
         }
-        Outline::Lightning => n(&[
-            (0.55, 0.0),
-            (0.15, 0.55),
-            (0.45, 0.55),
-            (0.3, 1.0),
-            (0.85, 0.4),
-            (0.55, 0.4),
-            (0.75, 0.0),
-        ]),
-        Outline::Ribbon => n(&[
-            (0.0, 0.25),
-            (0.15, 0.25),
-            (0.15, 0.1),
-            (0.85, 0.1),
-            (0.85, 0.25),
-            (1.0, 0.25),
-            (0.92, 0.5),
-            (1.0, 0.75),
-            (0.85, 0.75),
-            (0.85, 0.9),
-            (0.15, 0.9),
-            (0.15, 0.75),
-            (0.0, 0.75),
-            (0.08, 0.5),
-        ]),
+        Outline::Lightning => n(&[(0.55, 0.0), (0.15, 0.55), (0.45, 0.55), (0.3, 1.0), (0.85, 0.4), (0.55, 0.4), (0.75, 0.0)]),
+        Outline::Ribbon => n(&[(0.0, 0.25), (0.15, 0.25), (0.15, 0.1), (0.85, 0.1), (0.85, 0.25), (1.0, 0.25), (0.92, 0.5), (1.0, 0.75), (0.85, 0.75), (0.85, 0.9), (0.15, 0.9), (0.15, 0.75), (0.0, 0.75), (0.08, 0.5)]),
         Outline::Shield => {
             let mut v = vec![(0.0, 0.0), (w, 0.0), (w, h * 0.45)];
             v.extend((1..20).map(|i| {
                 let t = i as f32 / 20.0;
-                (
-                    w - w * 0.5 * t,
-                    h * 0.45 + h * 0.55 * (t * std::f32::consts::FRAC_PI_2).sin(),
-                )
+                (w - w * 0.5 * t, h * 0.45 + h * 0.55 * (t * std::f32::consts::FRAC_PI_2).sin())
             }));
             v.push((w / 2.0, h));
             v.extend((1..20).map(|i| {
                 let t = 1.0 - i as f32 / 20.0;
-                (
-                    w * 0.5 * t,
-                    h * 0.45 + h * 0.55 * (t * std::f32::consts::FRAC_PI_2).sin(),
-                )
+                (w * 0.5 * t, h * 0.45 + h * 0.55 * (t * std::f32::consts::FRAC_PI_2).sin())
             }));
             v.push((0.0, h * 0.45));
             v
         }
         Outline::Tag => n(&[(0.25, 0.0), (1.0, 0.0), (1.0, 1.0), (0.25, 1.0), (0.0, 0.5)]),
-        Outline::Chevron => n(&[
-            (0.0, 0.0),
-            (0.7, 0.0),
-            (1.0, 0.5),
-            (0.7, 1.0),
-            (0.0, 1.0),
-            (0.3, 0.5),
-        ]),
-        Outline::Teardrop => (0..80)
-            .map(|i| {
-                let t = i as f32 / 80.0 * std::f32::consts::TAU;
-                let k = (t / 2.0).sin().powi(2);
-                (
-                    w / 2.0 + w / 2.0 * t.sin() * k,
-                    h - h * (1.0 - t.cos()) / 2.0,
-                )
-            })
-            .collect(),
+        Outline::Chevron => n(&[(0.0, 0.0), (0.7, 0.0), (1.0, 0.5), (0.7, 1.0), (0.0, 1.0), (0.3, 0.5)]),
+        Outline::Teardrop => (0..80).map(|i| {
+            let t = i as f32 / 80.0 * std::f32::consts::TAU;
+            let k = (t / 2.0).sin().powi(2);
+            (w / 2.0 + w / 2.0 * t.sin() * k, h - h * (1.0 - t.cos()) / 2.0)
+        }).collect(),
         Outline::Ring => {
-            let mut v: Vec<(f32, f32)> = (0..=72)
-                .map(|i| {
-                    let a = i as f32 / 72.0 * std::f32::consts::TAU;
-                    (w / 2.0 + w / 2.0 * a.cos(), h / 2.0 + h / 2.0 * a.sin())
-                })
-                .collect();
+            let mut v: Vec<(f32, f32)> = (0..=72).map(|i| {
+                let a = i as f32 / 72.0 * std::f32::consts::TAU;
+                (w / 2.0 + w / 2.0 * a.cos(), h / 2.0 + h / 2.0 * a.sin())
+            }).collect();
             v.extend((0..=72).rev().map(|i| {
                 let a = i as f32 / 72.0 * std::f32::consts::TAU;
                 (w / 2.0 + w * 0.3 * a.cos(), h / 2.0 + h * 0.3 * a.sin())
             }));
             v
         }
-        Outline::Thought => (0..96)
-            .map(|i| {
-                let a = i as f32 / 96.0 * std::f32::consts::TAU;
-                let r = 1.0 + 0.06 * (a * 9.0).cos().abs();
-                (
-                    w / 2.0 + w * 0.46 * r * a.cos(),
-                    h * 0.42 + h * 0.38 * r * a.sin(),
-                )
-            })
-            .collect(),
+        Outline::Thought => (0..96).map(|i| {
+            let a = i as f32 / 96.0 * std::f32::consts::TAU;
+            let r = 1.0 + 0.06 * (a * 9.0).cos().abs();
+            (w / 2.0 + w * 0.46 * r * a.cos(), h * 0.42 + h * 0.38 * r * a.sin())
+        }).collect(),
         Outline::Balloon => {
             let mut v: Vec<(f32, f32)> = (0..64)
                 .map(|i| {
@@ -396,10 +260,7 @@ pub fn outline_points(o: Outline, w: f32, h: f32) -> Vec<(f32, f32)> {
                 })
                 .collect();
             // tail toward bottom-left
-            let at = v
-                .iter()
-                .position(|p| p.0 < w * 0.35 && p.1 > h * 0.6)
-                .unwrap_or(40);
+            let at = v.iter().position(|p| p.0 < w * 0.35 && p.1 > h * 0.6).unwrap_or(40);
             v.insert(at, (w * 0.12, h));
             v
         }
@@ -426,23 +287,15 @@ pub fn span_at(pts: &[(f32, f32)], y: f32) -> Option<(f32, f32)> {
         }
     }
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    xs.chunks_exact(2).map(|c| (c[0], c[1])).max_by(|a, b| {
-        (a.1 - a.0)
-            .partial_cmp(&(b.1 - b.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    })
+    xs.chunks_exact(2).map(|c| (c[0], c[1])).max_by(|a, b| (a.1 - a.0).partial_cmp(&(b.1 - b.0)).unwrap_or(std::cmp::Ordering::Equal))
 }
 
 fn star(w: f32, h: f32, points: usize, inner: f32) -> Vec<(f32, f32)> {
     (0..points * 2)
         .map(|i| {
             let r = if i % 2 == 0 { 1.0 } else { inner };
-            let a = (i as f32 / (points * 2) as f32) * std::f32::consts::TAU
-                - std::f32::consts::FRAC_PI_2;
-            (
-                w / 2.0 + w / 2.0 * r * a.cos(),
-                h / 2.0 + h / 2.0 * r * a.sin(),
-            )
+            let a = (i as f32 / (points * 2) as f32) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+            (w / 2.0 + w / 2.0 * r * a.cos(), h / 2.0 + h / 2.0 * r * a.sin())
         })
         .collect()
 }
@@ -465,19 +318,12 @@ pub struct Rendered {
 }
 
 /// Draw one item (without its rotation/flip) at `ppi` pixels per inch.
-pub fn render_item(
-    item: &Item,
-    project: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    ppi: f32,
-) -> Option<Rendered> {
+pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &PictureCache, ppi: f32) -> Option<Rendered> {
     let w = (item.frame.w * ppi).max(1.0);
     let h = (item.frame.h * ppi).max(1.0);
     // Room around the item for strokes, frames, shadows and glows.
     let size = crate::effects::effect_size(item.frame.w, item.frame.h);
-    let mut room = item.stroke_pt / 72.0 * line_style_reach(item.line_style)
-        + crate::effects::FrameStyle::from_code(item.frame_style).reach();
+    let mut room = item.stroke_pt / 72.0 * line_style_reach(item.line_style) + crate::effects::FrameStyle::from_code(item.frame_style).reach();
     if let Some(s) = &item.shadow {
         let (dx, dy, blur) = shadow_geometry(item, s);
         room = room.max(dx.abs().max(dy.abs()) + 2.0 * blur);
@@ -498,61 +344,26 @@ pub fn render_item(
             let pts = outline_points(*outline, w, h);
             if let Some(path) = poly_path(&pts, pad, pad) {
                 if !item.fill.is_clear() {
-                    pm.fill_path(
-                        &path,
-                        &solid(color(item.fill, item.tint)),
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pm.fill_path(&path, &solid(color(item.fill, item.tint)), FillRule::Winding, Transform::identity(), None);
                 }
                 if !item.stroke.is_clear() {
-                    let moved: Vec<(f32, f32)> =
-                        pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
-                    styled_stroke(
-                        &mut pm,
-                        &moved,
-                        true,
-                        item.line_style,
-                        stroke_px,
-                        color(item.stroke, item.tint),
-                    );
+                    let moved: Vec<(f32, f32)> = pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
+                    styled_stroke(&mut pm, &moved, true, item.line_style, stroke_px, color(item.stroke, item.tint));
                 }
             }
         }
         Content::Line => {
             // Straight across the middle of its box; the turn handle sets the angle.
-            let c = if item.stroke.is_clear() {
-                Rgba::BLACK
-            } else {
-                item.stroke
-            };
-            styled_stroke(
-                &mut pm,
-                &[(pad, pad + h / 2.0), (pad + w, pad + h / 2.0)],
-                false,
-                item.line_style,
-                stroke_px,
-                color(c, item.tint),
-            );
+            let c = if item.stroke.is_clear() { Rgba::BLACK } else { item.stroke };
+            styled_stroke(&mut pm, &[(pad, pad + h / 2.0), (pad + w, pad + h / 2.0)], false, item.line_style, stroke_px, color(c, item.tint));
         }
         Content::Ornament { style } => draw_ornament(&mut pm, *style, item, (pad, pad, w, h), ppi),
         Content::Picture { asset } => {
             if let Some(src) = pics.get(*asset, project) {
                 let sx = w / src.width() as f32;
                 let sy = h / src.height() as f32;
-                let paint = PixmapPaint {
-                    quality: tiny_skia::FilterQuality::Bicubic,
-                    ..Default::default()
-                };
-                pm.draw_pixmap(
-                    0,
-                    0,
-                    src.as_ref().as_ref(),
-                    &paint,
-                    Transform::from_row(sx, 0.0, 0.0, sy, pad, pad),
-                    None,
-                );
+                let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+                pm.draw_pixmap(0, 0, src.as_ref().as_ref(), &paint, Transform::from_row(sx, 0.0, 0.0, sy, pad, pad), None);
                 if item.tint < 0.999 {
                     let fade = Color::from_rgba8(255, 255, 255, ((1.0 - item.tint) * 255.0) as u8);
                     let r = tiny_skia::Rect::from_xywh(pad, pad, w, h)?;
@@ -565,112 +376,43 @@ pub fn render_item(
             }
             frame_stroke(&mut pm, item, pad, w, h, stroke_px);
         }
-        Content::Text {
-            text,
-            look,
-            shape,
-            fit,
-            runs,
-        } => {
+        Content::Text { text, look, shape, fit, runs } => {
             let mut outline = None;
             if let Some(o) = shape {
                 let pts = outline_points(*o, w, h);
                 if let Some(path) = poly_path(&pts, pad, pad) {
-                    let fill = if item.fill.is_clear() {
-                        Rgba::WHITE
-                    } else {
-                        item.fill
-                    };
-                    pm.fill_path(
-                        &path,
-                        &solid(color(fill, item.tint)),
-                        FillRule::EvenOdd,
-                        Transform::identity(),
-                        None,
-                    );
-                    let sc = if item.stroke.is_clear() {
-                        Rgba::BLACK
-                    } else {
-                        item.stroke
-                    };
-                    let moved: Vec<(f32, f32)> =
-                        pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
-                    styled_stroke(
-                        &mut pm,
-                        &moved,
-                        true,
-                        item.line_style,
-                        stroke_px,
-                        color(sc, item.tint),
-                    );
+                    let fill = if item.fill.is_clear() { Rgba::WHITE } else { item.fill };
+                    pm.fill_path(&path, &solid(color(fill, item.tint)), FillRule::EvenOdd, Transform::identity(), None);
+                    let sc = if item.stroke.is_clear() { Rgba::BLACK } else { item.stroke };
+                    let moved: Vec<(f32, f32)> = pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
+                    styled_stroke(&mut pm, &moved, true, item.line_style, stroke_px, color(sc, item.tint));
                 }
                 outline = Some(pts);
             } else {
                 if !item.fill.is_clear() {
                     let r = tiny_skia::Rect::from_xywh(pad, pad, w, h)?;
-                    pm.fill_rect(
-                        r,
-                        &solid(color(item.fill, item.tint)),
-                        Transform::identity(),
-                        None,
-                    );
+                    pm.fill_rect(r, &solid(color(item.fill, item.tint)), Transform::identity(), None);
                 }
                 frame_stroke(&mut pm, item, pad, w, h, stroke_px);
             }
-            let bytes: Vec<_> = [(false, false), (true, false), (false, true), (true, true)]
-                .iter()
-                .map(|(b, i)| fonts.face_bytes(&look.family, *b, *i))
-                .collect();
-            let faces: Vec<FontRef> = bytes
-                .iter()
-                .filter_map(|b| FontRef::try_from_slice(b).ok())
-                .collect();
+            let bytes: Vec<_> = [(false, false), (true, false), (false, true), (true, true)].iter().map(|(b, i)| fonts.face_bytes(&look.family, *b, *i)).collect();
+            let faces: Vec<FontRef> = bytes.iter().filter_map(|b| FontRef::try_from_slice(b).ok()).collect();
             if faces.len() == 4 {
                 let inset = (0.06 * ppi).max(stroke_px) + 2.0;
                 let chars: Vec<char> = text.chars().collect();
                 let styles = char_styles(look, runs, chars.len());
-                let (has_b, has_i) = (
-                    fonts.has_face(&look.family, true, false),
-                    fonts.has_face(&look.family, false, true),
-                );
-                let fake = [(false, false), (true, false), (false, true), (true, true)]
-                    .map(|(b, i)| (b && !has_b, i && !has_i));
-                let block = TextBlock {
-                    faces: [&faces[0], &faces[1], &faces[2], &faces[3]],
-                    fake,
-                    chars,
-                    styles,
-                    look,
-                    w,
-                    h,
-                    inset,
-                    outline: outline.as_deref(),
-                };
-                let size_px = if *fit {
-                    block.fit_size(ppi)
-                } else {
-                    look.size / 72.0 * ppi
-                };
+                let (has_b, has_i) = (fonts.has_face(&look.family, true, false), fonts.has_face(&look.family, false, true));
+                let fake = [(false, false), (true, false), (false, true), (true, true)].map(|(b, i)| (b && !has_b, i && !has_i));
+                let block = TextBlock { faces: [&faces[0], &faces[1], &faces[2], &faces[3]], fake, chars, styles, look, w, h, inset, outline: outline.as_deref() };
+                let size_px = if *fit { block.fit_size(ppi) } else { look.size / 72.0 * ppi };
                 block.draw(&mut pm, size_px, (pad, pad), item.tint);
             }
         }
-        Content::Group {
-            items,
-            base_w,
-            base_h,
-        } => {
-            let (sx, sy) = (
-                item.frame.w / base_w.max(0.01),
-                item.frame.h / base_h.max(0.01),
-            );
+        Content::Group { items, base_w, base_h } => {
+            let (sx, sy) = (item.frame.w / base_w.max(0.01), item.frame.h / base_h.max(0.01));
             for child in items {
                 let mut c = child.clone();
-                c.frame = Frame::new(
-                    c.frame.x * sx,
-                    c.frame.y * sy,
-                    c.frame.w * sx,
-                    c.frame.h * sy,
-                );
+                c.frame = Frame::new(c.frame.x * sx, c.frame.y * sy, c.frame.w * sx, c.frame.h * sy);
                 if let Some(l) = c.look_mut() {
                     l.size *= sx.min(sy);
                 }
@@ -678,39 +420,14 @@ pub fn render_item(
                 compose(&mut pm, &c, project, fonts, pics, ppi, (pad, pad));
             }
         }
-        Content::Headline {
-            text,
-            look,
-            flair,
-            warp,
-            second,
-            outline,
-            stretch,
-            bend,
-            bulge,
-        } => {
+        Content::Headline { text, look, flair, warp, second, outline, stretch, bend, bulge } => {
             if !item.fill.is_clear() {
                 let r = tiny_skia::Rect::from_xywh(pad, pad, w, h)?;
-                pm.fill_rect(
-                    r,
-                    &solid(color(item.fill, item.tint)),
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_rect(r, &solid(color(item.fill, item.tint)), Transform::identity(), None);
             }
             let bytes = fonts.face_bytes(&look.family, look.bold, look.italic);
             if let Ok(font) = FontRef::try_from_slice(&bytes) {
-                draw_headline(
-                    &mut pm,
-                    &font,
-                    text,
-                    look,
-                    (*flair, *warp, *stretch, *bend, *bulge),
-                    *second,
-                    *outline,
-                    item.tint,
-                    (pad, pad, w, h),
-                );
+                draw_headline(&mut pm, &font, text, look, (*flair, *warp, *stretch, *bend, *bulge), *second, *outline, item.tint, (pad, pad, w, h));
             }
         }
         Content::Border { style } => draw_border(&mut pm, *style, item, (pad, pad, w, h), ppi),
@@ -733,43 +450,20 @@ fn frame_stroke(pm: &mut Pixmap, item: &Item, pad: f32, w: f32, h: f32, stroke_p
     if item.stroke.is_clear() || stroke_px <= 0.0 {
         return;
     }
-    let corners = [
-        (pad, pad),
-        (pad + w, pad),
-        (pad + w, pad + h),
-        (pad, pad + h),
-    ];
-    styled_stroke(
-        pm,
-        &corners,
-        true,
-        item.line_style,
-        stroke_px,
-        color(item.stroke, item.tint),
-    );
+    let corners = [(pad, pad), (pad + w, pad), (pad + w, pad + h), (pad, pad + h)];
+    styled_stroke(pm, &corners, true, item.line_style, stroke_px, color(item.stroke, item.tint));
 }
 
 fn missing_picture(pm: &mut Pixmap, pad: f32, w: f32, h: f32) {
     if let Some(r) = tiny_skia::Rect::from_xywh(pad, pad, w, h) {
-        pm.fill_rect(
-            r,
-            &solid(Color::from_rgba8(225, 228, 235, 255)),
-            Transform::identity(),
-            None,
-        );
+        pm.fill_rect(r, &solid(Color::from_rgba8(225, 228, 235, 255)), Transform::identity(), None);
         let mut pb = PathBuilder::new();
         pb.move_to(pad, pad);
         pb.line_to(pad + w, pad + h);
         pb.move_to(pad + w, pad);
         pb.line_to(pad, pad + h);
         if let Some(p) = pb.finish() {
-            pm.stroke_path(
-                &p,
-                &solid(Color::from_rgba8(160, 166, 178, 255)),
-                &Stroke::default(),
-                Transform::identity(),
-                None,
-            );
+            pm.stroke_path(&p, &solid(Color::from_rgba8(160, 166, 178, 255)), &Stroke::default(), Transform::identity(), None);
         }
     }
 }
@@ -794,10 +488,7 @@ fn add_halo(pm: &mut Pixmap, c: Rgba, dx: f32, dy: f32, blur: f32, strength: f32
         *v *= k;
     }
     let mut a = vec![0f32; sw * sh];
-    let (ox, oy) = (
-        (dx / f as f32).round() as i64,
-        (dy / f as f32).round() as i64,
-    );
+    let (ox, oy) = ((dx / f as f32).round() as i64, (dy / f as f32).round() as i64);
     for y in 0..sh as i64 {
         for x in 0..sw as i64 {
             let (sx, sy) = (x - ox, y - oy);
@@ -833,14 +524,7 @@ fn add_halo(pm: &mut Pixmap, c: Rgba, dx: f32, dy: f32, blur: f32, strength: f32
         px[2] = (c.2 as f32 * al) as u8;
         px[3] = (al * 255.0) as u8;
     }
-    out.draw_pixmap(
-        0,
-        0,
-        pm.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
-    );
+    out.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     *pm = out;
 }
 
@@ -858,8 +542,7 @@ fn box_blur(a: &mut [f32], w: usize, h: usize, r: usize) {
         }
     }
     for x in 0..w {
-        let mut acc: f32 =
-            (0..=r).map(|i| tmp[i.min(h - 1) * w + x]).sum::<f32>() + tmp[x] * r as f32;
+        let mut acc: f32 = (0..=r).map(|i| tmp[i.min(h - 1) * w + x]).sum::<f32>() + tmp[x] * r as f32;
         for y in 0..h {
             a[y * w + x] = acc / k;
             let add = tmp[(y + r + 1).min(h - 1) * w + x];
@@ -873,18 +556,8 @@ fn lerp_pt(a: ab_glyph::Point, b: ab_glyph::Point, t: f32) -> ab_glyph::Point {
     ab_glyph::point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 }
 
-fn glyph_path(
-    font: &FontRef,
-    id: ab_glyph::GlyphId,
-    scale: f32,
-    x: f32,
-    base: f32,
-    warp: &dyn Fn(f32, f32) -> (f32, f32),
-    pb: &mut PathBuilder,
-) {
-    let Some(outline) = font.outline(id) else {
-        return;
-    };
+fn glyph_path(font: &FontRef, id: ab_glyph::GlyphId, scale: f32, x: f32, base: f32, warp: &dyn Fn(f32, f32) -> (f32, f32), pb: &mut PathBuilder) {
+    let Some(outline) = font.outline(id) else { return };
     let tp = |p: ab_glyph::Point| warp(x + p.x * scale, base - p.y * scale);
     let mut last: Option<(f32, f32)> = None;
     let mut start: Option<(f32, f32)> = None;
@@ -895,9 +568,7 @@ fn glyph_path(
             OutlineCurve::Cubic(a, b, d, e) => (*a, vec![*b, *d, *e]),
         };
         let s = tp(p0);
-        let continues = last
-            .map(|l| (l.0 - s.0).abs() < 0.01 && (l.1 - s.1).abs() < 0.01)
-            .unwrap_or(false);
+        let continues = last.map(|l| (l.0 - s.0).abs() < 0.01 && (l.1 - s.1).abs() < 0.01).unwrap_or(false);
         if !continues {
             if start.is_some() {
                 pb.close();
@@ -909,15 +580,11 @@ fn glyph_path(
         // moved by the warp (docs/DESIGN.md "Headline warp"), so bent letters
         // keep smooth edges instead of having only their control points
         // moved.
-        let pieces = |a: ab_glyph::Point, b: ab_glyph::Point| {
-            (((b.x - a.x).hypot(b.y - a.y) * scale / 3.0).ceil() as usize).clamp(1, 24)
-        };
+        let pieces = |a: ab_glyph::Point, b: ab_glyph::Point| (((b.x - a.x).hypot(b.y - a.y) * scale / 3.0).ceil() as usize).clamp(1, 24);
         let flat: Vec<ab_glyph::Point> = match rest.len() {
             1 => {
                 let n = pieces(p0, rest[0]);
-                (1..=n)
-                    .map(|i| lerp_pt(p0, rest[0], i as f32 / n as f32))
-                    .collect()
+                (1..=n).map(|i| lerp_pt(p0, rest[0], i as f32 / n as f32)).collect()
             }
             2 => {
                 let n = pieces(p0, rest[1]).max(4);
@@ -933,11 +600,7 @@ fn glyph_path(
                 (1..=n)
                     .map(|i| {
                         let t = i as f32 / n as f32;
-                        let (ab, bc, cd) = (
-                            lerp_pt(p0, rest[0], t),
-                            lerp_pt(rest[0], rest[1], t),
-                            lerp_pt(rest[1], rest[2], t),
-                        );
+                        let (ab, bc, cd) = (lerp_pt(p0, rest[0], t), lerp_pt(rest[0], rest[1], t), lerp_pt(rest[1], rest[2], t));
                         lerp_pt(lerp_pt(ab, bc, t), lerp_pt(bc, cd, t), t)
                     })
                     .collect()
@@ -1031,15 +694,8 @@ impl TextBlock<'_> {
                     })
                     .collect();
                 let widest = widths.iter().map(|w| w.1).fold(0.0, f32::max);
-                let band: Vec<f32> = widths
-                    .iter()
-                    .filter(|w| w.1 >= widest * 0.55)
-                    .map(|w| w.0)
-                    .collect();
-                let (a, b) = (
-                    band.first().copied().unwrap_or(top),
-                    band.last().copied().unwrap_or(bottom),
-                );
+                let band: Vec<f32> = widths.iter().filter(|w| w.1 >= widest * 0.55).map(|w| w.0).collect();
+                let (a, b) = (band.first().copied().unwrap_or(top), band.last().copied().unwrap_or(bottom));
                 (a + self.inset, b - self.inset)
             }
         }
@@ -1049,16 +705,8 @@ impl TextBlock<'_> {
     fn layout(&self, base_px: f32, start: f32) -> (Vec<Placed>, bool) {
         let base_size = self.look.size.max(0.1);
         let unit = |f: &FontRef| 1.0 / f.height_unscaled();
-        let base_face = self.faces[face_of(&CharStyle {
-            bold: self.look.bold,
-            italic: self.look.italic,
-            underline: false,
-            color: self.look.color,
-            size: base_size,
-        })];
-        let lh_base = (base_face.height_unscaled() + base_face.line_gap_unscaled())
-            * base_px
-            * unit(base_face);
+        let base_face = self.faces[face_of(&CharStyle { bold: self.look.bold, italic: self.look.italic, underline: false, color: self.look.color, size: base_size })];
+        let lh_base = (base_face.height_unscaled() + base_face.line_gap_unscaled()) * base_px * unit(base_face);
         let (_, bottom) = self.vertical_room();
         let mut out = Vec::new();
         let mut top = start;
@@ -1093,14 +741,7 @@ impl TextBlock<'_> {
                         {
                             x += f.kern_unscaled(pid, id) * scale;
                         }
-                        gl.push(Glyph {
-                            face: fi,
-                            id,
-                            x,
-                            scale,
-                            word: 0,
-                            style: ci,
-                        });
+                        gl.push(Glyph { face: fi, id, x, scale, word: 0, style: ci });
                         x += f.h_advance_unscaled(id) * scale;
                         prev = Some((fi, id));
                         tallest = tallest.max(px);
@@ -1108,11 +749,7 @@ impl TextBlock<'_> {
                     (gl, x, tallest)
                 })
                 .collect();
-            let space = |px: f32| {
-                self.faces[0].h_advance_unscaled(self.faces[0].glyph_id(' '))
-                    * px
-                    * unit(self.faces[0])
-            };
+            let space = |px: f32| self.faces[0].h_advance_unscaled(self.faces[0].glyph_id(' ')) * px * unit(self.faces[0]);
             let mut i = 0;
             loop {
                 let mut tries = 0;
@@ -1127,24 +764,11 @@ impl TextBlock<'_> {
                         break (self.inset, self.w - 2.0 * self.inset);
                     }
                 };
-                let mut line = Placed {
-                    glyphs: Vec::new(),
-                    left,
-                    room,
-                    width: 0.0,
-                    words: 0,
-                    last: false,
-                    top,
-                    height: lh_base,
-                };
+                let mut line = Placed { glyphs: Vec::new(), left, room, width: 0.0, words: 0, last: false, top, height: lh_base };
                 let mut tallest = base_px;
                 while i < measured.len() {
                     let (gl, ww, tall) = &measured[i];
-                    let at = if line.words == 0 {
-                        0.0
-                    } else {
-                        line.width + space(base_px)
-                    };
+                    let at = if line.words == 0 { 0.0 } else { line.width + space(base_px) };
                     if line.words > 0 && at + ww > room {
                         break;
                     }
@@ -1152,14 +776,7 @@ impl TextBlock<'_> {
                         fits = false;
                     }
                     let word = line.words;
-                    line.glyphs.extend(gl.iter().map(|g| Glyph {
-                        face: g.face,
-                        id: g.id,
-                        x: at + g.x,
-                        scale: g.scale,
-                        word,
-                        style: g.style,
-                    }));
+                    line.glyphs.extend(gl.iter().map(|g| Glyph { face: g.face, id: g.id, x: at + g.x, scale: g.scale, word, style: g.style }));
                     line.width = at + ww;
                     line.words += 1;
                     if *tall > 0.0 {
@@ -1191,11 +808,7 @@ impl TextBlock<'_> {
         if spare <= 0.0 || self.look.valign == VAlign::Top {
             return (lines, fits);
         }
-        let shift = if self.look.valign == VAlign::Middle {
-            spare / 2.0
-        } else {
-            spare
-        };
+        let shift = if self.look.valign == VAlign::Middle { spare / 2.0 } else { spare };
         self.layout(base_px, top + shift)
     }
 
@@ -1204,11 +817,7 @@ impl TextBlock<'_> {
         let (mut lo, mut hi) = (2.0, ppi * 3.0);
         for _ in 0..18 {
             let mid = (lo + hi) / 2.0;
-            if self.arrange(mid).1 {
-                lo = mid
-            } else {
-                hi = mid
-            }
+            if self.arrange(mid).1 { lo = mid } else { hi = mid }
         }
         lo
     }
@@ -1229,18 +838,11 @@ impl TextBlock<'_> {
                 Align::Left => (line.left, 0.0),
                 Align::Center => (line.left + extra / 2.0, 0.0),
                 Align::Right => (line.left + extra, 0.0),
-                Align::Justify if !line.last && line.words > 1 => {
-                    (line.left, extra / (line.words - 1) as f32)
-                }
+                Align::Justify if !line.last && line.words > 1 => (line.left, extra / (line.words - 1) as f32),
                 Align::Justify => (line.left, 0.0),
             };
             // Baseline from the line's tallest letters.
-            let ascent = line
-                .glyphs
-                .iter()
-                .map(|g| self.faces[g.face].ascent_unscaled() * g.scale)
-                .fold(0.0, f32::max)
-                .max(base_px * 0.7);
+            let ascent = line.glyphs.iter().map(|g| self.faces[g.face].ascent_unscaled() * g.scale).fold(0.0, f32::max).max(base_px * 0.7);
             let base = offset.1 + line.top + ascent;
             for g in &line.glyphs {
                 let st = &self.styles[g.style];
@@ -1255,72 +857,27 @@ impl TextBlock<'_> {
                 let (fake_bold, fake_italic) = self.fake[g.face];
                 if fake_italic {
                     let slant = |px: f32, py: f32| (px + (base - py) * 0.2, py);
-                    glyph_path(
-                        self.faces[g.face],
-                        g.id,
-                        g.scale,
-                        x,
-                        base,
-                        &slant,
-                        &mut paths[k].1,
-                    );
+                    glyph_path(self.faces[g.face], g.id, g.scale, x, base, &slant, &mut paths[k].1);
                 } else {
-                    glyph_path(
-                        self.faces[g.face],
-                        g.id,
-                        g.scale,
-                        x,
-                        base,
-                        &ident,
-                        &mut paths[k].1,
-                    );
+                    glyph_path(self.faces[g.face], g.id, g.scale, x, base, &ident, &mut paths[k].1);
                 }
                 if fake_bold {
                     // Thicken by drawing the outline once more, nudged right.
                     let px = base_px * st.size / base_size;
                     let nudge = (px * 0.035).max(0.6);
-                    let shift = |qx: f32, qy: f32| {
-                        (
-                            qx + nudge + if fake_italic { (base - qy) * 0.2 } else { 0.0 },
-                            qy,
-                        )
-                    };
-                    glyph_path(
-                        self.faces[g.face],
-                        g.id,
-                        g.scale,
-                        x,
-                        base,
-                        &shift,
-                        &mut paths[k].1,
-                    );
+                    let shift = |qx: f32, qy: f32| (qx + nudge + if fake_italic { (base - qy) * 0.2 } else { 0.0 }, qy);
+                    glyph_path(self.faces[g.face], g.id, g.scale, x, base, &shift, &mut paths[k].1);
                 }
                 if st.underline {
                     let adv = self.faces[g.face].h_advance_unscaled(g.id) * g.scale;
                     let px = base_px * st.size / base_size;
-                    underlines.push((
-                        st.color,
-                        x,
-                        base + px * 0.1,
-                        adv + if g.word + 1 < line.words {
-                            per_gap
-                        } else {
-                            0.0
-                        },
-                        (px * 0.06).max(1.0),
-                    ));
+                    underlines.push((st.color, x, base + px * 0.1, adv + if g.word + 1 < line.words { per_gap } else { 0.0 }, (px * 0.06).max(1.0)));
                 }
             }
         }
         for (c, pb) in paths {
             if let Some(path) = pb.finish() {
-                pm.fill_path(
-                    &path,
-                    &solid(color(c, tint)),
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_path(&path, &solid(color(c, tint)), FillRule::Winding, Transform::identity(), None);
             }
         }
         for (c, x, y, w, t) in underlines {
@@ -1333,17 +890,7 @@ impl TextBlock<'_> {
 
 /// Lines laid out at unit scale; the headline is then stretched to its box.
 #[allow(clippy::too_many_arguments)]
-fn draw_headline(
-    pm: &mut Pixmap,
-    font: &FontRef,
-    text: &str,
-    look: &TextLook,
-    style: (Flair, Warp, bool, f32, f32),
-    second: Rgba,
-    edge: Rgba,
-    tint: f32,
-    area: (f32, f32, f32, f32),
-) {
+fn draw_headline(pm: &mut Pixmap, font: &FontRef, text: &str, look: &TextLook, style: (Flair, Warp, bool, f32, f32), second: Rgba, edge: Rgba, tint: f32, area: (f32, f32, f32, f32)) {
     let (flair, warp, stretch, bend, bulge) = style;
     let (ax, ay, aw, ah) = area;
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -1353,34 +900,16 @@ fn draw_headline(
     // Room for stacked/shadow copies.
     let room = match flair {
         Flair::StackRight | Flair::StackLeft | Flair::StackBottom => 0.12,
-        Flair::ShadowRight
-        | Flair::ShadowLeft
-        | Flair::SoftShadowRight
-        | Flair::SoftShadowLeft
-        | Flair::Neon
-        | Flair::Blur => 0.08,
+        Flair::ShadowRight | Flair::ShadowLeft | Flair::SoftShadowRight | Flair::SoftShadowLeft | Flair::Neon | Flair::Blur => 0.08,
         _ => 0.02,
     };
-    let bend_room = if warp == Warp::Straight {
-        0.0
-    } else {
-        (bend.abs() - 1.0).max(0.0) * 0.06
-    } + (bulge.abs() * 0.05);
+    let bend_room = if warp == Warp::Straight { 0.0 } else { (bend.abs() - 1.0).max(0.0) * 0.06 } + (bulge.abs() * 0.05);
     let room = (room + bend_room).min(0.35);
-    let (bx, by, bw, bh) = (
-        ax + aw * room,
-        ay + ah * room,
-        aw * (1.0 - 2.0 * room),
-        ah * (1.0 - 2.0 * room),
-    );
+    let (bx, by, bw, bh) = (ax + aw * room, ay + ah * room, aw * (1.0 - 2.0 * room), ah * (1.0 - 2.0 * room));
     let unit = 1.0 / font.height_unscaled();
     let widths: Vec<f32> = lines
         .iter()
-        .map(|l| {
-            l.chars()
-                .map(|c| font.h_advance_unscaled(font.glyph_id(c)) * unit)
-                .sum::<f32>()
-        })
+        .map(|l| l.chars().map(|c| font.h_advance_unscaled(font.glyph_id(c)) * unit).sum::<f32>())
         .collect();
     let max_w = widths.iter().cloned().fold(0.01, f32::max);
     let n = lines.len() as f32;
@@ -1388,12 +917,7 @@ fn draw_headline(
     let sx = bw / max_w;
     let sy = bh / n; // one em per line
     // Normal letters keep their proportions; stretched ones fill the box.
-    let (scale_x, scale_y) = if stretch {
-        (sx.min(sy * 3.0), sy * 0.92)
-    } else {
-        let k = sx.min(sy * 0.92);
-        (k, k)
-    };
+    let (scale_x, scale_y) = if stretch { (sx.min(sy * 3.0), sy * 0.92) } else { let k = sx.min(sy * 0.92); (k, k) };
     // Lines sit one em apart and the block is centered in the box.
     let line_h = scale_y / 0.92;
     let by = by + (bh - n * line_h) / 2.0;
@@ -1443,15 +967,7 @@ fn draw_headline(
             if let Some(outline) = font.outline(id) {
                 let mut sub = PathBuilder::new();
                 let _ = &outline;
-                glyph_path(
-                    font,
-                    id,
-                    1.0,
-                    0.0,
-                    0.0,
-                    &|px, py| warp_fn(gx + px * unit * scale_x, base + py * unit * scale_y),
-                    &mut sub,
-                );
+                glyph_path(font, id, 1.0, 0.0, 0.0, &|px, py| warp_fn(gx + px * unit * scale_x, base + py * unit * scale_y), &mut sub);
                 if let Some(p) = sub.finish() {
                     pb.push_path(&p);
                 }
@@ -1465,39 +981,20 @@ fn draw_headline(
     let sec = color(second, tint);
     let edge_c = color(edge, tint);
     let fill_with = |pm: &mut Pixmap, paint: &Paint, dx: f32, dy: f32| {
-        pm.fill_path(
-            &path,
-            paint,
-            FillRule::Winding,
-            Transform::from_translate(dx, dy),
-            None,
-        );
+        pm.fill_path(&path, paint, FillRule::Winding, Transform::from_translate(dx, dy), None);
     };
     let unit_px = ah.min(aw) * 0.02;
     match flair {
         Flair::ShadowRight | Flair::ShadowLeft => {
-            let d = if flair == Flair::ShadowRight {
-                1.0
-            } else {
-                -1.0
-            };
+            let d = if flair == Flair::ShadowRight { 1.0 } else { -1.0 };
             fill_with(pm, &solid(edge_c), d * unit_px * 2.0, unit_px * 2.0);
         }
         Flair::SoftShadowRight | Flair::SoftShadowLeft => {
-            let d = if flair == Flair::SoftShadowRight {
-                1.0
-            } else {
-                -1.0
-            };
+            let d = if flair == Flair::SoftShadowRight { 1.0 } else { -1.0 };
             for k in (1..=6).rev() {
                 let mut c = edge_c;
                 c.set_alpha(0.12);
-                fill_with(
-                    pm,
-                    &solid(c),
-                    d * unit_px * k as f32 * 0.6,
-                    unit_px * k as f32 * 0.6,
-                );
+                fill_with(pm, &solid(c), d * unit_px * k as f32 * 0.6, unit_px * k as f32 * 0.6);
             }
         }
         Flair::StackRight | Flair::StackLeft | Flair::StackBottom => {
@@ -1507,29 +1004,14 @@ fn draw_headline(
                 _ => (0.0, 1.0),
             };
             for k in (1..=8).rev() {
-                fill_with(
-                    pm,
-                    &solid(sec),
-                    dx * unit_px * k as f32 * 0.6,
-                    dy * unit_px * k as f32 * 0.6,
-                );
+                fill_with(pm, &solid(sec), dx * unit_px * k as f32 * 0.6, dy * unit_px * k as f32 * 0.6);
             }
         }
         Flair::Neon => {
             for (wdt, a) in [(unit_px * 3.0, 0.15), (unit_px * 2.0, 0.25), (unit_px, 0.5)] {
                 let mut c = sec;
                 c.set_alpha(a);
-                pm.stroke_path(
-                    &path,
-                    &solid(c),
-                    &Stroke {
-                        width: wdt,
-                        line_join: tiny_skia::LineJoin::Round,
-                        ..Default::default()
-                    },
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&path, &solid(c), &Stroke { width: wdt, line_join: tiny_skia::LineJoin::Round, ..Default::default() }, Transform::identity(), None);
             }
         }
         Flair::Blur => {
@@ -1549,34 +1031,13 @@ fn draw_headline(
                 Flair::BlendRight => (Point::from_xy(bx, 0.0), Point::from_xy(bx + bw, 0.0)),
                 _ => (Point::from_xy(bx + bw, 0.0), Point::from_xy(bx, 0.0)),
             };
-            let sh = LinearGradient::new(
-                s,
-                e,
-                vec![GradientStop::new(0.0, main), GradientStop::new(1.0, sec)],
-                SpreadMode::Pad,
-                Transform::identity(),
-            );
-            Paint {
-                shader: sh.unwrap_or(Shader::SolidColor(main)),
-                anti_alias: true,
-                ..Default::default()
-            }
+            let sh = LinearGradient::new(s, e, vec![GradientStop::new(0.0, main), GradientStop::new(1.0, sec)], SpreadMode::Pad, Transform::identity());
+            Paint { shader: sh.unwrap_or(Shader::SolidColor(main)), anti_alias: true, ..Default::default() }
         }
         Flair::RadialBlend => {
             let c = Point::from_xy(bx + bw / 2.0, by + bh / 2.0);
-            let sh = RadialGradient::new(
-                c,
-                c,
-                bw.max(bh) / 2.0,
-                vec![GradientStop::new(0.0, main), GradientStop::new(1.0, sec)],
-                SpreadMode::Pad,
-                Transform::identity(),
-            );
-            Paint {
-                shader: sh.unwrap_or(Shader::SolidColor(main)),
-                anti_alias: true,
-                ..Default::default()
-            }
+            let sh = RadialGradient::new(c, c, bw.max(bh) / 2.0, vec![GradientStop::new(0.0, main), GradientStop::new(1.0, sec)], SpreadMode::Pad, Transform::identity());
+            Paint { shader: sh.unwrap_or(Shader::SolidColor(main)), anti_alias: true, ..Default::default() }
         }
         Flair::Ghost => {
             let mut c = main;
@@ -1590,137 +1051,46 @@ fn draw_headline(
     fill_with(pm, &face, 0.0, 0.0);
     let outline_w = match flair {
         Flair::Outline | Flair::Ghost => unit_px * 0.6,
-        _ if !edge.is_clear()
-            && matches!(
-                flair,
-                Flair::BlendDown
-                    | Flair::BlendRight
-                    | Flair::BlendLeft
-                    | Flair::RadialBlend
-                    | Flair::Plain
-                    | Flair::StackBottom
-                    | Flair::StackLeft
-                    | Flair::StackRight
-            ) =>
-        {
-            unit_px * 0.25
-        }
+        _ if !edge.is_clear() && matches!(flair, Flair::BlendDown | Flair::BlendRight | Flair::BlendLeft | Flair::RadialBlend | Flair::Plain | Flair::StackBottom | Flair::StackLeft | Flair::StackRight) => unit_px * 0.25,
         _ => 0.0,
     };
     if outline_w > 0.0 {
         // One outline around all the letters together: stroked on its own
         // layer, then everything inside the letters cleared, so joined or
         // overlapping letters (script fonts) don't show lines where they meet.
-        let c = if matches!(flair, Flair::Outline | Flair::Ghost) {
-            main
-        } else {
-            edge_c
-        };
+        let c = if matches!(flair, Flair::Outline | Flair::Ghost) { main } else { edge_c };
         if let Some(mut layer) = Pixmap::new(pm.width(), pm.height()) {
-            layer.stroke_path(
-                &path,
-                &solid(c),
-                &Stroke {
-                    width: outline_w * 2.0,
-                    line_join: tiny_skia::LineJoin::Round,
-                    ..Default::default()
-                },
-                Transform::identity(),
-                None,
-            );
+            layer.stroke_path(&path, &solid(c), &Stroke { width: outline_w * 2.0, line_join: tiny_skia::LineJoin::Round, ..Default::default() }, Transform::identity(), None);
             let mut clear = solid(c);
             clear.blend_mode = tiny_skia::BlendMode::Clear;
-            layer.fill_path(
-                &path,
-                &clear,
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-            pm.draw_pixmap(
-                0,
-                0,
-                layer.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                None,
-            );
+            layer.fill_path(&path, &clear, FillRule::Winding, Transform::identity(), None);
+            pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
     }
 }
 
 pub const BORDER_NAMES: [&str; 16] = [
-    "Double Line",
-    "Dots",
-    "Pennants",
-    "Rounded Double",
-    "Hearts",
-    "Stars",
-    "Scallops",
-    "Waves",
-    "Checkerboard",
-    "Dashes",
-    "Rope",
-    "Leaves",
-    "Art Deco Corners",
-    "Confetti",
-    "Diamonds",
-    "Thick and Thin",
+    "Double Line", "Dots", "Pennants", "Rounded Double", "Hearts", "Stars", "Scallops", "Waves",
+    "Checkerboard", "Dashes", "Rope", "Leaves", "Art Deco Corners", "Confetti", "Diamonds", "Thick and Thin",
 ];
 
 /// Decorative page borders. Colors come from the item's line and fill
 /// colors; thickness from its line weight (points).
 fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f32), ppi: f32) {
     let (x, y, w, h) = area;
-    let c = color(
-        if item.stroke.is_clear() {
-            Rgba::hex("#2f6fb0")
-        } else {
-            item.stroke
-        },
-        item.tint,
-    );
-    let c2 = color(
-        if item.fill.is_clear() {
-            Rgba::hex("#f2b631")
-        } else {
-            item.fill
-        },
-        item.tint,
-    );
-    let band = if item.stroke_pt > 3.0 {
-        item.stroke_pt / 72.0 * ppi
-    } else {
-        w.min(h) * 0.05
-    };
+    let c = color(if item.stroke.is_clear() { Rgba::hex("#2f6fb0") } else { item.stroke }, item.tint);
+    let c2 = color(if item.fill.is_clear() { Rgba::hex("#f2b631") } else { item.fill }, item.tint);
+    let band = if item.stroke_pt > 3.0 { item.stroke_pt / 72.0 * ppi } else { w.min(h) * 0.05 };
     let m = band * 0.7;
-    let rect = |inset: f32| {
-        tiny_skia::Rect::from_xywh(x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset)
-            .map(PathBuilder::from_rect)
-    };
-    let strokes = |pm: &mut Pixmap,
-                   p: &tiny_skia::Path,
-                   col: Color,
-                   wd: f32,
-                   dash: Option<tiny_skia::StrokeDash>| {
-        let st = Stroke {
-            width: wd,
-            dash,
-            line_join: tiny_skia::LineJoin::Round,
-            line_cap: tiny_skia::LineCap::Round,
-            ..Default::default()
-        };
+    let rect = |inset: f32| tiny_skia::Rect::from_xywh(x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset).map(PathBuilder::from_rect);
+    let strokes = |pm: &mut Pixmap, p: &tiny_skia::Path, col: Color, wd: f32, dash: Option<tiny_skia::StrokeDash>| {
+        let st = Stroke { width: wd, dash, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
         pm.stroke_path(p, &solid(col), &st, Transform::identity(), None);
     };
     // Centers of motifs spaced evenly around the band.
     let spots = |step: f32| -> Vec<(f32, f32, usize)> {
         let mut v = Vec::new();
-        let (l, t, r, b) = (
-            x + band / 2.0,
-            y + band / 2.0,
-            x + w - band / 2.0,
-            y + h - band / 2.0,
-        );
+        let (l, t, r, b) = (x + band / 2.0, y + band / 2.0, x + w - band / 2.0, y + h - band / 2.0);
         let nx = ((r - l) / step).round().max(1.0) as usize;
         let ny = ((b - t) / step).round().max(1.0) as usize;
         for i in 0..=nx {
@@ -1741,31 +1111,15 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
         let mut pb2 = PathBuilder::new();
         for (cx, cy, k) in spots(step) {
             if let Some(p) = poly_path(&pts, cx - size / 2.0, cy - size / 2.0) {
-                if alternate && k % 2 == 1 {
-                    pb2.push_path(&p)
-                } else {
-                    pb.push_path(&p)
-                }
+                if alternate && k % 2 == 1 { pb2.push_path(&p) } else { pb.push_path(&p) }
             }
         }
         if let Some(p) = pb.finish() {
-            pm.fill_path(
-                &p,
-                &solid(c2),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
+            pm.fill_path(&p, &solid(c2), FillRule::Winding, Transform::identity(), None);
             strokes(pm, &p, c, (band * 0.06).max(1.0), None);
         }
         if let Some(p) = pb2.finish() {
-            pm.fill_path(
-                &p,
-                &solid(c),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
+            pm.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
         }
     };
     match style % 16 {
@@ -1783,13 +1137,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
                 pb.push_circle(cx, cy, band * 0.32);
             }
             if let Some(p) = pb.finish() {
-                pm.fill_path(
-                    &p,
-                    &solid(c),
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
             }
         }
         2 => motif(pm, Outline::Triangle, band, band * 1.05, true),
@@ -1808,13 +1156,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
                 pb.push_circle(cx, cy, band * 0.5);
             }
             if let Some(p) = pb.finish() {
-                pm.fill_path(
-                    &p,
-                    &solid(c2),
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_path(&p, &solid(c2), FillRule::Winding, Transform::identity(), None);
             }
             if let Some(p) = rect(band * 0.5) {
                 strokes(pm, &p, c, (band * 0.1).max(1.0), None);
@@ -1823,12 +1165,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
         7 => {
             let mut pb = PathBuilder::new();
             let amp = band * 0.3;
-            let edges = [
-                ((x + m, y + m), (x + w - m, y + m)),
-                ((x + w - m, y + m), (x + w - m, y + h - m)),
-                ((x + w - m, y + h - m), (x + m, y + h - m)),
-                ((x + m, y + h - m), (x + m, y + m)),
-            ];
+            let edges = [((x + m, y + m), (x + w - m, y + m)), ((x + w - m, y + m), (x + w - m, y + h - m)), ((x + w - m, y + h - m), (x + m, y + h - m)), ((x + m, y + h - m), (x + m, y + m))];
             for ((ax, ay), (bx, by)) in edges {
                 let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
                 let n = (len / (band * 0.2)).max(4.0) as usize;
@@ -1837,11 +1174,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
                     let t = i as f32 / n as f32;
                     let wv = (t * len / band * std::f32::consts::PI).sin() * amp;
                     let (px, py) = (ax + (bx - ax) * t + nx * wv, ay + (by - ay) * t + ny * wv);
-                    if i == 0 {
-                        pb.move_to(px, py)
-                    } else {
-                        pb.line_to(px, py)
-                    }
+                    if i == 0 { pb.move_to(px, py) } else { pb.line_to(px, py) }
                 }
             }
             if let Some(p) = pb.finish() {
@@ -1869,8 +1202,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
             while cy < y + h - band - 0.5 {
                 for (col, cx) in [(0, x), (1, x + s2), (0, x + w - band), (1, x + w - s2)] {
                     if (rows + col) % 2 == 0
-                        && let Some(r) =
-                            tiny_skia::Rect::from_xywh(cx, cy, s2, s2.min(y + h - band - cy))
+                        && let Some(r) = tiny_skia::Rect::from_xywh(cx, cy, s2, s2.min(y + h - band - cy))
                     {
                         a.push_rect(r);
                     }
@@ -1879,36 +1211,18 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
                 rows += 1;
             }
             if let Some(p) = a.finish() {
-                pm.fill_path(
-                    &p,
-                    &solid(c),
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
             }
         }
         9 => {
             if let Some(p) = rect(m * 0.6) {
-                strokes(
-                    pm,
-                    &p,
-                    c,
-                    m * 0.35,
-                    tiny_skia::StrokeDash::new(vec![band * 0.8, band * 0.5], 0.0),
-                );
+                strokes(pm, &p, c, m * 0.35, tiny_skia::StrokeDash::new(vec![band * 0.8, band * 0.5], 0.0));
             }
         }
         10 => {
             if let Some(p) = rect(band / 2.0) {
                 strokes(pm, &p, c2, band * 0.7, None);
-                strokes(
-                    pm,
-                    &p,
-                    c,
-                    band * 0.7,
-                    tiny_skia::StrokeDash::new(vec![band * 0.25, band * 0.35], 0.0),
-                );
+                strokes(pm, &p, c, band * 0.7, tiny_skia::StrokeDash::new(vec![band * 0.25, band * 0.35], 0.0));
             }
         }
         11 => {
@@ -1923,12 +1237,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
             }
             let k = band * 2.5;
             let mut pb = PathBuilder::new();
-            for (cx, cy, sx, sy) in [
-                (x, y, 1.0, 1.0),
-                (x + w, y, -1.0, 1.0),
-                (x, y + h, 1.0, -1.0),
-                (x + w, y + h, -1.0, -1.0),
-            ] {
+            for (cx, cy, sx, sy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + h, 1.0, -1.0), (x + w, y + h, -1.0, -1.0)] {
                 for f in [0.45, 0.7, 0.95] {
                     pb.move_to(cx + sx * m, cy + sy * (m + k * f));
                     pb.line_to(cx + sx * (m + k * f), cy + sy * (m + k * f));
@@ -1940,18 +1249,10 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
             }
         }
         13 => {
-            let palette = [
-                c,
-                c2,
-                Color::from_rgba8(235, 106, 92, 255),
-                Color::from_rgba8(76, 182, 140, 255),
-            ];
+            let palette = [c, c2, Color::from_rgba8(235, 106, 92, 255), Color::from_rgba8(76, 182, 140, 255)];
             for (i, (cx, cy, _)) in spots(band * 0.7).into_iter().enumerate() {
                 let r = band * (0.12 + 0.08 * ((i * 7) % 3) as f32);
-                let (jx, jy) = (
-                    ((i * 37) % 11) as f32 / 11.0 - 0.5,
-                    ((i * 53) % 13) as f32 / 13.0 - 0.5,
-                );
+                let (jx, jy) = (((i * 37) % 11) as f32 / 11.0 - 0.5, ((i * 53) % 13) as f32 / 13.0 - 0.5);
                 let mut pb = PathBuilder::new();
                 if i % 3 == 0 {
                     let pts = outline_points(Outline::Triangle, r * 2.0, r * 2.0);
@@ -1962,13 +1263,7 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
                     pb.push_circle(cx + jx * band, cy + jy * band, r);
                 }
                 if let Some(p) = pb.finish() {
-                    pm.fill_path(
-                        &p,
-                        &solid(palette[i % 4]),
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pm.fill_path(&p, &solid(palette[i % 4]), FillRule::Winding, Transform::identity(), None);
                 }
             }
         }
@@ -1985,56 +1280,27 @@ fn draw_border(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f3
 }
 
 /// Draw one item onto `dst` with its position, turn, flip and opacity.
-pub fn compose(
-    dst: &mut Pixmap,
-    item: &Item,
-    project: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    ppi: f32,
-    offset: (f32, f32),
-) {
-    let Some(r) = render_item(item, project, fonts, pics, ppi) else {
-        return;
-    };
+pub fn compose(dst: &mut Pixmap, item: &Item, project: &Project, fonts: &FontBook, pics: &PictureCache, ppi: f32, offset: (f32, f32)) {
+    let Some(r) = render_item(item, project, fonts, pics, ppi) else { return };
     let (cx, cy) = item.frame.center();
     let (cx, cy) = (cx * ppi + offset.0, cy * ppi + offset.1);
     let ox = item.frame.x * ppi - r.pad + offset.0;
     let oy = item.frame.y * ppi - r.pad + offset.1;
     let fx = if item.flip_x { -1.0 } else { 1.0 };
     let fy = if item.flip_y { -1.0 } else { 1.0 };
-    let t = Transform::from_translate(ox, oy)
-        .post_translate(-cx, -cy)
-        .post_scale(fx, fy)
-        .post_rotate(item.rotation)
-        .post_translate(cx, cy);
-    let paint = PixmapPaint {
-        quality: tiny_skia::FilterQuality::Bilinear,
-        opacity: item.opacity.clamp(0.0, 1.0),
-        ..Default::default()
-    };
+    let t = Transform::from_translate(ox, oy).post_translate(-cx, -cy).post_scale(fx, fy).post_rotate(item.rotation).post_translate(cx, cy);
+    let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, opacity: item.opacity.clamp(0.0, 1.0), ..Default::default() };
     dst.draw_pixmap(0, 0, r.pixmap.as_ref(), &paint, t, None);
 }
 
 /// A whole panel at `ppi`, white paper underneath.
-pub fn render_panel(
-    project: &Project,
-    panel: usize,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    ppi: f32,
-) -> Option<Pixmap> {
+pub fn render_panel(project: &Project, panel: usize, fonts: &FontBook, pics: &PictureCache, ppi: f32) -> Option<Pixmap> {
     let pw = (project.width * ppi).round() as u32;
     let ph = (project.height * ppi).round() as u32;
     let mut page = Pixmap::new(pw.max(1), ph.max(1))?;
     let p = project.panels.get(panel)?;
     page.fill(color(p.background, 1.0));
-    draw_pattern(
-        &mut page,
-        p.pattern,
-        p.pattern_color,
-        ppi * p.pattern_scale.clamp(0.25, 4.0),
-    );
+    draw_pattern(&mut page, p.pattern, p.pattern_color, ppi * p.pattern_scale.clamp(0.25, 4.0));
     for item in &p.items {
         compose(&mut page, item, project, fonts, pics, ppi, (0.0, 0.0));
     }
@@ -2042,19 +1308,10 @@ pub fn render_panel(
 }
 
 /// A line of text drawn in a font, as straight RGBA (for font previews).
-pub fn text_image(
-    bytes: &[u8],
-    text: &str,
-    px: f32,
-    ink: [u8; 3],
-) -> Option<(usize, usize, Vec<u8>)> {
+pub fn text_image(bytes: &[u8], text: &str, px: f32, ink: [u8; 3]) -> Option<(usize, usize, Vec<u8>)> {
     let font = FontRef::try_from_slice(bytes).ok()?;
     let scale = px / font.height_unscaled();
-    let width: f32 = text
-        .chars()
-        .map(|c| font.h_advance_unscaled(font.glyph_id(c)) * scale)
-        .sum::<f32>()
-        + 4.0;
+    let width: f32 = text.chars().map(|c| font.h_advance_unscaled(font.glyph_id(c)) * scale).sum::<f32>() + 4.0;
     let h = (font.height_unscaled() * scale).ceil() + 4.0;
     let mut pm = Pixmap::new(width.ceil().max(1.0) as u32, h as u32)?;
     let mut pb = PathBuilder::new();
@@ -2062,45 +1319,16 @@ pub fn text_image(
     let ident = |x: f32, y: f32| (x, y);
     for c in text.chars() {
         let id = font.glyph_id(c);
-        glyph_path(
-            &font,
-            id,
-            scale,
-            x,
-            2.0 + font.ascent_unscaled() * scale,
-            &ident,
-            &mut pb,
-        );
+        glyph_path(&font, id, scale, x, 2.0 + font.ascent_unscaled() * scale, &ident, &mut pb);
         x += font.h_advance_unscaled(id) * scale;
     }
     let path = pb.finish()?;
-    pm.fill_path(
-        &path,
-        &solid(Color::from_rgba8(ink[0], ink[1], ink[2], 255)),
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
-    Some((
-        pm.width() as usize,
-        pm.height() as usize,
-        pixmap_to_rgba(&pm),
-    ))
+    pm.fill_path(&path, &solid(Color::from_rgba8(ink[0], ink[1], ink[2], 255)), FillRule::Winding, Transform::identity(), None);
+    Some((pm.width() as usize, pm.height() as usize, pixmap_to_rgba(&pm)))
 }
 
 pub const PATTERN_NAMES: [&str; 12] = [
-    "Plain",
-    "Grid",
-    "Graph Paper",
-    "Lined Paper",
-    "Dots",
-    "Diagonal Stripes",
-    "Polka Dots",
-    "Checkerboard",
-    "Gingham",
-    "Linen",
-    "Kraft Paper",
-    "Confetti",
+    "Plain", "Grid", "Graph Paper", "Lined Paper", "Dots", "Diagonal Stripes", "Polka Dots", "Checkerboard", "Gingham", "Linen", "Kraft Paper", "Confetti",
 ];
 
 /// Page background patterns, drawn over the page color.
@@ -2110,21 +1338,9 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
     }
     let (w, h) = (pm.width() as f32, pm.height() as f32);
     let c = color(ink, 1.0);
-    let faint = {
-        let mut f = c;
-        f.set_alpha(0.35);
-        f
-    };
-    let thin = Stroke {
-        width: (ppi / 96.0).max(0.6),
-        ..Default::default()
-    };
-    let lines = |pm: &mut Pixmap,
-                 step: f32,
-                 vertical: bool,
-                 horizontal: bool,
-                 paint: Color,
-                 st: &Stroke| {
+    let faint = { let mut f = c; f.set_alpha(0.35); f };
+    let thin = Stroke { width: (ppi / 96.0).max(0.6), ..Default::default() };
+    let lines = |pm: &mut Pixmap, step: f32, vertical: bool, horizontal: bool, paint: Color, st: &Stroke| {
         let mut pb = PathBuilder::new();
         if vertical {
             let mut x = step;
@@ -2151,11 +1367,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
         let mut y = step / 2.0;
         let mut row = 0;
         while y < h + step {
-            let mut x = if offset_rows && row % 2 == 1 {
-                step
-            } else {
-                step / 2.0
-            };
+            let mut x = if offset_rows && row % 2 == 1 { step } else { step / 2.0 };
             while x < w + step {
                 pb.push_circle(x, y, r);
                 x += step;
@@ -2164,13 +1376,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             row += 1;
         }
         if let Some(p) = pb.finish() {
-            pm.fill_path(
-                &p,
-                &solid(paint),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
+            pm.fill_path(&p, &solid(paint), FillRule::Winding, Transform::identity(), None);
         }
     };
     // Repeatable "random" numbers so prints match the screen. A full
@@ -2192,29 +1398,8 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
     match pattern {
         1 => lines(pm, ppi * 0.5, true, true, faint, &thin),
         2 => {
-            lines(
-                pm,
-                ppi * 0.125,
-                true,
-                true,
-                {
-                    let mut f = c;
-                    f.set_alpha(0.18);
-                    f
-                },
-                &thin,
-            );
-            lines(
-                pm,
-                ppi * 0.5,
-                true,
-                true,
-                faint,
-                &Stroke {
-                    width: thin.width * 1.6,
-                    ..Default::default()
-                },
-            );
+            lines(pm, ppi * 0.125, true, true, { let mut f = c; f.set_alpha(0.18); f }, &thin);
+            lines(pm, ppi * 0.5, true, true, faint, &Stroke { width: thin.width * 1.6, ..Default::default() });
         }
         3 => {
             lines(pm, ppi * 0.34, false, true, faint, &thin);
@@ -2222,13 +1407,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             pb.move_to(ppi * 1.25, 0.0);
             pb.line_to(ppi * 1.25, h);
             if let Some(p) = pb.finish() {
-                pm.stroke_path(
-                    &p,
-                    &solid(Color::from_rgba8(220, 80, 90, 140)),
-                    &thin,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&p, &solid(Color::from_rgba8(220, 80, 90, 140)), &thin, Transform::identity(), None);
             }
         }
         4 => dots(pm, ppi * 0.25, (ppi * 0.012).max(0.8), false, faint),
@@ -2242,16 +1421,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
                 x += step;
             }
             if let Some(p) = pb.finish() {
-                pm.stroke_path(
-                    &p,
-                    &solid(faint),
-                    &Stroke {
-                        width: step * 0.35,
-                        ..Default::default()
-                    },
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&p, &solid(faint), &Stroke { width: step * 0.35, ..Default::default() }, Transform::identity(), None);
             }
         }
         6 => dots(pm, ppi * 0.5, ppi * 0.09, true, faint),
@@ -2279,13 +1449,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             if let Some(p) = pb.finish() {
                 let mut f = c;
                 f.set_alpha(a);
-                pm.fill_path(
-                    &p,
-                    &solid(f),
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pm.fill_path(&p, &solid(f), FillRule::Winding, Transform::identity(), None);
             }
         }
         9 => {
@@ -2293,10 +1457,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             // the inch; each thread is a little lighter or darker than the
             // next, with a few thicker slubs, in the pattern color.
             let step = (ppi / 40.0).max(1.5);
-            let weave = Stroke {
-                width: (step * 0.45).max(0.5),
-                ..Default::default()
-            };
+            let weave = Stroke { width: (step * 0.45).max(0.5), ..Default::default() };
             for (dir, seed) in [(0u8, 0u32), (1, 50_000)] {
                 let (len, across) = if dir == 0 { (w, h) } else { (h, w) };
                 // Group thread pieces by strength so each group is one path.
@@ -2340,26 +1501,12 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
                 let (x, y) = (rnd(i * 4 + 100_000) * w, rnd(i * 4 + 100_001) * h);
                 let l = ppi * (0.04 + 0.08 * rnd(i * 4 + 100_002));
                 pb.move_to(x, y);
-                if i % 2 == 0 {
-                    pb.line_to(x + l, y)
-                } else {
-                    pb.line_to(x, y + l)
-                }
+                if i % 2 == 0 { pb.line_to(x + l, y) } else { pb.line_to(x, y + l) }
             }
             if let Some(p) = pb.finish() {
                 let mut f = c;
                 f.set_alpha(0.08);
-                pm.stroke_path(
-                    &p,
-                    &solid(f),
-                    &Stroke {
-                        width: weave.width * 1.2,
-                        line_cap: tiny_skia::LineCap::Round,
-                        ..Default::default()
-                    },
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&p, &solid(f), &Stroke { width: weave.width * 1.2, line_cap: tiny_skia::LineCap::Round, ..Default::default() }, Transform::identity(), None);
             }
         }
         10 => {
@@ -2377,27 +1524,12 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
                 pb.move_to(x, y);
                 pb.line_to(x + l * a.cos(), y + l * a.sin());
             }
-            let fiber = Stroke {
-                width: (ppi / 150.0).max(0.5),
-                ..Default::default()
-            };
+            let fiber = Stroke { width: (ppi / 150.0).max(0.5), ..Default::default() };
             if let Some(p) = dark.finish() {
-                pm.stroke_path(
-                    &p,
-                    &solid(Color::from_rgba8(110, 76, 44, 70)),
-                    &fiber,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&p, &solid(Color::from_rgba8(110, 76, 44, 70)), &fiber, Transform::identity(), None);
             }
             if let Some(p) = light.finish() {
-                pm.stroke_path(
-                    &p,
-                    &solid(Color::from_rgba8(230, 200, 160, 70)),
-                    &fiber,
-                    Transform::identity(),
-                    None,
-                );
+                pm.stroke_path(&p, &solid(Color::from_rgba8(230, 200, 160, 70)), &fiber, Transform::identity(), None);
             }
             // A few darker specks, like recycled paper.
             dots_random(pm, w, h, ppi, 3.0, &rnd, Color::from_rgba8(90, 60, 35, 110));
@@ -2415,16 +1547,14 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             ];
             let cell = ppi * 0.42;
             let (cols, rows) = ((w / cell).ceil() as u32 + 1, (h / cell).ceil() as u32 + 1);
-            let mut pieces: Vec<PathBuilder> =
-                (0..palette.len()).map(|_| PathBuilder::new()).collect();
+            let mut pieces: Vec<PathBuilder> = (0..palette.len()).map(|_| PathBuilder::new()).collect();
             for r in 0..rows {
                 for q in 0..cols {
                     let i = r * 4096 + q;
                     let x = (q as f32 + rnd(i * 6)) * cell;
                     let y = (r as f32 + rnd(i * 6 + 1)) * cell;
                     let size = ppi * (0.035 + 0.035 * rnd(i * 6 + 2));
-                    let pb = &mut pieces
-                        [(rnd(i * 6 + 3) * palette.len() as f32) as usize % palette.len()];
+                    let pb = &mut pieces[(rnd(i * 6 + 3) * palette.len() as f32) as usize % palette.len()];
                     if rnd(i * 6 + 4) < 0.45 {
                         // A little strip, turned any way.
                         let a = rnd(i * 6 + 5) * std::f32::consts::PI;
@@ -2442,13 +1572,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
             }
             for (k, pb) in pieces.into_iter().enumerate() {
                 if let Some(p) = pb.finish() {
-                    pm.fill_path(
-                        &p,
-                        &solid(palette[k]),
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pm.fill_path(&p, &solid(palette[k]), FillRule::Winding, Transform::identity(), None);
                 }
             }
         }
@@ -2457,15 +1581,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
 
 /// Small round specks scattered over the page (`per_sq_in` of them per
 /// square inch).
-fn dots_random(
-    pm: &mut Pixmap,
-    w: f32,
-    h: f32,
-    ppi: f32,
-    per_sq_in: f32,
-    rnd: &dyn Fn(u32) -> f32,
-    paint: Color,
-) {
+fn dots_random(pm: &mut Pixmap, w: f32, h: f32, ppi: f32, per_sq_in: f32, rnd: &dyn Fn(u32) -> f32, paint: Color) {
     let n = ((w * h) / (ppi * ppi) * per_sq_in) as u32;
     let mut pb = PathBuilder::new();
     for i in 0..n.min(5000) {
@@ -2473,46 +1589,22 @@ fn dots_random(
         pb.push_circle(x, y, (ppi * (0.006 + 0.01 * rnd(i * 3 + 200_002))).max(0.6));
     }
     if let Some(p) = pb.finish() {
-        pm.fill_path(
-            &p,
-            &solid(paint),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
+        pm.fill_path(&p, &solid(paint), FillRule::Winding, Transform::identity(), None);
     }
 }
 
 /// A page's background (color and pattern) as a picture, for the screen.
 pub fn background_image(panel: &Panel, w_in: f32, h_in: f32, ppi: f32) -> Option<Pixmap> {
-    let mut pm = Pixmap::new(
-        (w_in * ppi).round().max(1.0) as u32,
-        (h_in * ppi).round().max(1.0) as u32,
-    )?;
+    let mut pm = Pixmap::new((w_in * ppi).round().max(1.0) as u32, (h_in * ppi).round().max(1.0) as u32)?;
     pm.fill(color(panel.background, 1.0));
-    draw_pattern(
-        &mut pm,
-        panel.pattern,
-        panel.pattern_color,
-        ppi * panel.pattern_scale.clamp(0.25, 4.0),
-    );
+    draw_pattern(&mut pm, panel.pattern, panel.pattern_color, ppi * panel.pattern_scale.clamp(0.25, 4.0));
     Some(pm)
 }
 
 // ------------------------------------------------------------ line styles
 
 /// How lines and outlines can be drawn (`Item::line_style`).
-pub const LINE_STYLES: [&str; 9] = [
-    "Solid",
-    "Dashed",
-    "Long dashes",
-    "Dotted",
-    "Dash and dot",
-    "Double",
-    "Wavy",
-    "Zigzag",
-    "Scribble",
-];
+pub const LINE_STYLES: [&str; 9] = ["Solid", "Dashed", "Long dashes", "Dotted", "Dash and dot", "Double", "Wavy", "Zigzag", "Scribble"];
 
 /// Extra room (in line widths) a style needs past the line itself.
 pub fn line_style_reach(style: u8) -> f32 {
@@ -2555,11 +1647,7 @@ fn walk(pts: &[(f32, f32)], closed: bool, step: f32) -> Vec<((f32, f32), f32, (f
         let n = (len / step).ceil().max(1.0) as usize;
         for k in 0..n {
             let t = k as f32 / n as f32;
-            out.push((
-                (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t),
-                dist + len * t,
-                dir,
-            ));
+            out.push(((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), dist + len * t, dir));
         }
         dist += len;
     }
@@ -2572,29 +1660,13 @@ fn walk(pts: &[(f32, f32)], closed: bool, step: f32) -> Vec<((f32, f32), f32, (f
 
 /// Stroke an outline (`closed`) or a line in one of the LINE_STYLES.
 /// `width` is in pixels; 0 draws nothing.
-pub fn styled_stroke(
-    pm: &mut Pixmap,
-    pts: &[(f32, f32)],
-    closed: bool,
-    style: u8,
-    width: f32,
-    c: Color,
-) {
+pub fn styled_stroke(pm: &mut Pixmap, pts: &[(f32, f32)], closed: bool, style: u8, width: f32, c: Color) {
     if width <= 0.0 || pts.len() < 2 {
         return;
     }
     let paint = solid(c);
-    let cap = if closed {
-        tiny_skia::LineCap::Butt
-    } else {
-        tiny_skia::LineCap::Round
-    };
-    let mut st = Stroke {
-        width,
-        line_join: tiny_skia::LineJoin::Round,
-        line_cap: cap,
-        ..Default::default()
-    };
+    let cap = if closed { tiny_skia::LineCap::Butt } else { tiny_skia::LineCap::Round };
+    let mut st = Stroke { width, line_join: tiny_skia::LineJoin::Round, line_cap: cap, ..Default::default() };
     let w = width.max(1.0);
     match style {
         1..=4 => {
@@ -2614,23 +1686,14 @@ pub fn styled_stroke(
         }
         5 => {
             // Two lines with a gap between: a wide stroke with its middle cleared.
-            if let (Some(p), Some(mut layer)) =
-                (polyline(pts, closed), Pixmap::new(pm.width(), pm.height()))
-            {
+            if let (Some(p), Some(mut layer)) = (polyline(pts, closed), Pixmap::new(pm.width(), pm.height())) {
                 st.width = width * 1.6;
                 layer.stroke_path(&p, &paint, &st, Transform::identity(), None);
                 let mut clear = solid(c);
                 clear.blend_mode = tiny_skia::BlendMode::Clear;
                 st.width = width * 0.55;
                 layer.stroke_path(&p, &clear, &st, Transform::identity(), None);
-                pm.draw_pixmap(
-                    0,
-                    0,
-                    layer.as_ref(),
-                    &PixmapPaint::default(),
-                    Transform::identity(),
-                    None,
-                );
+                pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
             }
         }
         6..=8 => {
@@ -2641,11 +1704,7 @@ pub fn styled_stroke(
                 6 => (d / period * std::f32::consts::TAU).sin(),
                 7 => {
                     let t = (d / period).fract();
-                    if t < 0.5 {
-                        4.0 * t - 1.0
-                    } else {
-                        3.0 - 4.0 * t
-                    }
+                    if t < 0.5 { 4.0 * t - 1.0 } else { 3.0 - 4.0 * t }
                 }
                 _ => 0.0,
             };
@@ -2657,13 +1716,8 @@ pub fn styled_stroke(
                     .map(|(i, ((x, y), d, (dx, dy)))| {
                         // Scribble: a steady hand that wobbles a little, twice over.
                         let off = if style == 8 {
-                            let r = ((i as u32)
-                                .wrapping_mul(2654435761)
-                                .wrapping_add(seed * 40503)
-                                >> 16) as f32
-                                / 65535.0;
-                            (r - 0.5) * amp * 0.9
-                                + (d / period * 2.1 + seed as f32).sin() * amp * 0.4
+                            let r = ((i as u32).wrapping_mul(2654435761).wrapping_add(seed * 40503) >> 16) as f32 / 65535.0;
+                            (r - 0.5) * amp * 0.9 + (d / period * 2.1 + seed as f32).sin() * amp * 0.4
                         } else {
                             wave(*d) * amp
                         };
@@ -2725,42 +1779,13 @@ fn shape_at(pb: &mut PathBuilder, o: Outline, cx: f32, cy: f32, s: f32) {
 }
 
 /// Draw an ornament in the box (x, y, w, h) in pixels.
-pub fn draw_ornament(
-    pm: &mut Pixmap,
-    style: u8,
-    item: &Item,
-    area: (f32, f32, f32, f32),
-    ppi: f32,
-) {
+pub fn draw_ornament(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f32, f32), ppi: f32) {
     let (x, y, w, h) = area;
-    let ink = color(
-        if item.stroke.is_clear() {
-            Rgba::hex("#333333")
-        } else {
-            item.stroke
-        },
-        item.tint,
-    );
-    let accent = color(
-        if item.fill.is_clear() {
-            if item.stroke.is_clear() {
-                Rgba::hex("#333333")
-            } else {
-                item.stroke
-            }
-        } else {
-            item.fill
-        },
-        item.tint,
-    );
+    let ink = color(if item.stroke.is_clear() { Rgba::hex("#333333") } else { item.stroke }, item.tint);
+    let accent = color(if item.fill.is_clear() { if item.stroke.is_clear() { Rgba::hex("#333333") } else { item.stroke } } else { item.fill }, item.tint);
     let lw = (item.stroke_pt / 72.0 * ppi).max(1.0);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-    let line = Stroke {
-        width: lw,
-        line_cap: tiny_skia::LineCap::Round,
-        line_join: tiny_skia::LineJoin::Round,
-        ..Default::default()
-    };
+    let line = Stroke { width: lw, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
     let stroke = |pm: &mut Pixmap, pb: PathBuilder, st: &Stroke| {
         if let Some(p) = pb.finish() {
             pm.stroke_path(&p, &solid(ink), st, Transform::identity(), None);
@@ -2768,13 +1793,7 @@ pub fn draw_ornament(
     };
     let fill = |pm: &mut Pixmap, pb: PathBuilder, c: Color| {
         if let Some(p) = pb.finish() {
-            pm.fill_path(
-                &p,
-                &solid(c),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
+            pm.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
         }
     };
     // A plain line from the ends towards the middle, stopping `gap` short.
@@ -2794,24 +1813,10 @@ pub fn draw_ornament(
             for dir in [-1.0f32, 1.0] {
                 let ex = cx + dir * w * 0.48;
                 pb.move_to(cx + dir * s * 0.45, cy);
-                pb.cubic_to(
-                    cx + dir * w * 0.18,
-                    cy - h * 0.45,
-                    cx + dir * w * 0.3,
-                    cy + h * 0.45,
-                    ex,
-                    cy,
-                );
+                pb.cubic_to(cx + dir * w * 0.18, cy - h * 0.45, cx + dir * w * 0.3, cy + h * 0.45, ex, cy);
                 // the curl at the end
                 pb.move_to(cx + dir * w * 0.3, cy + h * 0.05);
-                pb.cubic_to(
-                    cx + dir * w * 0.36,
-                    cy - h * 0.4,
-                    cx + dir * w * 0.22,
-                    cy - h * 0.42,
-                    cx + dir * w * 0.25,
-                    cy - h * 0.12,
-                );
+                pb.cubic_to(cx + dir * w * 0.36, cy - h * 0.4, cx + dir * w * 0.22, cy - h * 0.42, cx + dir * w * 0.25, cy - h * 0.12);
             }
             stroke(pm, pb, &line);
             let mut d = PathBuilder::new();
@@ -2839,11 +1844,7 @@ pub fn draw_ornament(
             fill(pm, d, accent);
         }
         3 | 4 => {
-            let o = if style == 3 {
-                Outline::Heart
-            } else {
-                Outline::Star
-            };
+            let o = if style == 3 { Outline::Heart } else { Outline::Star };
             side_lines(pm, s * 1.7);
             let mut d = PathBuilder::new();
             for (k, size) in [(-1.0f32, 0.55), (0.0, 0.85), (1.0, 0.55)] {
@@ -2857,10 +1858,7 @@ pub fn draw_ornament(
             let n = 6;
             stem.move_to(x + lw, cy);
             for i in 0..n {
-                let (x0, x1) = (
-                    x + w * i as f32 / n as f32,
-                    x + w * (i + 1) as f32 / n as f32,
-                );
+                let (x0, x1) = (x + w * i as f32 / n as f32, x + w * (i + 1) as f32 / n as f32);
                 let up = if i % 2 == 0 { -1.0 } else { 1.0 };
                 stem.quad_to((x0 + x1) / 2.0, cy + up * h * 0.3, x1.min(x + w - lw), cy);
             }
@@ -2869,12 +1867,7 @@ pub fn draw_ornament(
             for i in 0..n * 2 {
                 let lx = x + w * (i as f32 + 0.5) / (n * 2) as f32;
                 let up = if i % 2 == 0 { -1.0 } else { 1.0 };
-                leaf(
-                    &mut leaves,
-                    (lx, cy),
-                    (lx + h * 0.35, cy + up * h * 0.42),
-                    0.35,
-                );
+                leaf(&mut leaves, (lx, cy), (lx + h * 0.35, cy + up * h * 0.42), 0.35);
             }
             fill(pm, leaves, accent);
         }
@@ -2894,22 +1887,8 @@ pub fn draw_ornament(
             let mut pb = PathBuilder::new();
             let t = h * 0.42;
             pb.move_to(x, cy + h * 0.1);
-            pb.cubic_to(
-                x + w * 0.3,
-                cy - t,
-                x + w * 0.7,
-                cy - t * 0.9,
-                x + w,
-                cy - h * 0.05,
-            );
-            pb.cubic_to(
-                x + w * 0.7,
-                cy + t * 0.3,
-                x + w * 0.3,
-                cy + t * 0.5,
-                x,
-                cy + h * 0.1,
-            );
+            pb.cubic_to(x + w * 0.3, cy - t, x + w * 0.7, cy - t * 0.9, x + w, cy - h * 0.05);
+            pb.cubic_to(x + w * 0.7, cy + t * 0.3, x + w * 0.3, cy + t * 0.5, x, cy + h * 0.1);
             pb.close();
             fill(pm, pb, accent);
         }
@@ -2918,14 +1897,7 @@ pub fn draw_ornament(
             for k in [0.0f32, 1.0] {
                 let off = k * h * 0.28;
                 pb.move_to(x + w * 0.03, cy + off);
-                pb.cubic_to(
-                    x + w * 0.3,
-                    cy - h * 0.45 + off,
-                    x + w * 0.7,
-                    cy + h * 0.3 + off,
-                    x + w * 0.97,
-                    cy - h * 0.2 + off,
-                );
+                pb.cubic_to(x + w * 0.3, cy - h * 0.45 + off, x + w * 0.7, cy + h * 0.3 + off, x + w * 0.97, cy - h * 0.2 + off);
             }
             stroke(pm, pb, &line);
         }
@@ -2940,12 +1912,8 @@ pub fn draw_ornament(
                 stems.quad_to(cx + dir * w * 0.42, y + h * 0.95, p1.0, p1.1);
                 for k in 1..8 {
                     let t = k as f32 / 8.0;
-                    let bx = (1.0 - t) * (1.0 - t) * p0.0
-                        + 2.0 * (1.0 - t) * t * (cx + dir * w * 0.42)
-                        + t * t * p1.0;
-                    let by = (1.0 - t) * (1.0 - t) * p0.1
-                        + 2.0 * (1.0 - t) * t * (y + h * 0.95)
-                        + t * t * p1.1;
+                    let bx = (1.0 - t) * (1.0 - t) * p0.0 + 2.0 * (1.0 - t) * t * (cx + dir * w * 0.42) + t * t * p1.0;
+                    let by = (1.0 - t) * (1.0 - t) * p0.1 + 2.0 * (1.0 - t) * t * (y + h * 0.95) + t * t * p1.1;
                     let l = h * 0.28;
                     leaf(&mut leaves, (bx, by), (bx + dir * l * 0.6, by - l), 0.3);
                     leaf(&mut leaves, (bx, by), (bx + dir * l, by + l * 0.15), 0.3);
@@ -2960,22 +1928,8 @@ pub fn draw_ornament(
             pb.line_to(x + w * 0.96, cy);
             // the curl on the left
             pb.move_to(x + w * 0.12, cy);
-            pb.cubic_to(
-                x + w * 0.02,
-                cy,
-                x + w * 0.02,
-                cy - h * 0.45,
-                x + w * 0.08,
-                cy - h * 0.4,
-            );
-            pb.cubic_to(
-                x + w * 0.13,
-                cy - h * 0.35,
-                x + w * 0.1,
-                cy - h * 0.15,
-                x + w * 0.07,
-                cy - h * 0.2,
-            );
+            pb.cubic_to(x + w * 0.02, cy, x + w * 0.02, cy - h * 0.45, x + w * 0.08, cy - h * 0.4);
+            pb.cubic_to(x + w * 0.13, cy - h * 0.35, x + w * 0.1, cy - h * 0.15, x + w * 0.07, cy - h * 0.2);
             stroke(pm, pb, &line);
             let mut head = PathBuilder::new();
             head.move_to(x + w, cy);

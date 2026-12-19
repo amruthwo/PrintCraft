@@ -167,34 +167,14 @@ pub struct ItemTexture {
 }
 
 pub enum Drag {
-    Move {
-        start: Vec<(u64, Frame)>,
-        origin: (f32, f32),
-    },
-    Resize {
-        id: u64,
-        handle: usize,
-        start: Frame,
-    },
-    Rotate {
-        id: u64,
-        start: f32,
-    },
+    Move { start: Vec<(u64, Frame)>, origin: (f32, f32) },
+    Resize { id: u64, handle: usize, start: Frame },
+    Rotate { id: u64, start: f32 },
     /// Dragging a headline's bend handle.
-    Warp {
-        id: u64,
-        start: f32,
-        origin: (f32, f32),
-    },
+    Warp { id: u64, start: f32, origin: (f32, f32) },
     /// Dragging a headline's bulge handle.
-    Bulge {
-        id: u64,
-        start: f32,
-        origin: (f32, f32),
-    },
-    Marquee {
-        origin: (f32, f32),
-    },
+    Bulge { id: u64, start: f32, origin: (f32, f32) },
+    Marquee { origin: (f32, f32) },
 }
 
 /// A guideline handle being dragged on a ruler.
@@ -298,15 +278,8 @@ impl App {
     pub fn new(ctx: &egui::Context, screenshot: Option<PathBuf>, open: Option<PathBuf>) -> Self {
         let mut settings = Settings::load();
         if screenshot.is_some() {
-            settings.look = if std::env::var("PRINTCRAFT_LOOK").is_ok_and(|v| v == "dark") {
-                Look::Dark
-            } else {
-                Look::Light
-            };
-            settings.accent = std::env::var("PRINTCRAFT_ACCENT")
-                .ok()
-                .and_then(|v| crate::theme::Accent::from_name(&v))
-                .unwrap_or_default();
+            settings.look = if std::env::var("PRINTCRAFT_LOOK").is_ok_and(|v| v == "dark") { Look::Dark } else { Look::Light };
+            settings.accent = std::env::var("PRINTCRAFT_ACCENT").ok().and_then(|v| crate::theme::Accent::from_name(&v)).unwrap_or_default();
             // The check picture always shows the standard layout.
             settings.legacy_pages = std::env::var("PRINTCRAFT_PAGES").is_ok_and(|v| v == "legacy");
             settings.tile_pages = std::env::var("PRINTCRAFT_PAGES").is_ok_and(|v| v == "tiled");
@@ -334,9 +307,7 @@ impl App {
             fonts: FontBook::new(),
             pics: PictureCache::default(),
             textures: HashMap::new(),
-            open_sections: vec![
-                false, false, true, false, false, false, false, false, false, false,
-            ],
+            open_sections: vec![false, false, true, false, false, false, false, false, false, false],
             dialogs: Vec::new(),
             hint: String::new(),
             toast: None,
@@ -389,12 +360,7 @@ impl App {
                 Ok("lines") => crate::sample::lines(),
                 Ok("calendar") => {
                     let mut p = Project::new(Kind::Calendar, true);
-                    let o = crate::calendar::CalendarOptions {
-                        year: 2027,
-                        month: 12,
-                        months: 1,
-                        ..Default::default()
-                    };
+                    let o = crate::calendar::CalendarOptions { year: 2027, month: 12, months: 1, ..Default::default() };
                     crate::calendar::fill(&mut p, &o, &[(12, 8, "Ann".into())]);
                     p
                 }
@@ -417,16 +383,11 @@ impl App {
                     let st = crate::report::ReportState::new(&app);
                     app.dialogs.push(Dialog::Report(Box::new(st)));
                 }
-                Ok("update") => app.dialogs.push(Dialog::Update(Box::new(
-                    crate::update::UpdateState::checking(ctx),
-                ))),
+                Ok("update") => app.dialogs.push(Dialog::Update(Box::new(crate::update::UpdateState::checking(ctx)))),
                 Ok("new") => app.dialogs.push(Dialog::new_project()),
                 // settings or settings:<section number>
                 Ok(v) if v.starts_with("settings") => {
-                    app.settings_section = v
-                        .strip_prefix("settings:")
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
+                    app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
                     app.dialogs.push(Dialog::Settings);
                 }
                 Ok("components") => app.dialogs.push(Dialog::Components(Box::default())),
@@ -435,24 +396,13 @@ impl App {
                 Ok("drop-choice") => {
                     app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", ctx);
                     if let Some(id) = app.first_selected().map(|i| i.id) {
-                        let d = crate::drop::Dropped {
-                            url: Some("https://example.com/picture.png".into()),
-                            ..Default::default()
-                        };
-                        app.dialogs.push(Dialog::DropOnPicture {
-                            drop: Box::new(d),
-                            target: id,
-                            at: None,
-                            remember: false,
-                        });
+                        let d = crate::drop::Dropped { url: Some("https://example.com/picture.png".into()), ..Default::default() };
+                        app.dialogs.push(Dialog::DropOnPicture { drop: Box::new(d), target: id, at: None, remember: false });
                     }
                 }
                 Ok("new-calendar") => {
                     let mut d = Dialog::new_project();
-                    if let Dialog::NewProject {
-                        kind, landscape, ..
-                    } = &mut d
-                    {
+                    if let Dialog::NewProject { kind, landscape, .. } = &mut d {
                         *kind = Kind::Calendar;
                         *landscape = true;
                     }
@@ -466,10 +416,7 @@ impl App {
             if let Ok(v) = std::env::var("PRINTCRAFT_OPEN")
                 && let Some(rest) = v.strip_prefix("photo")
             {
-                let mut parts = rest
-                    .split(':')
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.parse::<u8>().unwrap_or(0));
+                let mut parts = rest.split(':').filter(|s| !s.is_empty()).map(|s| s.parse::<u8>().unwrap_or(0));
                 let (tab, tool) = (parts.next().unwrap_or(0), parts.next());
                 app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", ctx);
                 if let Some(it) = app.first_selected()
@@ -517,18 +464,13 @@ impl App {
     /// The daily update check: offer a new version when one turns up.
     pub fn poll_update(&mut self) {
         let Some(job) = &self.update_job else { return };
-        let Some(stage) = job.lock().unwrap().take() else {
-            return;
-        };
+        let Some(stage) = job.lock().unwrap().take() else { return };
         self.update_job = None;
         match stage {
             crate::update::Stage::Available(r) if r.version != self.settings.skip_version => {
                 self.settings.last_update_check = crate::platform::now_ms();
                 self.settings.save();
-                self.dialogs
-                    .push(Dialog::Update(Box::new(crate::update::UpdateState::found(
-                        r,
-                    ))));
+                self.dialogs.push(Dialog::Update(Box::new(crate::update::UpdateState::found(r))));
             }
             crate::update::Stage::Failed(_) => {}
             _ => {
@@ -561,20 +503,8 @@ impl App {
     pub fn add_file(&mut self, path: PathBuf, ctx: &egui::Context) {
         match std::fs::read(&path) {
             Ok(bytes) => {
-                let name = path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Picture")
-                    .to_string();
-                self.add_opened(
-                    Want::Any,
-                    Opened {
-                        name,
-                        bytes,
-                        path: Some(path),
-                    },
-                    ctx,
-                );
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("Picture").to_string();
+                self.add_opened(Want::Any, Opened { name, bytes, path: Some(path) }, ctx);
             }
             Err(e) => self.notify(format!("Couldn't open {}: {e}", path.display()), ctx),
         }
@@ -599,25 +529,13 @@ impl App {
     /// under it, from canvas::drop_spot). A single picture dropped onto a
     /// picture swaps it or is added, as this design says or as asked.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn drop_at(
-        &mut self,
-        d: crate::drop::Dropped,
-        spot: Option<((f32, f32), Option<u64>)>,
-        ctx: &egui::Context,
-    ) {
+    pub fn drop_at(&mut self, d: crate::drop::Dropped, spot: Option<((f32, f32), Option<u64>)>, ctx: &egui::Context) {
         let at = spot.map(|s| s.0);
         let onto = spot.and_then(|s| s.1).filter(|_| d.maybe_one_picture());
         match (onto, self.doc.drop_on_picture) {
-            (Some(target), Some(crate::model::DropOnPicture::Swap)) => {
-                self.finish_drop(d, at, Some(target), ctx)
-            }
+            (Some(target), Some(crate::model::DropOnPicture::Swap)) => self.finish_drop(d, at, Some(target), ctx),
             (Some(target), None) => {
-                self.dialogs.push(Dialog::DropOnPicture {
-                    drop: Box::new(d),
-                    target,
-                    at,
-                    remember: false,
-                });
+                self.dialogs.push(Dialog::DropOnPicture { drop: Box::new(d), target, at, remember: false });
             }
             _ => self.finish_drop(d, at, None, ctx),
         }
@@ -625,13 +543,7 @@ impl App {
 
     /// Adds a drop at `at`, or swaps it into `swap`.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn finish_drop(
-        &mut self,
-        d: crate::drop::Dropped,
-        at: Option<(f32, f32)>,
-        swap: Option<u64>,
-        ctx: &egui::Context,
-    ) {
+    pub fn finish_drop(&mut self, d: crate::drop::Dropped, at: Option<(f32, f32)>, swap: Option<u64>, ctx: &egui::Context) {
         let busy = self.online.busy;
         match swap.filter(|t| self.item(*t).is_some()) {
             Some(t) => {
@@ -664,60 +576,28 @@ impl App {
         if let Some((name, bytes)) = &d.picture
             && crate::raster::decode_picture(bytes).is_some()
         {
-            let stem = name
-                .rsplit_once('.')
-                .map_or(name.as_str(), |(s, _)| s)
-                .trim();
-            self.add_picture_bytes(
-                if stem.is_empty() {
-                    "Dropped picture"
-                } else {
-                    stem
-                },
-                bytes.clone(),
-                "",
-                ctx,
-            );
+            let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).trim();
+            self.add_picture_bytes(if stem.is_empty() { "Dropped picture" } else { stem }, bytes.clone(), "", ctx);
             return;
         }
         for addr in d.picture_addresses() {
             if addr.starts_with("data:") {
-                if let Some(bytes) = crate::drop::data_url_bytes(&addr)
-                    .filter(|b| crate::raster::decode_picture(b).is_some())
-                {
+                if let Some(bytes) = crate::drop::data_url_bytes(&addr).filter(|b| crate::raster::decode_picture(b).is_some()) {
                     self.add_picture_bytes("Dropped picture", bytes, "", ctx);
                     return;
                 }
                 continue;
             }
-            let pic = crate::online::WebPicture {
-                title: "Picture from the web".into(),
-                thumb_url: addr.clone(),
-                full_url: addr.clone(),
-                credit: format!("From {addr}"),
-            };
+            let pic = crate::online::WebPicture { title: "Picture from the web".into(), thumb_url: addr.clone(), full_url: addr.clone(), credit: format!("From {addr}") };
             self.notify("Getting the picture…", ctx);
             self.online.fetch_picture(pic, ctx);
             return;
         }
         // Words, not a picture: a text box, as pasting words does.
         if let Some(t) = d.text.filter(|t| !t.trim().is_empty() && t != COPY_MARK) {
-            let look = TextLook {
-                size: 16.0,
-                ..Default::default()
-            };
+            let look = TextLook { size: 16.0, ..Default::default() };
             let lines = t.lines().count().max(1) as f32;
-            self.add_item(
-                4.0,
-                (lines * 0.3).clamp(0.5, 6.0),
-                Content::Text {
-                    text: t,
-                    look,
-                    shape: None,
-                    fit: false,
-                    runs: Vec::new(),
-                },
-            );
+            self.add_item(4.0, (lines * 0.3).clamp(0.5, 6.0), Content::Text { text: t, look, shape: None, fit: false, runs: Vec::new() });
             return;
         }
         self.notify("That couldn't be used as a picture. Try right-clicking it, choosing Copy Image, and pasting here.", ctx);
@@ -738,9 +618,7 @@ impl App {
             // The browser hands over text with the paste itself (pictures come
             // through platform::take_picked). Words copied elsewhere become a
             // text box; PrintCraft's own mark means its copied items.
-            let Some(t) = self.pasted_text.take() else {
-                return false;
-            };
+            let Some(t) = self.pasted_text.take() else { return false };
             if t == COPY_MARK || t.trim().is_empty() || !self.clipboard.is_empty() {
                 return false;
             }
@@ -748,28 +626,12 @@ impl App {
                 self.notify("To bring in a picture from another site, right-click it and choose Copy Image (not Copy Image Address), then paste here.", ctx);
                 return true;
             }
-            let look = TextLook {
-                size: 16.0,
-                ..Default::default()
-            };
+            let look = TextLook { size: 16.0, ..Default::default() };
             let lines = t.lines().count().max(1) as f32;
-            self.add_item(
-                4.0,
-                (lines * 0.3).clamp(0.5, 6.0),
-                Content::Text {
-                    text: t,
-                    look,
-                    shape: None,
-                    fit: false,
-                    runs: Vec::new(),
-                },
-            );
+            self.add_item(4.0, (lines * 0.3).clamp(0.5, 6.0), Content::Text { text: t, look, shape: None, fit: false, runs: Vec::new() });
             return true;
         }
-        let files: Vec<PathBuf> = crate::platform::clipboard_files()
-            .into_iter()
-            .filter(|f| f.is_file())
-            .collect();
+        let files: Vec<PathBuf> = crate::platform::clipboard_files().into_iter().filter(|f| f.is_file()).collect();
         if !files.is_empty() {
             for f in files {
                 self.add_file(f, ctx);
@@ -783,14 +645,7 @@ impl App {
             let files: Vec<PathBuf> = t
                 .lines()
                 .map(|l| l.trim())
-                .filter_map(|l| {
-                    l.strip_prefix("file://")
-                        .map(|p| PathBuf::from(percent_decode(p)))
-                        .or_else(|| {
-                            (l.starts_with('/') && std::path::Path::new(l).exists())
-                                .then(|| PathBuf::from(l))
-                        })
-                })
+                .filter_map(|l| l.strip_prefix("file://").map(|p| PathBuf::from(percent_decode(p))).or_else(|| (l.starts_with('/') && std::path::Path::new(l).exists()).then(|| PathBuf::from(l))))
                 .collect();
             if !files.is_empty() {
                 for f in files {
@@ -800,15 +655,8 @@ impl App {
             }
             // A copied picture address from a web browser: download it.
             let t1 = t.trim();
-            if (t1.starts_with("https://") || t1.starts_with("http://"))
-                && !t1.contains(char::is_whitespace)
-            {
-                let pic = crate::online::WebPicture {
-                    title: "Picture from the web".into(),
-                    thumb_url: t1.into(),
-                    full_url: t1.into(),
-                    credit: format!("From {t1}"),
-                };
+            if (t1.starts_with("https://") || t1.starts_with("http://")) && !t1.contains(char::is_whitespace) {
+                let pic = crate::online::WebPicture { title: "Picture from the web".into(), thumb_url: t1.into(), full_url: t1.into(), credit: format!("From {t1}") };
                 self.notify("Getting the picture…", ctx);
                 self.online.fetch_picture(pic, ctx);
                 return true;
@@ -825,22 +673,9 @@ impl App {
             && !t.trim().is_empty()
             && self.clipboard.is_empty()
         {
-            let look = TextLook {
-                size: 16.0,
-                ..Default::default()
-            };
+            let look = TextLook { size: 16.0, ..Default::default() };
             let lines = t.lines().count().max(1) as f32;
-            self.add_item(
-                4.0,
-                (lines * 0.3).clamp(0.5, 6.0),
-                Content::Text {
-                    text: t,
-                    look,
-                    shape: None,
-                    fit: false,
-                    runs: Vec::new(),
-                },
-            );
+            self.add_item(4.0, (lines * 0.3).clamp(0.5, 6.0), Content::Text { text: t, look, shape: None, fit: false, runs: Vec::new() });
             return true;
         }
         false
@@ -891,19 +726,7 @@ impl App {
                 if i == self.active {
                     (self.display_name(), self.dirty)
                 } else {
-                    (
-                        t.name
-                            .clone()
-                            .or_else(|| {
-                                t.path
-                                    .as_ref()
-                                    .and_then(|p| p.file_stem())
-                                    .and_then(|s| s.to_str())
-                                    .map(str::to_string)
-                            })
-                            .unwrap_or_else(|| format!("Untitled {}", i + 1)),
-                        t.dirty,
-                    )
+                    (t.name.clone().or_else(|| t.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).map(str::to_string)).unwrap_or_else(|| format!("Untitled {}", i + 1)), t.dirty)
                 }
             })
             .collect()
@@ -912,13 +735,7 @@ impl App {
     pub fn display_name(&self) -> String {
         self.tab_name
             .clone()
-            .or_else(|| {
-                self.path
-                    .as_ref()
-                    .and_then(|p| p.file_stem())
-                    .and_then(|s| s.to_str())
-                    .map(str::to_string)
-            })
+            .or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).map(str::to_string))
             .unwrap_or_else(|| format!("Untitled {}", self.active + 1))
     }
 
@@ -934,28 +751,14 @@ impl App {
 
     /// Open a design in a new tab, or in this one if it's an untouched blank.
     pub fn open_tab(&mut self, doc: Project, path: Option<PathBuf>, dirty: bool) {
-        let blank = !self.dirty
-            && self.path.is_none()
-            && self.doc.panels.iter().all(|p| p.items.is_empty());
+        let blank = !self.dirty && self.path.is_none() && self.doc.panels.iter().all(|p| p.items.is_empty());
         if !blank {
             self.tabs[self.active] = self.stash();
             self.tabs.push(self.stash());
             self.active = self.tabs.len() - 1;
             self.recovery_id = fresh_recovery_id();
         }
-        let t = Tab {
-            name: None,
-            doc,
-            path,
-            dirty,
-            panel: 0,
-            zoom: 1.0,
-            pan: egui::Vec2::ZERO,
-            selected: Vec::new(),
-            undo: Vec::new(),
-            redo: Vec::new(),
-            recovery_id: self.recovery_id,
-        };
+        let t = Tab { name: None, doc, path, dirty, panel: 0, zoom: 1.0, pan: egui::Vec2::ZERO, selected: Vec::new(), undo: Vec::new(), redo: Vec::new(), recovery_id: self.recovery_id };
         self.load(t);
         self.tabs[self.active] = self.stash();
         self.fit_pending = true;
@@ -965,28 +768,12 @@ impl App {
         if i >= self.tabs.len() {
             return;
         }
-        let rid = if i == self.active {
-            self.recovery_id
-        } else {
-            self.tabs[i].recovery_id
-        };
+        let rid = if i == self.active { self.recovery_id } else { self.tabs[i].recovery_id };
         crate::recovery::forget(rid);
         if self.tabs.len() == 1 {
             self.open_tab(Project::new(Kind::Sign, false), None, false);
             self.tabs[0] = self.stash();
-            self.load(Tab {
-                name: None,
-                doc: Project::new(Kind::Sign, false),
-                path: None,
-                dirty: false,
-                panel: 0,
-                zoom: 1.0,
-                pan: egui::Vec2::ZERO,
-                selected: Vec::new(),
-                undo: Vec::new(),
-                redo: Vec::new(),
-                recovery_id: fresh_recovery_id(),
-            });
+            self.load(Tab { name: None, doc: Project::new(Kind::Sign, false), path: None, dirty: false, panel: 0, zoom: 1.0, pan: egui::Vec2::ZERO, selected: Vec::new(), undo: Vec::new(), redo: Vec::new(), recovery_id: fresh_recovery_id() });
             self.tabs[0] = self.stash();
             self.fit_pending = true;
             return;
@@ -1009,14 +796,7 @@ impl App {
     pub fn duplicate_tab(&mut self, i: usize) {
         self.tabs[self.active] = self.stash();
         let mut t = self.tabs[i].clone();
-        t.name = Some(format!(
-            "{} copy",
-            if i == self.active {
-                self.display_name()
-            } else {
-                self.tab_views()[i].0.clone()
-            }
-        ));
+        t.name = Some(format!("{} copy", if i == self.active { self.display_name() } else { self.tab_views()[i].0.clone() }));
         t.path = None;
         t.dirty = true;
         t.recovery_id = fresh_recovery_id();
@@ -1053,11 +833,7 @@ impl App {
 
     /// Every open tab with unsaved changes (keeps the active tab's live state).
     pub fn unsaved(&self) -> Vec<String> {
-        self.tab_views()
-            .into_iter()
-            .filter(|(_, d)| *d)
-            .map(|(n, _)| n)
-            .collect()
+        self.tab_views().into_iter().filter(|(_, d)| *d).map(|(n, _)| n).collect()
     }
 
     pub fn page(&self) -> &Panel {
@@ -1137,10 +913,7 @@ impl App {
         let (w, h) = (w.min(pw * 0.95), h.min(ph * 0.95));
         let (x, y) = match self.place_at.take() {
             // centred where it was let go, but kept on the page
-            Some((cx, cy)) => (
-                (cx - w / 2.0).clamp(0.0, pw - w),
-                (cy - h / 2.0).clamp(0.0, ph - h),
-            ),
+            Some((cx, cy)) => ((cx - w / 2.0).clamp(0.0, pw - w), (cy - h / 2.0).clamp(0.0, ph - h)),
             None => ((pw - w) / 2.0, (ph - h) / 2.0),
         };
         let item = Item::new(id, Frame::new(x, y, w, h), content);
@@ -1149,13 +922,7 @@ impl App {
         id
     }
 
-    pub fn add_picture_bytes(
-        &mut self,
-        name: &str,
-        bytes: Vec<u8>,
-        credit: &str,
-        ctx: &egui::Context,
-    ) {
+    pub fn add_picture_bytes(&mut self, name: &str, bytes: Vec<u8>, credit: &str, ctx: &egui::Context) {
         let Some(pm) = crate::raster::decode_picture(&bytes) else {
             self.notify("That picture couldn't be opened.", ctx);
             return;
@@ -1163,16 +930,12 @@ impl App {
         // Replace Picture: the new picture takes the old one's place, fitted
         // inside its box and keeping its shadow, frame, turn and so on.
         if let Some(target) = self.replace_target.take()
-            && self
-                .item(target)
-                .is_some_and(|i| matches!(i.content, Content::Picture { .. }))
+            && self.item(target).is_some_and(|i| matches!(i.content, Content::Picture { .. }))
         {
             let aspect = pm.width() as f32 / pm.height().max(1) as f32;
             let bytes = if bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
                 let rgba = crate::raster::pixmap_to_rgba(&pm);
-                image::RgbaImage::from_raw(pm.width(), pm.height(), rgba)
-                    .map(|i| crate::photo::to_png(&image::DynamicImage::ImageRgba8(i)))
-                    .unwrap_or(bytes)
+                image::RgbaImage::from_raw(pm.width(), pm.height(), rgba).map(|i| crate::photo::to_png(&image::DynamicImage::ImageRgba8(i))).unwrap_or(bytes)
             } else {
                 bytes
             };
@@ -1180,11 +943,7 @@ impl App {
             let asset = self.doc.add_asset(name, bytes, credit);
             if let Some(it) = self.item_mut(target) {
                 let f = it.frame;
-                let (w, h) = if f.w / f.h.max(0.01) > aspect {
-                    (f.h * aspect, f.h)
-                } else {
-                    (f.w, f.w / aspect)
-                };
+                let (w, h) = if f.w / f.h.max(0.01) > aspect { (f.h * aspect, f.h) } else { (f.w, f.w / aspect) };
                 it.frame = Frame::new(f.x + (f.w - w) / 2.0, f.y + (f.h - h) / 2.0, w, h);
                 it.content = Content::Picture { asset };
             }
@@ -1194,17 +953,11 @@ impl App {
         }
         let aspect = pm.width() as f32 / pm.height().max(1) as f32;
         let side = (self.doc.width.min(self.doc.height) * 0.45).max(1.0);
-        let (w, h) = if aspect >= 1.0 {
-            (side, side / aspect)
-        } else {
-            (side * aspect, side)
-        };
+        let (w, h) = if aspect >= 1.0 { (side, side / aspect) } else { (side * aspect, side) };
         // Metafiles become pictures at a good printing size.
         let bytes = if bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
             let rgba = crate::raster::pixmap_to_rgba(&pm);
-            image::RgbaImage::from_raw(pm.width(), pm.height(), rgba)
-                .map(|i| crate::photo::to_png(&image::DynamicImage::ImageRgba8(i)))
-                .unwrap_or(bytes)
+            image::RgbaImage::from_raw(pm.width(), pm.height(), rgba).map(|i| crate::photo::to_png(&image::DynamicImage::ImageRgba8(i))).unwrap_or(bytes)
         } else {
             bytes
         };
@@ -1214,22 +967,11 @@ impl App {
 
     pub fn open_path(&mut self, path: PathBuf) {
         let Ok(bytes) = std::fs::read(&path) else {
-            self.dialogs.push(Dialog::message(
-                "Couldn't open",
-                &format!("PrintCraft couldn't read {}.", path.display()),
-            ));
+            self.dialogs.push(Dialog::message("Couldn't open", &format!("PrintCraft couldn't read {}.", path.display())));
             return;
         };
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("project")
-            .to_string();
-        self.open_file(Opened {
-            name,
-            bytes,
-            path: Some(path),
-        });
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("project").to_string();
+        self.open_file(Opened { name, bytes, path: Some(path) });
     }
 
     /// Open a design (or an older project) in a new tab.
@@ -1240,8 +982,7 @@ impl App {
             Project::from_json(&bytes).map(|p| (p, true))
         } else {
             let kind = Kind::from_legacy_extension(&ext).unwrap_or(Kind::Sign);
-            crate::legacy::sig::read(&bytes)
-                .map(|l| (crate::legacy::sig::to_project(l, kind), false))
+            crate::legacy::sig::read(&bytes).map(|l| (crate::legacy::sig::to_project(l, kind), false))
         };
         match result {
             Ok((doc, native)) => {
@@ -1264,11 +1005,7 @@ impl App {
         // Save over the design's own file, or ask where (in the browser the
         // design is downloaded).
         if let (Some(path), false) = (self.path.clone(), ask) {
-            match self
-                .doc
-                .to_json()
-                .and_then(|b| crate::platform::write_path(&path, &b))
-            {
+            match self.doc.to_json().and_then(|b| crate::platform::write_path(&path, &b)) {
                 Ok(()) => self.saved_design(Some(path), ctx),
                 Err(e) => self.dialogs.push(Dialog::message("Couldn't save", &e)),
             }
@@ -1280,32 +1017,16 @@ impl App {
             ("Picture (.png, .jpg)", &["png", "jpg", "jpeg"]),
         ];
         let mut chosen = String::from("pcraft");
-        let r = crate::platform::save_file(
-            &format!("{}.pcraft", self.display_name()),
-            &filters,
-            |ext| {
-                chosen = ext.to_string();
-                match ext {
-                    // Other formats are copies; the design itself stays as it was.
-                    "pdf" => crate::export::pdf_bytes(
-                        &self.doc,
-                        &self.fonts,
-                        &self.pics,
-                        &crate::export::PrintOptions::default(),
-                    ),
-                    "png" | "jpg" | "jpeg" => crate::export::picture_bytes(
-                        &self.doc,
-                        self.panel,
-                        &self.fonts,
-                        &self.pics,
-                        ext,
-                        300.0,
-                    ),
-                    e if Kind::from_legacy_extension(e).is_some() => Err(OLDER_FORMAT.into()),
-                    _ => self.doc.to_json(),
-                }
-            },
-        );
+        let r = crate::platform::save_file(&format!("{}.pcraft", self.display_name()), &filters, |ext| {
+            chosen = ext.to_string();
+            match ext {
+                // Other formats are copies; the design itself stays as it was.
+                "pdf" => crate::export::pdf_bytes(&self.doc, &self.fonts, &self.pics, &crate::export::PrintOptions::default()),
+                "png" | "jpg" | "jpeg" => crate::export::picture_bytes(&self.doc, self.panel, &self.fonts, &self.pics, ext, 300.0),
+                e if Kind::from_legacy_extension(e).is_some() => Err(OLDER_FORMAT.into()),
+                _ => self.doc.to_json(),
+            }
+        });
         match r {
             Ok(None) => {}
             Ok(Some(_)) if matches!(chosen.as_str(), "pdf" | "png" | "jpg" | "jpeg") => {
@@ -1313,9 +1034,7 @@ impl App {
             }
             Ok(Some(crate::platform::Saved::File(path))) => self.saved_design(Some(path), ctx),
             Ok(Some(crate::platform::Saved::Downloaded)) => self.saved_design(None, ctx),
-            Err(e) if e == OLDER_FORMAT => self
-                .dialogs
-                .push(Dialog::message("Older project format", OLDER_FORMAT)),
+            Err(e) if e == OLDER_FORMAT => self.dialogs.push(Dialog::message("Older project format", OLDER_FORMAT)),
             Err(e) => self.dialogs.push(Dialog::message("Couldn't save", &e)),
         }
     }
@@ -1328,18 +1047,12 @@ impl App {
             self.settings.save();
             self.notify("Saved.", ctx);
         } else {
-            self.notify(
-                "Downloaded your design. Open it again with File > Open.",
-                ctx,
-            );
+            self.notify("Downloaded your design. Open it again with File > Open.", ctx);
         }
     }
 
     fn selection_frames(&self) -> Vec<(u64, Frame)> {
-        self.selected
-            .iter()
-            .filter_map(|id| self.item(*id).map(|i| (*id, i.frame)))
-            .collect()
+        self.selected.iter().filter_map(|id| self.item(*id).map(|i| (*id, i.frame))).collect()
     }
 
     fn each_selected(&mut self, f: impl Fn(&mut Item, f32, f32)) {
@@ -1349,12 +1062,7 @@ impl App {
         self.checkpoint();
         let (pw, ph) = (self.doc.width, self.doc.height);
         let ids = self.selected.clone();
-        for it in self
-            .page_mut()
-            .items
-            .iter_mut()
-            .filter(|i| ids.contains(&i.id))
-        {
+        for it in self.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
             f(it, pw, ph);
         }
     }
@@ -1407,16 +1115,10 @@ impl App {
             Act::Undo => !self.undo.is_empty(),
             Act::Redo => !self.redo.is_empty(),
             Act::Paste => true,
-            Act::Photo(_) | Act::ReplacePicture => {
-                matches!(sel.map(|i| &i.content), Some(Content::Picture { .. }))
-            }
+            Act::Photo(_) | Act::ReplacePicture => matches!(sel.map(|i| &i.content), Some(Content::Picture { .. })),
             Act::CalendarMaker => self.doc.kind == Kind::Calendar,
-            Act::TextShape | Act::SpeechBubble | Act::StretchText => {
-                matches!(sel.map(|i| &i.content), Some(Content::Text { .. }))
-            }
-            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => {
-                self.editing.is_some() || sel.is_some_and(|i| i.look().is_some())
-            }
+            Act::TextShape | Act::SpeechBubble | Act::StretchText => matches!(sel.map(|i| &i.content), Some(Content::Text { .. })),
+            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => self.editing.is_some() || sel.is_some_and(|i| i.look().is_some()),
             Act::Group | Act::Distribute(_) => self.selected.len() >= 2,
             Act::Ungroup => matches!(sel.map(|i| &i.content), Some(Content::Group { .. })),
             Act::FitText => matches!(sel.map(|i| &i.content), Some(Content::Text { .. })),
@@ -1436,18 +1138,10 @@ impl App {
             Act::Undo => "Nothing to undo yet",
             Act::CalendarMaker => "Start a calendar first: New Project, then Calendar",
             Act::Redo => "Nothing to redo",
-            Act::Photo(_) | Act::SaveToMyArt | Act::ReplacePicture => {
-                "Click a picture on the page first"
-            }
-            Act::TextShape | Act::SpeechBubble | Act::StretchText | Act::FitText => {
-                "Click a text box on the page first"
-            }
-            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => {
-                "Click some text on the page first"
-            }
-            Act::Group | Act::Distribute(_) => {
-                "Select two or more things first: drag across them, or hold Shift and click each one"
-            }
+            Act::Photo(_) | Act::SaveToMyArt | Act::ReplacePicture => "Click a picture on the page first",
+            Act::TextShape | Act::SpeechBubble | Act::StretchText | Act::FitText => "Click a text box on the page first",
+            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => "Click some text on the page first",
+            Act::Group | Act::Distribute(_) => "Select two or more things first: drag across them, or hold Shift and click each one",
             Act::Ungroup => "Click a group first (things that were grouped together)",
             _ => "Click something on the page first",
         })
@@ -1939,10 +1633,7 @@ impl App {
         self.panel = self.panel.min(self.doc.panels.len() - 1);
         self.editing = None;
         self.pics = PictureCache::default();
-        if self
-            .guide_sel
-            .is_some_and(|(p, i)| self.doc.panels.get(p).is_none_or(|pg| i >= pg.guides.len()))
-        {
+        if self.guide_sel.is_some_and(|(p, i)| self.doc.panels.get(p).is_none_or(|pg| i >= pg.guides.len())) {
             self.guide_sel = None;
         }
     }
@@ -1956,12 +1647,7 @@ impl App {
             self.checkpoint();
         }
         let ids = self.selected.clone();
-        for it in self
-            .page_mut()
-            .items
-            .iter_mut()
-            .filter(|i| ids.contains(&i.id) && !i.locked)
-        {
+        for it in self.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id) && !i.locked) {
             it.frame.x += dx;
             it.frame.y += dy;
         }
@@ -1969,10 +1655,7 @@ impl App {
 
     pub fn begin_move(&mut self, at: (f32, f32)) {
         self.drag_snapshot = Some(self.doc.clone());
-        self.drag = Some(Drag::Move {
-            start: self.selection_frames(),
-            origin: at,
-        });
+        self.drag = Some(Drag::Move { start: self.selection_frames(), origin: at });
     }
 
     pub fn end_drag(&mut self) {
@@ -2003,25 +1686,16 @@ impl App {
     /// Style only the selected words of the text being edited. Returns
     /// false when nothing is selected (the whole box is styled instead).
     pub fn style_selection(&mut self, f: &dyn Fn(&mut Span, &[CharStyle])) -> bool {
-        let (Some((id, _)), Some((a, b))) = (self.editing.clone(), self.edit_sel) else {
-            return false;
-        };
+        let (Some((id, _)), Some((a, b))) = (self.editing.clone(), self.edit_sel) else { return false };
         if a >= b {
             return false;
         }
         self.checkpoint();
-        if let Some(Content::Text {
-            text, look, runs, ..
-        }) = self.item_mut(id).map(|i| &mut i.content)
-        {
+        if let Some(Content::Text { text, look, runs, .. }) = self.item_mut(id).map(|i| &mut i.content) {
             let n = text.chars().count();
             let (a, b) = (a.min(n), b.min(n));
             let styles = char_styles(look, runs, n);
-            let mut span = Span {
-                start: a,
-                end: b,
-                ..Default::default()
-            };
+            let mut span = Span { start: a, end: b, ..Default::default() };
             f(&mut span, &styles[a..b]);
             runs.push(span);
         }
@@ -2029,18 +1703,8 @@ impl App {
     }
 
     pub fn title(&self) -> String {
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .and_then(|s| s.to_str())
-            .unwrap_or("Untitled");
-        format!(
-            "{}{} – {} – PrintCraft",
-            if self.dirty { "• " } else { "" },
-            name,
-            self.doc.kind.label()
-        )
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled");
+        format!("{}{} – {} – PrintCraft", if self.dirty { "• " } else { "" }, name, self.doc.kind.label())
     }
 }
 
@@ -2051,8 +1715,7 @@ fn percent_decode(s: &str) -> String {
     while i < b.len() {
         if b[i] == b'%'
             && i + 2 < b.len()
-            && let Ok(v) =
-                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
         {
             out.push(v);
             i += 3;
@@ -2080,18 +1743,11 @@ mod drop_tests {
     }
 
     fn pictures(app: &App) -> Vec<&Item> {
-        app.page()
-            .items
-            .iter()
-            .filter(|i| matches!(i.content, Content::Picture { .. }))
-            .collect()
+        app.page().items.iter().filter(|i| matches!(i.content, Content::Picture { .. })).collect()
     }
 
     fn photo() -> Dropped {
-        Dropped {
-            picture: Some(("new.png".into(), crate::sample::test_photo())),
-            ..Default::default()
-        }
+        Dropped { picture: Some(("new.png".into(), crate::sample::test_photo())), ..Default::default() }
     }
 
     #[test]
@@ -2101,10 +1757,7 @@ mod drop_tests {
         let p = pictures(&app);
         assert_eq!(p.len(), 2);
         let c = p[1].frame.center();
-        assert!(
-            (c.0 - 2.0).abs() < 0.01 && (c.1 - 3.0).abs() < 0.01,
-            "centred on the drop point, got {c:?}"
-        );
+        assert!((c.0 - 2.0).abs() < 0.01 && (c.1 - 3.0).abs() < 0.01, "centred on the drop point, got {c:?}");
         // near the edge it's kept on the page
         app.drop_at(photo(), Some(((0.1, 0.1), None)), &ctx);
         let f = pictures(&app)[2].frame;
@@ -2116,15 +1769,10 @@ mod drop_tests {
     fn dropping_on_a_picture_asks_swaps_or_adds() {
         let (mut app, ctx, id) = app_with_picture();
         let at = Some((app.doc.width / 2.0, app.doc.height / 2.0));
-        let old_asset = match pictures(&app)[0].content {
-            Content::Picture { asset } => asset,
-            _ => unreachable!(),
-        };
+        let old_asset = match pictures(&app)[0].content { Content::Picture { asset } => asset, _ => unreachable!() };
         // not decided: asks, and nothing changes yet
         app.drop_at(photo(), Some((at.unwrap(), Some(id))), &ctx);
-        assert!(
-            matches!(app.dialogs.last(), Some(Dialog::DropOnPicture { target, .. }) if *target == id)
-        );
+        assert!(matches!(app.dialogs.last(), Some(Dialog::DropOnPicture { target, .. }) if *target == id));
         assert_eq!(pictures(&app).len(), 1);
         app.dialogs.clear();
         // swap: same item, new picture
@@ -2140,10 +1788,7 @@ mod drop_tests {
         assert_eq!(pictures(&app).len(), 2);
         // several files are never a swap, and nothing is asked
         app.doc.drop_on_picture = None;
-        let many = Dropped {
-            files: vec!["a.png".into(), "b.png".into()],
-            ..Default::default()
-        };
+        let many = Dropped { files: vec!["a.png".into(), "b.png".into()], ..Default::default() };
         app.drop_at(many, Some((at.unwrap(), Some(id))), &ctx);
         assert!(app.dialogs.is_empty());
     }
@@ -2152,10 +1797,7 @@ mod drop_tests {
     fn the_choice_is_saved_with_the_design() {
         let mut p = Project::new(Kind::Sign, false);
         let plain = serde_json::to_string(&p).unwrap();
-        assert!(
-            !plain.contains("drop_on_picture"),
-            "left out when not chosen"
-        );
+        assert!(!plain.contains("drop_on_picture"), "left out when not chosen");
         p.drop_on_picture = Some(DropOnPicture::Swap);
         let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back.drop_on_picture, Some(DropOnPicture::Swap));

@@ -4,29 +4,14 @@
 use std::path::PathBuf;
 
 pub fn dir() -> PathBuf {
-    let base = crate::platform::pictures_dir()
-        .or_else(crate::platform::data_dir)
-        .unwrap_or_default();
+    let base = crate::platform::pictures_dir().or_else(crate::platform::data_dir).unwrap_or_default();
     base.join("PrintCraft Art")
 }
 
 fn clean(name: &str) -> String {
-    let s: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || " -_".contains(c) {
-                c
-            } else {
-                ' '
-            }
-        })
-        .collect();
+    let s: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.is_empty() {
-        "Picture".into()
-    } else {
-        s.chars().take(60).collect()
-    }
+    if s.is_empty() { "Picture".into() } else { s.chars().take(60).collect() }
 }
 
 pub fn save(name: &str, bytes: &[u8], credit: &str) -> Result<PathBuf, String> {
@@ -60,15 +45,7 @@ pub fn list() -> Vec<PathBuf> {
         .map(|rd| {
             rd.flatten()
                 .map(|e| e.path())
-                .filter(|p| {
-                    matches!(
-                        p.extension()
-                            .and_then(|e| e.to_str())
-                            .map(|e| e.to_ascii_lowercase())
-                            .as_deref(),
-                        Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "wmf")
-                    )
-                })
+                .filter(|p| matches!(p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "wmf")))
                 .collect()
         })
         .unwrap_or_default();

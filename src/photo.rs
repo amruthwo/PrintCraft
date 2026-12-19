@@ -77,16 +77,7 @@ pub enum Effect {
 }
 
 impl Effect {
-    pub const ALL: [Effect; 8] = [
-        Effect::None,
-        Effect::BlackWhite,
-        Effect::Sepia,
-        Effect::Negative,
-        Effect::Soften,
-        Effect::Posterize,
-        Effect::Emboss,
-        Effect::Sketch,
-    ];
+    pub const ALL: [Effect; 8] = [Effect::None, Effect::BlackWhite, Effect::Sepia, Effect::Negative, Effect::Soften, Effect::Posterize, Effect::Emboss, Effect::Sketch];
     pub fn label(self) -> &'static str {
         match self {
             Effect::None => "No effect",
@@ -105,11 +96,7 @@ impl Effect {
 /// small copy so changes show at once; the finished picture uses a large one).
 pub fn load(bytes: &[u8], max_side: u32) -> Option<DynamicImage> {
     let img = image::load_from_memory(bytes).ok()?;
-    Some(if img.width().max(img.height()) > max_side {
-        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    })
+    Some(if img.width().max(img.height()) > max_side { img.resize(max_side, max_side, image::imageops::FilterType::Triangle) } else { img })
 }
 
 /// Turn, then trim: the picture the other changes and the selection tools
@@ -122,12 +109,7 @@ pub fn turn_and_crop(img: &DynamicImage, a: &Adjust) -> DynamicImage {
     let (w, h) = img.dimensions();
     let (l, t) = ((a.crop[0] * w as f32) as u32, (a.crop[1] * h as f32) as u32);
     let (r, b) = ((a.crop[2] * w as f32) as u32, (a.crop[3] * h as f32) as u32);
-    img.crop_imm(
-        l.min(w - 1),
-        t.min(h - 1),
-        w.saturating_sub(l + r).max(1),
-        h.saturating_sub(t + b).max(1),
-    )
+    img.crop_imm(l.min(w - 1), t.min(h - 1), w.saturating_sub(l + r).max(1), h.saturating_sub(t + b).max(1))
 }
 
 /// The picture after turning and cropping: what the selection tools work on.
@@ -148,11 +130,7 @@ pub fn keep_map(a: &Adjust, w: u32, h: u32) -> Vec<u8> {
     if let Some(m) = &a.mask
         && let Some(g) = image::GrayImage::from_raw(m.w, m.h, m.data.clone())
     {
-        let g = if (m.w, m.h) == (w, h) {
-            g
-        } else {
-            image::imageops::resize(&g, w, h, image::imageops::FilterType::Triangle)
-        };
+        let g = if (m.w, m.h) == (w, h) { g } else { image::imageops::resize(&g, w, h, image::imageops::FilterType::Triangle) };
         keep.copy_from_slice(g.as_raw());
     }
     if let Some(shape) = a.shape {
@@ -166,14 +144,9 @@ pub fn keep_map(a: &Adjust, w: u32, h: u32) -> Vec<u8> {
 
 /// The cut-out shape drawn into its box: one alpha byte per pixel.
 fn shape_alpha(shape: Outline, rect: [f32; 4], w: u32, h: u32) -> Vec<u8> {
-    let Some(mut m) = tiny_skia::Pixmap::new(w.max(1), h.max(1)) else {
-        return vec![255; (w * h) as usize];
-    };
+    let Some(mut m) = tiny_skia::Pixmap::new(w.max(1), h.max(1)) else { return vec![255; (w * h) as usize] };
     let (x0, y0) = (rect[0] * w as f32, rect[1] * h as f32);
-    let (bw, bh) = (
-        ((rect[2] - rect[0]) * w as f32).max(1.0),
-        ((rect[3] - rect[1]) * h as f32).max(1.0),
-    );
+    let (bw, bh) = (((rect[2] - rect[0]) * w as f32).max(1.0), ((rect[3] - rect[1]) * h as f32).max(1.0));
     let pts = crate::raster::outline_points(shape, bw, bh);
     let mut pb = tiny_skia::PathBuilder::new();
     if let Some((x, y)) = pts.first() {
@@ -184,26 +157,14 @@ fn shape_alpha(shape: Outline, rect: [f32; 4], w: u32, h: u32) -> Vec<u8> {
     }
     pb.close();
     if let Some(path) = pb.finish() {
-        let paint = tiny_skia::Paint {
-            anti_alias: true,
-            ..Default::default()
-        };
-        m.fill_path(
-            &path,
-            &paint,
-            tiny_skia::FillRule::Winding,
-            tiny_skia::Transform::identity(),
-            None,
-        );
+        let paint = tiny_skia::Paint { anti_alias: true, ..Default::default() };
+        m.fill_path(&path, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
     }
     m.data().chunks_exact(4).map(|p| p[3]).collect()
 }
 
 fn close(a: [u8; 4], b: [u8; 4], tol: f32) -> bool {
-    let d = ((a[0] as f32 - b[0] as f32).powi(2)
-        + (a[1] as f32 - b[1] as f32).powi(2)
-        + (a[2] as f32 - b[2] as f32).powi(2))
-    .sqrt();
+    let d = ((a[0] as f32 - b[0] as f32).powi(2) + (a[1] as f32 - b[1] as f32).powi(2) + (a[2] as f32 - b[2] as f32).powi(2)).sqrt();
     d <= tol * 4.42 // tol in 0..100 maps to the full color distance
 }
 
@@ -320,14 +281,9 @@ pub fn feather(m: &Mask, r: u32) -> Mask {
     if r == 0 {
         return m.clone();
     }
-    let img = image::GrayImage::from_raw(m.w, m.h, m.data.clone())
-        .unwrap_or_else(|| image::GrayImage::new(m.w, m.h));
+    let img = image::GrayImage::from_raw(m.w, m.h, m.data.clone()).unwrap_or_else(|| image::GrayImage::new(m.w, m.h));
     let b = image::imageops::blur(&img, r as f32 / 2.0);
-    Mask {
-        w: m.w,
-        h: m.h,
-        data: b.into_raw(),
-    }
+    Mask { w: m.w, h: m.h, data: b.into_raw() }
 }
 
 pub fn apply(bytes: &[u8], a: &Adjust, max_side: u32) -> Option<DynamicImage> {
@@ -353,14 +309,8 @@ pub fn apply_to(src: &DynamicImage, a: &Adjust) -> DynamicImage {
             let [r, g, b, al] = p.0;
             let gray = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
             let k = 1.0 + a.saturation;
-            let mix =
-                |c: u8, warm: f32| (gray + (c as f32 - gray) * k + warm).clamp(0.0, 255.0) as u8;
-            *p = Rgba([
-                mix(r, a.warmth * 25.0),
-                mix(g, 0.0),
-                mix(b, -a.warmth * 25.0),
-                al,
-            ]);
+            let mix = |c: u8, warm: f32| (gray + (c as f32 - gray) * k + warm).clamp(0.0, 255.0) as u8;
+            *p = Rgba([mix(r, a.warmth * 25.0), mix(g, 0.0), mix(b, -a.warmth * 25.0), al]);
         }
     }
     if a.hue.abs() > 0.5 || a.rgb.iter().any(|v| v.abs() > 0.005) {
@@ -372,12 +322,7 @@ pub fn apply_to(src: &DynamicImage, a: &Adjust) -> DynamicImage {
                 c = crate::colors::from_hsl(h + a.hue, s, l);
             }
             let push = |v: u8, k: f32| (v as f32 + k * 120.0).clamp(0.0, 255.0) as u8;
-            *p = Rgba([
-                push(c.0, a.rgb[0]),
-                push(c.1, a.rgb[1]),
-                push(c.2, a.rgb[2]),
-                al,
-            ]);
+            *p = Rgba([push(c.0, a.rgb[0]), push(c.1, a.rgb[1]), push(c.2, a.rgb[2]), al]);
         }
     }
     if a.red_eye {
@@ -400,14 +345,8 @@ pub fn apply_to(src: &DynamicImage, a: &Adjust) -> DynamicImage {
         // The finished picture is just the shape's box.
         let (w, h) = rgba.dimensions();
         let r = a.shape_rect;
-        let (x0, y0) = (
-            (r[0].clamp(0.0, 1.0) * w as f32) as u32,
-            (r[1].clamp(0.0, 1.0) * h as f32) as u32,
-        );
-        let (x1, y1) = (
-            (r[2].clamp(0.0, 1.0) * w as f32).ceil() as u32,
-            (r[3].clamp(0.0, 1.0) * h as f32).ceil() as u32,
-        );
+        let (x0, y0) = ((r[0].clamp(0.0, 1.0) * w as f32) as u32, (r[1].clamp(0.0, 1.0) * h as f32) as u32);
+        let (x1, y1) = ((r[2].clamp(0.0, 1.0) * w as f32).ceil() as u32, (r[3].clamp(0.0, 1.0) * h as f32).ceil() as u32);
         if x1 > x0 && y1 > y0 {
             rgba = image::imageops::crop_imm(&rgba, x0, y0, x1 - x0, y1 - y0).to_image();
         }
@@ -425,12 +364,7 @@ fn effect(img: RgbaImage, e: Effect) -> RgbaImage {
                 let y = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) as u8;
                 *p = match e {
                     Effect::BlackWhite => Rgba([y, y, y, a]),
-                    Effect::Sepia => Rgba([
-                        (y as f32 * 1.07 + 20.0).min(255.0) as u8,
-                        (y as f32 * 0.9 + 10.0).min(255.0) as u8,
-                        (y as f32 * 0.7) as u8,
-                        a,
-                    ]),
+                    Effect::Sepia => Rgba([(y as f32 * 1.07 + 20.0).min(255.0) as u8, (y as f32 * 0.9 + 10.0).min(255.0) as u8, (y as f32 * 0.7) as u8, a]),
                     Effect::Negative => Rgba([255 - r, 255 - g, 255 - b, a]),
                     _ => Rgba([r / 64 * 64 + 32, g / 64 * 64 + 32, b / 64 * 64 + 32, a]),
                 };
@@ -439,19 +373,11 @@ fn effect(img: RgbaImage, e: Effect) -> RgbaImage {
         Effect::Soften => img = image::imageops::blur(&img, 2.0),
         Effect::Emboss | Effect::Sketch => {
             let gray = DynamicImage::ImageRgba8(img.clone()).to_luma8();
-            let k: [f32; 9] = if e == Effect::Emboss {
-                [-2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0]
-            } else {
-                [-1.0, -1.0, -1.0, -1.0, 8.0, -1.0, -1.0, -1.0, -1.0]
-            };
+            let k: [f32; 9] = if e == Effect::Emboss { [-2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0] } else { [-1.0, -1.0, -1.0, -1.0, 8.0, -1.0, -1.0, -1.0, -1.0] };
             let f = image::imageops::filter3x3(&gray, &k);
             for (x, y, p) in img.enumerate_pixels_mut() {
                 let v = f.get_pixel(x, y).0[0];
-                let v = if e == Effect::Sketch {
-                    255 - v.saturating_mul(2)
-                } else {
-                    v.saturating_add(40)
-                };
+                let v = if e == Effect::Sketch { 255 - v.saturating_mul(2) } else { v.saturating_add(40) };
                 *p = Rgba([v, v, v, p.0[3]]);
             }
         }

@@ -17,8 +17,7 @@ use eframe::egui;
 pub const WEB: bool = cfg!(target_arch = "wasm32");
 
 /// Said when something only works in the desktop app.
-pub const DESKTOP_ONLY: &str =
-    "This needs the PrintCraft desktop app (it can't be done from a web browser).";
+pub const DESKTOP_ONLY: &str = "This needs the PrintCraft desktop app (it can't be done from a web browser).";
 
 /// What a chosen file is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,18 +40,10 @@ pub struct Opened {
 
 impl Opened {
     pub fn extension(&self) -> String {
-        std::path::Path::new(&self.name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
+        std::path::Path::new(&self.name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
     }
     pub fn stem(&self) -> String {
-        std::path::Path::new(&self.name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Picture")
-            .to_string()
+        std::path::Path::new(&self.name).file_stem().and_then(|s| s.to_str()).unwrap_or("Picture").to_string()
     }
 }
 
@@ -89,10 +80,7 @@ pub fn spawn(f: impl FnOnce() + Send + 'static) {
 pub fn now_ms() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -179,19 +167,8 @@ mod imp {
         if let Some(p) = d.pick_file() {
             match std::fs::read(&p) {
                 Ok(bytes) => {
-                    let name = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("file")
-                        .to_string();
-                    deliver(
-                        want,
-                        Opened {
-                            name,
-                            bytes,
-                            path: Some(p),
-                        },
-                    );
+                    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+                    deliver(want, Opened { name, bytes, path: Some(p) });
                 }
                 Err(e) => eprintln!("couldn't read {}: {e}", p.display()),
             }
@@ -204,28 +181,18 @@ mod imp {
 
     /// Ask where to save, then write what `make` produces for the chosen
     /// file's extension. `Ok(None)` when the person cancelled.
-    pub fn save_file(
-        name: &str,
-        filters: &[(&str, &[&str])],
-        make: impl FnOnce(&str) -> Result<Vec<u8>, String>,
-    ) -> Result<Option<Saved>, String> {
+    pub fn save_file(name: &str, filters: &[(&str, &[&str])], make: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Result<Option<Saved>, String> {
         let mut d = rfd::FileDialog::new().set_file_name(name);
         for (label, exts) in filters {
             d = d.add_filter(*label, exts);
         }
-        let Some(mut path) = d.save_file() else {
-            return Ok(None);
-        };
+        let Some(mut path) = d.save_file() else { return Ok(None) };
         if path.extension().is_none()
             && let Some(first) = filters.first().and_then(|f| f.1.first())
         {
             path.set_extension(first);
         }
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         let bytes = make(&ext)?;
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
         Ok(Some(Saved::File(path)))
@@ -243,10 +210,7 @@ mod imp {
     /// Files copied in the file manager (Windows File Explorer puts no text
     /// beside them).
     pub fn clipboard_files() -> Vec<PathBuf> {
-        arboard::Clipboard::new()
-            .ok()
-            .and_then(|mut c| c.get().file_list().ok())
-            .unwrap_or_default()
+        arboard::Clipboard::new().ok().and_then(|mut c| c.get().file_list().ok()).unwrap_or_default()
     }
 
     /// A picture on the clipboard: width, height, RGBA.
@@ -263,17 +227,9 @@ mod imp {
 
     /// Download from the internet (at most 60 MB), with a time limit.
     pub fn http_get(url: &str, agent: &str, seconds: u64) -> Result<Vec<u8>, String> {
-        let resp = ureq::get(url)
-            .set("User-Agent", agent)
-            .timeout(std::time::Duration::from_secs(seconds))
-            .call()
-            .map_err(|e| e.to_string())?;
+        let resp = ureq::get(url).set("User-Agent", agent).timeout(std::time::Duration::from_secs(seconds)).call().map_err(|e| e.to_string())?;
         let mut out = Vec::new();
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(resp.into_reader(), 60_000_000),
-            &mut out,
-        )
-        .map_err(|e| e.to_string())?;
+        std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), 60_000_000), &mut out).map_err(|e| e.to_string())?;
         Ok(out)
     }
 
@@ -286,24 +242,14 @@ mod imp {
     }
 
     /// Send JSON and read the JSON answer.
-    pub fn http_post_json(
-        url: &str,
-        auth: Option<&str>,
-        body: serde_json::Value,
-        seconds: u64,
-    ) -> Result<serde_json::Value, PostError> {
-        let mut req = ureq::post(url)
-            .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_secs(seconds));
+    pub fn http_post_json(url: &str, auth: Option<&str>, body: serde_json::Value, seconds: u64) -> Result<serde_json::Value, PostError> {
+        let mut req = ureq::post(url).set("Content-Type", "application/json").timeout(std::time::Duration::from_secs(seconds));
         if let Some(a) = auth {
             req = req.set("Authorization", &format!("Bearer {a}"));
         }
         match req.send_json(body) {
             Ok(r) => r.into_json().map_err(|_| PostError::Unreachable),
-            Err(ureq::Error::Status(code, r)) => Err(PostError::Status(
-                code,
-                r.into_json::<serde_json::Value>().ok(),
-            )),
+            Err(ureq::Error::Status(code, r)) => Err(PostError::Status(code, r.into_json::<serde_json::Value>().ok())),
             Err(_) => Err(PostError::Unreachable),
         }
     }
@@ -344,11 +290,7 @@ mod imp {
 
     /// Settings live in the browser's local storage for this site.
     pub fn load_settings() -> Option<Vec<u8>> {
-        storage()?
-            .get_item(SETTINGS_KEY)
-            .ok()
-            .flatten()
-            .map(String::into_bytes)
+        storage()?.get_item(SETTINGS_KEY).ok().flatten().map(String::into_bytes)
     }
 
     pub fn store_settings(bytes: &[u8]) {
@@ -369,15 +311,8 @@ mod imp {
     /// Show the browser's file chooser; the file arrives through
     /// `take_picked` once the browser has read it.
     pub fn pick_file(want: Want, _filter: &str, exts: &[&str], ctx: &egui::Context) {
-        let Some(doc) = window().and_then(|w| w.document()) else {
-            return;
-        };
-        let Ok(input) = doc
-            .create_element("input")
-            .map(|e| e.unchecked_into::<web_sys::HtmlInputElement>())
-        else {
-            return;
-        };
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        let Ok(input) = doc.create_element("input").map(|e| e.unchecked_into::<web_sys::HtmlInputElement>()) else { return };
         input.set_type("file");
         if !exts.is_empty() {
             let accept: Vec<String> = exts.iter().map(|e| format!(".{e}")).collect();
@@ -386,20 +321,11 @@ mod imp {
         let ctx = ctx.clone();
         let picked = input.clone();
         let on_change = Closure::<dyn FnMut()>::new(move || {
-            let Some(file) = picked.files().and_then(|l| l.get(0)) else {
-                return;
-            };
+            let Some(file) = picked.files().and_then(|l| l.get(0)) else { return };
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 if let Some(bytes) = read_file(&file).await {
-                    deliver(
-                        want,
-                        Opened {
-                            name: file.name(),
-                            bytes,
-                            path: None,
-                        },
-                    );
+                    deliver(want, Opened { name: file.name(), bytes, path: None });
                     ctx.request_repaint();
                 }
             });
@@ -410,62 +336,39 @@ mod imp {
     }
 
     async fn read_file(file: &web_sys::File) -> Option<Vec<u8>> {
-        let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
-            .await
-            .ok()?;
+        let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await.ok()?;
         Some(js_sys::Uint8Array::new(&buf).to_vec())
     }
 
     /// Pictures pasted with Ctrl+V (for example after Copy Image on another
     /// site) arrive like chosen files. Text pastes are left to egui.
     pub fn listen_for_pasted_pictures(ctx: &egui::Context) {
-        let Some(doc) = window().and_then(|w| w.document()) else {
-            return;
-        };
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
         let ctx = ctx.clone();
-        let on_paste = Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(
-            move |e: web_sys::ClipboardEvent| {
-                let Some(files) = e.clipboard_data().and_then(|d| d.files()) else {
-                    return;
-                };
-                let mut took = false;
-                for i in 0..files.length() {
-                    let Some(file) = files.get(i) else { continue };
-                    if !file.type_().starts_with("image/") {
-                        continue;
+        let on_paste = Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(move |e: web_sys::ClipboardEvent| {
+            let Some(files) = e.clipboard_data().and_then(|d| d.files()) else { return };
+            let mut took = false;
+            for i in 0..files.length() {
+                let Some(file) = files.get(i) else { continue };
+                if !file.type_().starts_with("image/") {
+                    continue;
+                }
+                took = true;
+                let ctx = ctx.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    if let Some(bytes) = read_file(&file).await {
+                        let name = if file.name().is_empty() || file.name() == "image.png" { "Pasted picture.png".to_string() } else { file.name() };
+                        deliver(Want::Picture, Opened { name, bytes, path: None });
+                        ctx.request_repaint();
                     }
-                    took = true;
-                    let ctx = ctx.clone();
-                    wasm_bindgen_futures::spawn_local(async move {
-                        if let Some(bytes) = read_file(&file).await {
-                            let name = if file.name().is_empty() || file.name() == "image.png" {
-                                "Pasted picture.png".to_string()
-                            } else {
-                                file.name()
-                            };
-                            deliver(
-                                Want::Picture,
-                                Opened {
-                                    name,
-                                    bytes,
-                                    path: None,
-                                },
-                            );
-                            ctx.request_repaint();
-                        }
-                    });
-                }
-                if took {
-                    e.prevent_default();
-                    e.stop_propagation();
-                }
-            },
-        );
-        let _ = doc.add_event_listener_with_callback_and_bool(
-            "paste",
-            on_paste.as_ref().unchecked_ref(),
-            true,
-        );
+                });
+            }
+            if took {
+                e.prevent_default();
+                e.stop_propagation();
+            }
+        });
+        let _ = doc.add_event_listener_with_callback_and_bool("paste", on_paste.as_ref().unchecked_ref(), true);
         on_paste.forget();
     }
 
@@ -474,21 +377,9 @@ mod imp {
         for f in files {
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let name = f
-                    .path()
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("file")
-                    .to_string();
+                let name = f.path().file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
                 if let Ok(bytes) = f.bytes_async().await {
-                    deliver(
-                        Want::Any,
-                        Opened {
-                            name,
-                            bytes,
-                            path: None,
-                        },
-                    );
+                    deliver(Want::Any, Opened { name, bytes, path: None });
                     ctx.request_repaint();
                 }
             });
@@ -501,45 +392,28 @@ mod imp {
 
     /// Browsers can't ask where to save: the file is downloaded under its
     /// suggested name.
-    pub fn save_file(
-        name: &str,
-        _filters: &[(&str, &[&str])],
-        make: impl FnOnce(&str) -> Result<Vec<u8>, String>,
-    ) -> Result<Option<Saved>, String> {
-        let ext = Path::new(name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+    pub fn save_file(name: &str, _filters: &[(&str, &[&str])], make: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Result<Option<Saved>, String> {
+        let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         let bytes = make(&ext)?;
         download(name, &bytes)?;
         Ok(Some(Saved::Downloaded))
     }
 
     pub fn write_path(path: &Path, bytes: &[u8]) -> Result<(), String> {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("My Project.pcraft");
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("My Project.pcraft");
         download(name, bytes)
     }
 
     fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
         let fail = |_| "The browser didn't allow the download.".to_string();
-        let doc = window()
-            .and_then(|w| w.document())
-            .ok_or("No page to download from.")?;
+        let doc = window().and_then(|w| w.document()).ok_or("No page to download from.")?;
         let parts = js_sys::Array::new();
         parts.push(&js_sys::Uint8Array::from(bytes));
         let opts = web_sys::BlobPropertyBag::new();
         opts.set_type("application/octet-stream");
-        let blob =
-            web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts).map_err(fail)?;
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts).map_err(fail)?;
         let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(fail)?;
-        let a = doc
-            .create_element("a")
-            .map_err(fail)?
-            .unchecked_into::<web_sys::HtmlAnchorElement>();
+        let a = doc.create_element("a").map_err(fail)?.unchecked_into::<web_sys::HtmlAnchorElement>();
         a.set_href(&url);
         a.set_download(name);
         a.click();
@@ -575,12 +449,7 @@ mod imp {
         Unreachable,
     }
 
-    pub fn http_post_json(
-        _url: &str,
-        _auth: Option<&str>,
-        _body: serde_json::Value,
-        _seconds: u64,
-    ) -> Result<serde_json::Value, PostError> {
+    pub fn http_post_json(_url: &str, _auth: Option<&str>, _body: serde_json::Value, _seconds: u64) -> Result<serde_json::Value, PostError> {
         Err(PostError::Unreachable)
     }
 }

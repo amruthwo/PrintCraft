@@ -3,29 +3,8 @@
 
 use crate::model::*;
 
-pub const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
+pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /// Days since 1970-01-01 for a date (proleptic Gregorian).
 pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
@@ -85,10 +64,7 @@ fn easter(y: i32) -> (u32, u32) {
     let (i, k) = (c / 4, c % 4);
     let l = (32 + 2 * e + 2 * i - h - k) % 7;
     let m = (a + 11 * h + 22 * l) / 451;
-    (
-        ((h + l - 7 * m + 114) / 31) as u32,
-        ((h + l - 7 * m + 114) % 31 + 1) as u32,
-    )
+    (((h + l - 7 * m + 114) / 31) as u32, ((h + l - 7 * m + 114) % 31 + 1) as u32)
 }
 
 /// Common US holidays and observances in a month: (day, name).
@@ -159,16 +135,7 @@ impl Default for CalendarOptions {
         let (y, m, _) = today();
         // Starting next month is the usual wish for a new calendar.
         let (year, month) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
-        Self {
-            year,
-            month,
-            months: 1,
-            monday_first: false,
-            holidays: true,
-            birthdays: true,
-            picture_space: false,
-            scheme: 0,
-        }
+        Self { year, month, months: 1, monday_first: false, holidays: true, birthdays: true, picture_space: false, scheme: 0 }
     }
 }
 
@@ -190,15 +157,7 @@ pub fn fill(p: &mut Project, o: &CalendarOptions, people: &[(u32, u32, String)])
     for k in 0..o.months.clamp(1, 12) {
         let idx = (o.month as i32 - 1) + k as i32;
         let (y, m) = (o.year + idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u32);
-        let mut panel = Panel {
-            name: format!("{} {y}", MONTHS[m as usize - 1]),
-            background: Rgba::WHITE,
-            items: Vec::new(),
-            pattern: 0,
-            pattern_color: Rgba::hex("#dddddd"),
-            pattern_scale: 1.0,
-            guides: Vec::new(),
-        };
+        let mut panel = Panel { name: format!("{} {y}", MONTHS[m as usize - 1]), background: Rgba::WHITE, items: Vec::new(), pattern: 0, pattern_color: Rgba::hex("#dddddd"), pattern_scale: 1.0, guides: Vec::new() };
         let mut add = |p: &mut Project, f: Frame, c: Content, style: &dyn Fn(&mut Item)| {
             let id = p.fresh_id();
             let mut it = Item::new(id, f, c);
@@ -218,86 +177,28 @@ pub fn fill(p: &mut Project, o: &CalendarOptions, people: &[(u32, u32, String)])
         }
         let title_h = 0.75;
         let title = format!("{} {y}", MONTHS[m as usize - 1]);
-        add(
-            p,
-            Frame::new(margin, top, w - 2.0 * margin, title_h),
-            Content::Headline {
-                text: title,
-                look: TextLook {
-                    color: Rgba::hex(title_c),
-                    bold: true,
-                    align: Align::Center,
-                    ..Default::default()
-                },
-                flair: Flair::Plain,
-                warp: Warp::Straight,
-                second: Rgba::hex(title_c),
-                outline: Rgba::hex(title_c),
-                stretch: false,
-                bend: 1.0,
-                bulge: 0.0,
-            },
-            &|_| {},
-        );
+        add(p, Frame::new(margin, top, w - 2.0 * margin, title_h), Content::Headline { text: title, look: TextLook { color: Rgba::hex(title_c), bold: true, align: Align::Center, ..Default::default() }, flair: Flair::Plain, warp: Warp::Straight, second: Rgba::hex(title_c), outline: Rgba::hex(title_c), stretch: false, bend: 1.0, bulge: 0.0 }, &|_| {});
         top += title_h + 0.1;
         let cw = (w - 2.0 * margin) / 7.0;
         let head_h = 0.32;
         for col in 0..7u32 {
             let wd = if o.monday_first { (col + 1) % 7 } else { col };
-            let name = if cw < 0.9 {
-                &DAYS[wd as usize][..3]
-            } else {
-                DAYS[wd as usize]
-            };
-            add(
-                p,
-                Frame::new(margin + col as f32 * cw, top, cw, head_h),
-                Content::Text {
-                    text: name.into(),
-                    look: TextLook {
-                        size: 11.0,
-                        bold: true,
-                        align: Align::Center,
-                        valign: VAlign::Middle,
-                        color: Rgba::hex(head_text),
-                        ..Default::default()
-                    },
-                    shape: Some(Outline::Rectangle),
-                    fit: false,
-                    runs: Vec::new(),
-                },
-                &|i| {
-                    i.fill = Rgba::hex(head_fill);
-                    i.stroke = Rgba::hex(head_fill);
-                },
-            );
+            let name = if cw < 0.9 { &DAYS[wd as usize][..3] } else { DAYS[wd as usize] };
+            add(p, Frame::new(margin + col as f32 * cw, top, cw, head_h), Content::Text { text: name.into(), look: TextLook { size: 11.0, bold: true, align: Align::Center, valign: VAlign::Middle, color: Rgba::hex(head_text), ..Default::default() }, shape: Some(Outline::Rectangle), fit: false, runs: Vec::new() }, &|i| {
+                i.fill = Rgba::hex(head_fill);
+                i.stroke = Rgba::hex(head_fill);
+            });
         }
         top += head_h;
         let first = weekday(y, m, 1);
-        let lead = if o.monday_first {
-            (first + 6) % 7
-        } else {
-            first
-        };
+        let lead = if o.monday_first { (first + 6) % 7 } else { first };
         let n = days_in_month(y, m);
         let rows = (lead + n).div_ceil(7);
         let ch = (h - margin - top) / rows as f32;
         let notes: Vec<(u32, String)> = {
-            let mut v: Vec<(u32, String)> = if o.holidays {
-                holidays(y, m)
-                    .into_iter()
-                    .map(|(d, s)| (d, s.to_string()))
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let mut v: Vec<(u32, String)> = if o.holidays { holidays(y, m).into_iter().map(|(d, s)| (d, s.to_string())).collect() } else { Vec::new() };
             if o.birthdays {
-                v.extend(
-                    people
-                        .iter()
-                        .filter(|(pm, _, _)| *pm == m)
-                        .map(|(_, d, name)| (*d, format!("{name}'s birthday"))),
-                );
+                v.extend(people.iter().filter(|(pm, _, _)| *pm == m).map(|(_, d, name)| (*d, format!("{name}'s birthday"))));
             }
             v
         };
@@ -308,70 +209,18 @@ pub fn fill(p: &mut Project, o: &CalendarOptions, people: &[(u32, u32, String)])
             let day = cell as i64 - lead as i64 + 1;
             let in_month = day >= 1 && day <= n as i64;
             let weekend_day = wd == 0 || wd == 6;
-            add(
-                p,
-                Frame::new(x, yy, cw, ch),
-                Content::Shape {
-                    outline: Outline::Rectangle,
-                },
-                &|i| {
-                    i.fill = if !in_month {
-                        Rgba::hex("#fafafa")
-                    } else if weekend_day {
-                        Rgba::hex(weekend)
-                    } else {
-                        Rgba::WHITE
-                    };
-                    i.stroke = Rgba::hex("#9a9a9a");
-                    i.stroke_pt = 0.75;
-                },
-            );
+            add(p, Frame::new(x, yy, cw, ch), Content::Shape { outline: Outline::Rectangle }, &|i| {
+                i.fill = if !in_month { Rgba::hex("#fafafa") } else if weekend_day { Rgba::hex(weekend) } else { Rgba::WHITE };
+                i.stroke = Rgba::hex("#9a9a9a");
+                i.stroke_pt = 0.75;
+            });
             if in_month {
                 let d = day as u32;
-                let text_c = if weekend_day {
-                    Rgba::hex(title_c)
-                } else {
-                    Rgba::hex("#333333")
-                };
-                add(
-                    p,
-                    Frame::new(x + 0.04, yy + 0.02, cw - 0.08, 0.3),
-                    Content::Text {
-                        text: d.to_string(),
-                        look: TextLook {
-                            size: 12.0,
-                            bold: true,
-                            color: text_c,
-                            ..Default::default()
-                        },
-                        shape: None,
-                        fit: false,
-                        runs: Vec::new(),
-                    },
-                    &|_| {},
-                );
-                let here: Vec<&str> = notes
-                    .iter()
-                    .filter(|(nd, _)| *nd == d)
-                    .map(|(_, s)| s.as_str())
-                    .collect();
+                let text_c = if weekend_day { Rgba::hex(title_c) } else { Rgba::hex("#333333") };
+                add(p, Frame::new(x + 0.04, yy + 0.02, cw - 0.08, 0.3), Content::Text { text: d.to_string(), look: TextLook { size: 12.0, bold: true, color: text_c, ..Default::default() }, shape: None, fit: false, runs: Vec::new() }, &|_| {});
+                let here: Vec<&str> = notes.iter().filter(|(nd, _)| *nd == d).map(|(_, s)| s.as_str()).collect();
                 if !here.is_empty() {
-                    add(
-                        p,
-                        Frame::new(x + 0.04, yy + 0.3, cw - 0.08, (ch - 0.32).max(0.2)),
-                        Content::Text {
-                            text: here.join("\n"),
-                            look: TextLook {
-                                size: 9.0,
-                                color: Rgba::hex("#555555"),
-                                ..Default::default()
-                            },
-                            shape: None,
-                            fit: false,
-                            runs: Vec::new(),
-                        },
-                        &|_| {},
-                    );
+                    add(p, Frame::new(x + 0.04, yy + 0.3, cw - 0.08, (ch - 0.32).max(0.2)), Content::Text { text: here.join("\n"), look: TextLook { size: 9.0, color: Rgba::hex("#555555"), ..Default::default() }, shape: None, fit: false, runs: Vec::new() }, &|_| {});
                 }
             }
         }
@@ -386,17 +235,7 @@ pub fn birthdays(contacts: &[crate::settings::Contact]) -> Vec<(u32, u32, String
         .filter_map(|c| {
             let (m, d) = c.birthday.trim().split_once(['-', '/'])?;
             let (m, d) = (m.trim().parse::<u32>().ok()?, d.trim().parse::<u32>().ok()?);
-            ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| {
-                (
-                    m,
-                    d,
-                    c.name
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or(&c.name)
-                        .to_string(),
-                )
-            })
+            ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| (m, d, c.name.split_whitespace().next().unwrap_or(&c.name).to_string()))
         })
         .collect()
 }
@@ -408,10 +247,7 @@ mod tests {
     #[test]
     fn dates() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(
-            civil_from_days(days_from_civil(2026, 11, 22)),
-            (2026, 11, 22)
-        );
+        assert_eq!(civil_from_days(days_from_civil(2026, 11, 22)), (2026, 11, 22));
         assert_eq!(weekday(2026, 11, 22), 0); // a Sunday
         assert_eq!(days_in_month(2028, 2), 29);
         assert_eq!(days_in_month(2027, 2), 28);
@@ -428,31 +264,12 @@ mod tests {
     #[test]
     fn a_month_fills_in() {
         let mut p = Project::new(crate::kinds::Kind::Calendar, true);
-        let o = CalendarOptions {
-            year: 2027,
-            month: 2,
-            months: 3,
-            ..Default::default()
-        };
+        let o = CalendarOptions { year: 2027, month: 2, months: 3, ..Default::default() };
         fill(&mut p, &o, &[(2, 14, "Ann".into())]);
         assert_eq!(p.panels.len(), 3);
         assert_eq!(p.panels[0].name, "February 2027");
-        let words: Vec<String> = p.panels[0]
-            .items
-            .iter()
-            .filter_map(|i| {
-                if let Content::Text { text, .. } = &i.content {
-                    Some(text.clone())
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let words: Vec<String> = p.panels[0].items.iter().filter_map(|i| if let Content::Text { text, .. } = &i.content { Some(text.clone()) } else { None }).collect();
         assert!(words.iter().any(|t| t == "28") && !words.iter().any(|t| t == "29"));
-        assert!(
-            words
-                .iter()
-                .any(|t| t.contains("Ann's birthday") && t.contains("Valentine's Day"))
-        );
+        assert!(words.iter().any(|t| t.contains("Ann's birthday") && t.contains("Valentine's Day")));
     }
 }

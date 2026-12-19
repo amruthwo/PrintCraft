@@ -31,28 +31,16 @@ pub fn forget(id: u64) {
 /// Designs left from a run that didn't close normally: (id, name, design).
 pub fn leftovers() -> Vec<(u64, String, Project)> {
     let Some(d) = dir() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(&d) else {
-        return Vec::new();
-    };
+    let Ok(rd) = std::fs::read_dir(&d) else { return Vec::new() };
     let mut v = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("pcraft") {
             continue;
         }
-        let Some(id) = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.parse().ok())
-        else {
-            continue;
-        };
-        let name =
-            std::fs::read_to_string(p.with_extension("name")).unwrap_or_else(|_| "Untitled".into());
-        if let Some(doc) = std::fs::read(&p)
-            .ok()
-            .and_then(|b| Project::from_json(&b).ok())
-        {
+        let Some(id) = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse().ok()) else { continue };
+        let name = std::fs::read_to_string(p.with_extension("name")).unwrap_or_else(|_| "Untitled".into());
+        if let Some(doc) = std::fs::read(&p).ok().and_then(|b| Project::from_json(&b).ok()) {
             v.push((id, name, doc));
         }
     }

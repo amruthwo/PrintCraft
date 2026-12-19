@@ -32,10 +32,7 @@ impl FrameStyle {
         FrameStyle::DropShadow,
     ];
     pub fn from_code(n: u8) -> FrameStyle {
-        FrameStyle::ALL
-            .into_iter()
-            .find(|f| *f as u8 == n)
-            .unwrap_or(FrameStyle::None)
+        FrameStyle::ALL.into_iter().find(|f| *f as u8 == n).unwrap_or(FrameStyle::None)
     }
     pub fn label(self) -> &'static str {
         match self {

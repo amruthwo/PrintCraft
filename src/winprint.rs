@@ -11,13 +11,9 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Graphics::Gdi::{
-    BITMAPINFO, BITMAPINFOHEADER, CreateDCW, DEVMODEW, DeleteDC, GetDeviceCaps, HDC, ResetDCW,
-    SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+    BITMAPINFO, BITMAPINFOHEADER, CreateDCW, DEVMODEW, DeleteDC, GetDeviceCaps, HDC, ResetDCW, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
 };
-use windows_sys::Win32::Graphics::Printing::{
-    ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW,
-    PRINTER_HANDLE, PRINTER_INFO_4W,
-};
+use windows_sys::Win32::Graphics::Printing::{ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW, PRINTER_HANDLE, PRINTER_INFO_4W};
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
@@ -96,26 +92,9 @@ pub fn printers() -> Vec<String> {
     if need > 0 {
         // u64 storage keeps the PRINTER_INFO_4W records aligned
         let mut buf = vec![0u64; (need as usize).div_ceil(8)];
-        if unsafe {
-            EnumPrintersW(
-                flags,
-                null(),
-                4,
-                buf.as_mut_ptr() as *mut u8,
-                need,
-                &mut need,
-                &mut count,
-            )
-        } != 0
-        {
-            let infos = unsafe {
-                std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_4W, count as usize)
-            };
-            names = infos
-                .iter()
-                .map(|i| unsafe { from_wide(i.pPrinterName) })
-                .filter(|n| !n.is_empty())
-                .collect();
+        if unsafe { EnumPrintersW(flags, null(), 4, buf.as_mut_ptr() as *mut u8, need, &mut need, &mut count) } != 0 {
+            let infos = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_4W, count as usize) };
+            names = infos.iter().map(|i| unsafe { from_wide(i.pPrinterName) }).filter(|n| !n.is_empty()).collect();
         }
     }
     if let Some(d) = default_printer() {
@@ -144,40 +123,18 @@ impl Drop for Dc {
 /// The printer's settings (DEVMODE) to start from: the ones chosen in
 /// "Printer settings…" for this printer, else the printer's defaults.
 /// Kept as u64s so the record is aligned; DEVMODE has driver data after it.
-fn base_settings(
-    pr: &Printer,
-    name: &[u16],
-    name_s: &str,
-    o: &PrintOptions,
-) -> Result<Vec<u64>, String> {
-    let size =
-        unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), null_mut(), null(), 0) };
+fn base_settings(pr: &Printer, name: &[u16], name_s: &str, o: &PrintOptions) -> Result<Vec<u64>, String> {
+    let size = unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), null_mut(), null(), 0) };
     if size <= 0 {
         return Err(format!("Couldn't read the printer's settings.{}", code()));
     }
     let mut buf = vec![0u64; (size as usize).div_ceil(8)];
     match &o.driver {
         Some((for_printer, bytes)) if for_printer == name_s && bytes.len() <= buf.len() * 8 => {
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    bytes.as_ptr(),
-                    buf.as_mut_ptr() as *mut u8,
-                    bytes.len(),
-                )
-            };
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.as_mut_ptr() as *mut u8, bytes.len()) };
         }
         _ => {
-            if unsafe {
-                DocumentPropertiesW(
-                    null_mut(),
-                    pr.0,
-                    name.as_ptr(),
-                    buf.as_mut_ptr() as *mut DEVMODEW,
-                    null(),
-                    DM_OUT_BUFFER,
-                )
-            } < 0
-            {
+            if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), buf.as_mut_ptr() as *mut DEVMODEW, null(), DM_OUT_BUFFER) } < 0 {
                 return Err(format!("Couldn't read the printer's settings.{}", code()));
             }
         }
@@ -193,16 +150,8 @@ fn apply(buf: &mut [u64], first: Option<&Sheet>, o: &PrintOptions) {
     if let Some(first) = first {
         // Our sheets are always described upright; landscape turns them.
         let landscape = first.w > first.h + 0.01;
-        let (pw, ph) = if landscape {
-            (first.h, first.w)
-        } else {
-            (first.w, first.h)
-        };
-        paper.dmOrientation = if landscape {
-            DMORIENT_LANDSCAPE
-        } else {
-            DMORIENT_PORTRAIT
-        };
+        let (pw, ph) = if landscape { (first.h, first.w) } else { (first.w, first.h) };
+        paper.dmOrientation = if landscape { DMORIENT_LANDSCAPE } else { DMORIENT_PORTRAIT };
         d.dmFields |= DM_ORIENTATION;
         match paper_code(pw, ph) {
             Some(code) => {
@@ -234,32 +183,13 @@ fn apply(buf: &mut [u64], first: Option<&Sheet>, o: &PrintOptions) {
 }
 
 /// The settings to print with, checked by the driver.
-fn settings(
-    pr: &Printer,
-    name: &[u16],
-    name_s: &str,
-    first: &Sheet,
-    o: &PrintOptions,
-) -> Result<Vec<u64>, String> {
+fn settings(pr: &Printer, name: &[u16], name_s: &str, first: &Sheet, o: &PrintOptions) -> Result<Vec<u64>, String> {
     let mut buf = base_settings(pr, name, name_s, o)?;
     apply(&mut buf, Some(first), o);
     let dm = buf.as_mut_ptr() as *mut DEVMODEW;
     // Let the driver merge our changes with what it supports.
-    if unsafe {
-        DocumentPropertiesW(
-            null_mut(),
-            pr.0,
-            name.as_ptr(),
-            dm,
-            dm,
-            DM_IN_BUFFER | DM_OUT_BUFFER,
-        )
-    } < 0
-    {
-        return Err(format!(
-            "The printer didn't accept the page settings.{}",
-            code()
-        ));
+    if unsafe { DocumentPropertiesW(null_mut(), pr.0, name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) } < 0 {
+        return Err(format!("The printer didn't accept the page settings.{}", code()));
     }
     Ok(buf)
 }
@@ -275,26 +205,14 @@ pub fn printer_settings(o: &mut PrintOptions, first: Option<&Sheet>) -> Result<b
     let name = wide(&name_s);
     let mut handle = PRINTER_HANDLE::default();
     if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, null()) } == 0 {
-        return Err(format!(
-            "Couldn't reach the printer \"{name_s}\".{}",
-            code()
-        ));
+        return Err(format!("Couldn't reach the printer \"{name_s}\".{}", code()));
     }
     let pr = Printer(handle);
     let mut buf = base_settings(&pr, &name, &name_s, o)?;
     apply(&mut buf, first, o);
     let dm = buf.as_mut_ptr() as *mut DEVMODEW;
     let owner = unsafe { GetActiveWindow() };
-    let r = unsafe {
-        DocumentPropertiesW(
-            owner,
-            pr.0,
-            name.as_ptr(),
-            dm,
-            dm,
-            DM_IN_BUFFER | DM_IN_PROMPT | DM_OUT_BUFFER,
-        )
-    };
+    let r = unsafe { DocumentPropertiesW(owner, pr.0, name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_IN_PROMPT | DM_OUT_BUFFER) };
     const IDOK: i32 = 1;
     if r < 0 {
         return Err(format!("Couldn't open the printer's settings.{}", code()));
@@ -320,27 +238,19 @@ pub fn printer_settings(o: &mut PrintOptions, first: Option<&Sheet>) -> Result<b
 fn paper_code(w: f32, h: f32) -> Option<i16> {
     let near = |a: f32, b: f32| (a - b).abs() < 0.03;
     const SIZES: [(f32, f32, i16); 7] = [
-        (8.5, 11.0, 1),   // Letter
-        (8.5, 14.0, 5),   // Legal
-        (11.0, 17.0, 3),  // Tabloid
-        (5.5, 8.5, 6),    // Statement
-        (8.27, 11.69, 9), // A4
-        (5.83, 8.27, 11), // A5
-        (4.125, 9.5, 20), // #10 envelope
+        (8.5, 11.0, 1),         // Letter
+        (8.5, 14.0, 5),         // Legal
+        (11.0, 17.0, 3),        // Tabloid
+        (5.5, 8.5, 6),          // Statement
+        (8.27, 11.69, 9),       // A4
+        (5.83, 8.27, 11),       // A5
+        (4.125, 9.5, 20),       // #10 envelope
     ];
-    SIZES
-        .iter()
-        .find(|(sw, sh, _)| near(w, *sw) && near(h, *sh))
-        .map(|s| s.2)
+    SIZES.iter().find(|(sw, sh, _)| near(w, *sw) && near(h, *sh)).map(|s| s.2)
 }
 
 /// Prints the sheets; returns a message for the person.
-pub fn print(
-    sheets: &[&Sheet],
-    o: &PrintOptions,
-    title: &str,
-    mut draw: impl FnMut(&Sheet, f32) -> Option<tiny_skia::Pixmap>,
-) -> Result<String, String> {
+pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl FnMut(&Sheet, f32) -> Option<tiny_skia::Pixmap>) -> Result<String, String> {
     let first = *sheets.first().ok_or("No sheets were chosen to print.")?;
     let name_s = match &o.printer {
         Some(p) => p.clone(),
@@ -349,33 +259,18 @@ pub fn print(
     let name = wide(&name_s);
     let mut handle = PRINTER_HANDLE::default();
     if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, null()) } == 0 {
-        return Err(format!(
-            "Couldn't reach the printer \"{name_s}\". Is it turned on and connected?{}",
-            code()
-        ));
+        return Err(format!("Couldn't reach the printer \"{name_s}\". Is it turned on and connected?{}", code()));
     }
     let pr = Printer(handle);
     let mut dm = settings(&pr, &name, &name_s, first, o)?;
-    let dc = unsafe {
-        CreateDCW(
-            wide("WINSPOOL").as_ptr(),
-            name.as_ptr(),
-            null(),
-            dm.as_ptr() as *const DEVMODEW,
-        )
-    };
+    let dc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), name.as_ptr(), null(), dm.as_ptr() as *const DEVMODEW) };
     if dc.is_null() {
-        return Err(format!(
-            "Couldn't start printing on \"{name_s}\".{}",
-            code()
-        ));
+        return Err(format!("Couldn't start printing on \"{name_s}\".{}", code()));
     }
     let dc = Dc(dc);
     let doc_name = wide(&format!("PrintCraft – {title}"));
     // For tests: print to a file instead of paper (and skip "Save as" prompts).
-    let to_file = std::env::var("PRINTCRAFT_PRINT_TO_FILE")
-        .ok()
-        .map(|f| wide(&f));
+    let to_file = std::env::var("PRINTCRAFT_PRINT_TO_FILE").ok().map(|f| wide(&f));
     let info = DOCINFOW {
         cbSize: std::mem::size_of::<DOCINFOW>() as i32,
         lpszDocName: doc_name.as_ptr(),
@@ -385,14 +280,7 @@ pub fn print(
     };
     if unsafe { StartDocW(dc.0, &info) } <= 0 {
         // e.g. "Microsoft Print to PDF" asks for a file name and the person cancels
-        return if unsafe { GetLastError() } == ERROR_CANCELLED {
-            Ok("Printing was cancelled.".into())
-        } else {
-            Err(format!(
-                "\"{name_s}\" wouldn't start the printout.{}",
-                code()
-            ))
-        };
+        return if unsafe { GetLastError() } == ERROR_CANCELLED { Ok("Printing was cancelled.".into()) } else { Err(format!("\"{name_s}\" wouldn't start the printout.{}", code())) };
     }
     let mut landscape_now = first.w > first.h + 0.01;
     for s in sheets {
@@ -400,27 +288,15 @@ pub fn print(
         let landscape = s.w > s.h + 0.01;
         if landscape != landscape_now {
             let d = unsafe { &mut *(dm.as_mut_ptr() as *mut DEVMODEW) };
-            d.Anonymous1.Anonymous1.dmOrientation = if landscape {
-                DMORIENT_LANDSCAPE
-            } else {
-                DMORIENT_PORTRAIT
-            };
+            d.Anonymous1.Anonymous1.dmOrientation = if landscape { DMORIENT_LANDSCAPE } else { DMORIENT_PORTRAIT };
             unsafe { ResetDCW(dc.0, d) };
             landscape_now = landscape;
         }
         if unsafe { StartPage(dc.0) } <= 0 {
             unsafe { AbortDoc(dc.0) };
-            return Err(format!(
-                "The printer stopped before the first page.{}",
-                code()
-            ));
+            return Err(format!("The printer stopped before the first page.{}", code()));
         }
-        let (dpx, dpy) = unsafe {
-            (
-                GetDeviceCaps(dc.0, LOGPIXELSX) as f32,
-                GetDeviceCaps(dc.0, LOGPIXELSY) as f32,
-            )
-        };
+        let (dpx, dpy) = unsafe { (GetDeviceCaps(dc.0, LOGPIXELSX) as f32, GetDeviceCaps(dc.0, LOGPIXELSY) as f32) };
         // Draw no finer than the printer can print.
         let ppi = o.dpi.min(dpx.max(dpy)).max(72.0);
         let Some(pm) = draw(s, ppi) else {
@@ -428,12 +304,7 @@ pub fn print(
             return Err("Couldn't draw the page.".into());
         };
         // Device origin is the printable area's corner; ours is the paper's.
-        let (ox, oy) = unsafe {
-            (
-                GetDeviceCaps(dc.0, PHYSICALOFFSETX),
-                GetDeviceCaps(dc.0, PHYSICALOFFSETY),
-            )
-        };
+        let (ox, oy) = unsafe { (GetDeviceCaps(dc.0, PHYSICALOFFSETX), GetDeviceCaps(dc.0, PHYSICALOFFSETY)) };
         blit(dc.0, &pm, ppi, dpx, dpy, -ox, -oy);
         if unsafe { EndPage(dc.0) } <= 0 {
             unsafe { AbortDoc(dc.0) };
@@ -444,10 +315,7 @@ pub fn print(
         return Err(format!("The printer didn't finish the printout.{}", code()));
     }
     let n = sheets.len();
-    Ok(format!(
-        "Sent {n} {} to {name_s}.",
-        if n == 1 { "sheet" } else { "sheets" }
-    ))
+    Ok(format!("Sent {n} {} to {name_s}.", if n == 1 { "sheet" } else { "sheets" }))
 }
 
 /// Copies the picture onto the page in bands (some drivers fail on one huge bitmap).
@@ -468,10 +336,7 @@ fn blit(dc: HDC, pm: &tiny_skia::Pixmap, ppi: f32, dpx: f32, dpy: f32, x0: i32, 
         // RGBA (opaque: sheets are filled white) to the BGRx Windows wants
         let start = (row * w * 4) as usize;
         let end = ((row + rows) * w * 4) as usize;
-        let bgr: Vec<u8> = data[start..end]
-            .chunks_exact(4)
-            .flat_map(|c| [c[2], c[1], c[0], 0])
-            .collect();
+        let bgr: Vec<u8> = data[start..end].chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], 0]).collect();
         let mut bmi: BITMAPINFO = unsafe { std::mem::zeroed() };
         bmi.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -486,21 +351,7 @@ fn blit(dc: HDC, pm: &tiny_skia::Pixmap, ppi: f32, dpx: f32, dpy: f32, x0: i32, 
         let top = (row as f32 * sy).round() as i32;
         let bottom = ((row + rows) as f32 * sy).round() as i32;
         unsafe {
-            StretchDIBits(
-                dc,
-                x0,
-                y0 + top,
-                dest_w,
-                bottom - top,
-                0,
-                0,
-                w as i32,
-                rows as i32,
-                bgr.as_ptr() as *const c_void,
-                &bmi,
-                DIB_RGB_COLORS,
-                SRCCOPY,
-            );
+            StretchDIBits(dc, x0, y0 + top, dest_w, bottom - top, 0, 0, w as i32, rows as i32, bgr.as_ptr() as *const c_void, &bmi, DIB_RGB_COLORS, SRCCOPY);
         }
         row += rows;
     }

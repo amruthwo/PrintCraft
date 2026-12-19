@@ -29,13 +29,7 @@ pub struct Sheet {
 
 /// How a project goes onto paper (inches). Fold layouts: see docs/DESIGN.md.
 pub fn sheets(p: &Project) -> Vec<Sheet> {
-    let one = |panel| Place {
-        panel,
-        x: 0.0,
-        y: 0.0,
-        upside_down: false,
-        record: None,
-    };
+    let one = |panel| Place { panel, x: 0.0, y: 0.0, upside_down: false, record: None };
     match p.kind {
         Kind::CardQuarter if p.panels.len() >= 3 => {
             // Letter, portrait: fold top half back, then fold in half.
@@ -44,27 +38,9 @@ pub fn sheets(p: &Project) -> Vec<Sheet> {
                 w: pw * 2.0,
                 h: ph * 2.0,
                 places: vec![
-                    Place {
-                        panel: 0,
-                        x: pw,
-                        y: ph,
-                        upside_down: false,
-                        record: None,
-                    },
-                    Place {
-                        panel: 2,
-                        x: 0.0,
-                        y: ph,
-                        upside_down: false,
-                        record: None,
-                    },
-                    Place {
-                        panel: 1,
-                        x: 0.0,
-                        y: 0.0,
-                        upside_down: true,
-                        record: None,
-                    },
+                    Place { panel: 0, x: pw, y: ph, upside_down: false, record: None },
+                    Place { panel: 2, x: 0.0, y: ph, upside_down: false, record: None },
+                    Place { panel: 1, x: 0.0, y: 0.0, upside_down: true, record: None },
                 ],
             }]
         }
@@ -74,37 +50,8 @@ pub fn sheets(p: &Project) -> Vec<Sheet> {
             // other side.
             let (pw, ph) = (p.width, p.height);
             vec![
-                Sheet {
-                    w: pw,
-                    h: ph * 2.0,
-                    places: vec![
-                        Place {
-                            panel: 2,
-                            x: 0.0,
-                            y: 0.0,
-                            upside_down: true,
-                            record: None,
-                        },
-                        Place {
-                            panel: 0,
-                            x: 0.0,
-                            y: ph,
-                            upside_down: false,
-                            record: None,
-                        },
-                    ],
-                },
-                Sheet {
-                    w: pw,
-                    h: ph * 2.0,
-                    places: vec![Place {
-                        panel: 1,
-                        x: 0.0,
-                        y: ph,
-                        upside_down: false,
-                        record: None,
-                    }],
-                },
+                Sheet { w: pw, h: ph * 2.0, places: vec![Place { panel: 2, x: 0.0, y: 0.0, upside_down: true, record: None }, Place { panel: 0, x: 0.0, y: ph, upside_down: false, record: None }] },
+                Sheet { w: pw, h: ph * 2.0, places: vec![Place { panel: 1, x: 0.0, y: ph, upside_down: false, record: None }] },
             ]
         }
         Kind::NoteCard if p.panels.len() >= 3 => {
@@ -116,162 +63,37 @@ pub fn sheets(p: &Project) -> Vec<Sheet> {
             if pw > ph {
                 let halves = [0.0, pw];
                 vec![
-                    Sheet {
-                        w: pw * 2.0,
-                        h: ph * 2.0,
-                        places: halves
-                            .iter()
-                            .flat_map(|&x| {
-                                [
-                                    Place {
-                                        panel: 2,
-                                        x,
-                                        y: 0.0,
-                                        upside_down: true,
-                                        record: None,
-                                    },
-                                    Place {
-                                        panel: 0,
-                                        x,
-                                        y: ph,
-                                        upside_down: false,
-                                        record: None,
-                                    },
-                                ]
-                            })
-                            .collect(),
-                    },
-                    Sheet {
-                        w: pw * 2.0,
-                        h: ph * 2.0,
-                        places: halves
-                            .iter()
-                            .map(|&x| Place {
-                                panel: 1,
-                                x,
-                                y: ph,
-                                upside_down: false,
-                                record: None,
-                            })
-                            .collect(),
-                    },
+                    Sheet { w: pw * 2.0, h: ph * 2.0, places: halves.iter().flat_map(|&x| [Place { panel: 2, x, y: 0.0, upside_down: true, record: None }, Place { panel: 0, x, y: ph, upside_down: false, record: None }]).collect() },
+                    Sheet { w: pw * 2.0, h: ph * 2.0, places: halves.iter().map(|&x| Place { panel: 1, x, y: ph, upside_down: false, record: None }).collect() },
                 ]
             } else {
                 let halves = [0.0, ph];
                 vec![
-                    Sheet {
-                        w: pw * 2.0,
-                        h: ph * 2.0,
-                        places: halves
-                            .iter()
-                            .flat_map(|&y| {
-                                [
-                                    Place {
-                                        panel: 2,
-                                        x: 0.0,
-                                        y,
-                                        upside_down: false,
-                                        record: None,
-                                    },
-                                    Place {
-                                        panel: 0,
-                                        x: pw,
-                                        y,
-                                        upside_down: false,
-                                        record: None,
-                                    },
-                                ]
-                            })
-                            .collect(),
-                    },
-                    Sheet {
-                        w: pw * 2.0,
-                        h: ph * 2.0,
-                        places: halves
-                            .iter()
-                            .map(|&y| Place {
-                                panel: 1,
-                                x: pw,
-                                y,
-                                upside_down: false,
-                                record: None,
-                            })
-                            .collect(),
-                    },
+                    Sheet { w: pw * 2.0, h: ph * 2.0, places: halves.iter().flat_map(|&y| [Place { panel: 2, x: 0.0, y, upside_down: false, record: None }, Place { panel: 0, x: pw, y, upside_down: false, record: None }]).collect() },
+                    Sheet { w: pw * 2.0, h: ph * 2.0, places: halves.iter().map(|&y| Place { panel: 1, x: pw, y, upside_down: false, record: None }).collect() },
                 ]
             }
         }
         Kind::CardHalf if p.panels.len() >= 3 => {
             let (pw, ph) = (p.width, p.height);
             vec![
-                Sheet {
-                    w: pw * 2.0,
-                    h: ph,
-                    places: vec![
-                        Place {
-                            panel: 2,
-                            x: 0.0,
-                            y: 0.0,
-                            upside_down: false,
-                            record: None,
-                        },
-                        Place {
-                            panel: 0,
-                            x: pw,
-                            y: 0.0,
-                            upside_down: false,
-                            record: None,
-                        },
-                    ],
-                },
-                Sheet {
-                    w: pw * 2.0,
-                    h: ph,
-                    places: vec![Place {
-                        panel: 1,
-                        x: pw,
-                        y: 0.0,
-                        upside_down: false,
-                        record: None,
-                    }],
-                },
+                Sheet { w: pw * 2.0, h: ph, places: vec![Place { panel: 2, x: 0.0, y: 0.0, upside_down: false, record: None }, Place { panel: 0, x: pw, y: 0.0, upside_down: false, record: None }] },
+                Sheet { w: pw * 2.0, h: ph, places: vec![Place { panel: 1, x: pw, y: 0.0, upside_down: false, record: None }] },
             ]
         }
         Kind::Label | Kind::BusinessCard | Kind::Postcard => {
             // The chosen sheet (labels 30-up, business cards 10-up...).
-            let l = p.sheet.clone().or_else(|| {
-                crate::kinds::sheet_presets(p.kind)
-                    .first()
-                    .map(|x| x.layout.clone())
-            });
-            let Some(l) = l else {
-                return (0..p.panels.len())
-                    .map(|i| Sheet {
-                        w: p.width,
-                        h: p.height,
-                        places: vec![one(i)],
-                    })
-                    .collect();
-            };
+            let l = p.sheet.clone().or_else(|| crate::kinds::sheet_presets(p.kind).first().map(|x| x.layout.clone()));
+            let Some(l) = l else { return (0..p.panels.len()).map(|i| Sheet { w: p.width, h: p.height, places: vec![one(i)] }).collect() };
             let grid = |panel_of: &dyn Fn(usize) -> usize| {
                 let mut places = Vec::new();
                 for r in 0..l.rows {
                     for c in 0..l.cols {
                         let n = (r * l.cols + c) as usize;
-                        places.push(Place {
-                            panel: panel_of(n),
-                            x: l.left + c as f32 * (p.width + l.gap_x),
-                            y: l.top + r as f32 * (p.height + l.gap_y),
-                            upside_down: false,
-                            record: None,
-                        });
+                        places.push(Place { panel: panel_of(n), x: l.left + c as f32 * (p.width + l.gap_x), y: l.top + r as f32 * (p.height + l.gap_y), upside_down: false, record: None });
                     }
                 }
-                Sheet {
-                    w: l.paper_w,
-                    h: l.paper_h,
-                    places,
-                }
+                Sheet { w: l.paper_w, h: l.paper_h, places }
             };
             if p.kind == Kind::Label {
                 // Each panel can be its own label; cycle through them.
@@ -285,34 +107,15 @@ pub fn sheets(p: &Project) -> Vec<Sheet> {
         Kind::Banner => {
             // Sheets overlap by the printer margin at each join so nothing
             // is lost; trim and tape along the dashed join lines.
-            let b = p.banner.clone().unwrap_or(crate::model::BannerSetup {
-                sheets: (p.width / 10.5).ceil().max(1.0) as u32,
-                tall: false,
-            });
+            let b = p.banner.clone().unwrap_or(crate::model::BannerSetup { sheets: (p.width / 10.5).ceil().max(1.0) as u32, tall: false });
             let (seg, _) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
             let (sw, sh): (f32, f32) = if b.tall { (8.5, 11.0) } else { (11.0, 8.5) };
             let n = (p.width / seg).ceil().max(1.0) as usize;
             (0..n)
-                .map(|i| Sheet {
-                    w: sw,
-                    h: sh.max(p.height),
-                    places: vec![Place {
-                        panel: 0,
-                        x: crate::model::BANNER_MARGIN - i as f32 * seg,
-                        y: 0.0,
-                        upside_down: false,
-                        record: None,
-                    }],
-                })
+                .map(|i| Sheet { w: sw, h: sh.max(p.height), places: vec![Place { panel: 0, x: crate::model::BANNER_MARGIN - i as f32 * seg, y: 0.0, upside_down: false, record: None }] })
                 .collect()
         }
-        _ => (0..p.panels.len())
-            .map(|i| Sheet {
-                w: p.width,
-                h: p.height,
-                places: vec![one(i)],
-            })
-            .collect(),
+        _ => (0..p.panels.len()).map(|i| Sheet { w: p.width, h: p.height, places: vec![one(i)] }).collect(),
     }
 }
 
@@ -348,21 +151,11 @@ fn merged_sheets(p: &Project, o: &PrintOptions) -> Vec<Sheet> {
                 if !out.is_empty() {
                     slot = 0;
                 }
-                out.push(Sheet {
-                    w: grid.w,
-                    h: grid.h,
-                    places: Vec::new(),
-                });
+                out.push(Sheet { w: grid.w, h: grid.h, places: Vec::new() });
             }
             let s = slots[slot];
             if let Some(sheet) = out.last_mut() {
-                sheet.places.push(Place {
-                    panel: s.panel,
-                    x: s.x,
-                    y: s.y,
-                    upside_down: s.upside_down,
-                    record: Some(c.clone()),
-                });
+                sheet.places.push(Place { panel: s.panel, x: s.x, y: s.y, upside_down: s.upside_down, record: Some(c.clone()) });
             }
             slot += 1;
         }
@@ -370,61 +163,24 @@ fn merged_sheets(p: &Project, o: &PrintOptions) -> Vec<Sheet> {
     }
     o.merge
         .iter()
-        .flat_map(|c| {
-            base.iter().map(move |s| Sheet {
-                w: s.w,
-                h: s.h,
-                places: s
-                    .places
-                    .iter()
-                    .map(|pl| Place {
-                        panel: pl.panel,
-                        x: pl.x,
-                        y: pl.y,
-                        upside_down: pl.upside_down,
-                        record: Some(c.clone()),
-                    })
-                    .collect(),
-            })
-        })
+        .flat_map(|c| base.iter().map(move |s| Sheet { w: s.w, h: s.h, places: s.places.iter().map(|pl| Place { panel: pl.panel, x: pl.x, y: pl.y, upside_down: pl.upside_down, record: Some(c.clone()) }).collect() }))
         .collect()
 }
 
-pub fn render_sheet(
-    p: &Project,
-    sheet: &Sheet,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    ppi: f32,
-) -> Option<Pixmap> {
-    let mut out = Pixmap::new(
-        (sheet.w * ppi).round() as u32,
-        (sheet.h * ppi).round() as u32,
-    )?;
+pub fn render_sheet(p: &Project, sheet: &Sheet, fonts: &FontBook, pics: &PictureCache, ppi: f32) -> Option<Pixmap> {
+    let mut out = Pixmap::new((sheet.w * ppi).round() as u32, (sheet.h * ppi).round() as u32)?;
     out.fill(tiny_skia::Color::WHITE);
     let mut cache: Vec<Option<Pixmap>> = (0..p.panels.len()).map(|_| None).collect();
     for pl in &sheet.places {
         // A merged copy is drawn with that person's details filled in.
-        let merged = pl
-            .record
-            .as_ref()
-            .and_then(|c| render_panel(&crate::merge::fill(p, c), pl.panel, fonts, pics, ppi));
+        let merged = pl.record.as_ref().and_then(|c| render_panel(&crate::merge::fill(p, c), pl.panel, fonts, pics, ppi));
         if merged.is_none() && cache[pl.panel].is_none() {
             cache[pl.panel] = render_panel(p, pl.panel, fonts, pics, ppi);
         }
-        let Some(img) = merged.as_ref().or(cache[pl.panel].as_ref()) else {
-            continue;
-        };
+        let Some(img) = merged.as_ref().or(cache[pl.panel].as_ref()) else { continue };
         let (x, y) = (pl.x * ppi, pl.y * ppi);
         let t = if pl.upside_down {
-            Transform::from_row(
-                -1.0,
-                0.0,
-                0.0,
-                -1.0,
-                x + img.width() as f32,
-                y + img.height() as f32,
-            )
+            Transform::from_row(-1.0, 0.0, 0.0, -1.0, x + img.width() as f32, y + img.height() as f32)
         } else {
             Transform::from_translate(x, y)
         };
@@ -433,45 +189,23 @@ pub fn render_sheet(
     Some(out)
 }
 
-pub fn save_png(
-    p: &Project,
-    panel: usize,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    path: &Path,
-    ppi: f32,
-) -> Result<(), String> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("png")
-        .to_ascii_lowercase();
+pub fn save_png(p: &Project, panel: usize, fonts: &FontBook, pics: &PictureCache, path: &Path, ppi: f32) -> Result<(), String> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
     let bytes = picture_bytes(p, panel, fonts, pics, &ext, ppi)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// One panel as a picture file: PNG, or JPEG / BMP when `ext` asks for it.
-pub fn picture_bytes(
-    p: &Project,
-    panel: usize,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    ext: &str,
-    ppi: f32,
-) -> Result<Vec<u8>, String> {
+pub fn picture_bytes(p: &Project, panel: usize, fonts: &FontBook, pics: &PictureCache, ext: &str, ppi: f32) -> Result<Vec<u8>, String> {
     let pm = render_panel(p, panel, fonts, pics, ppi).ok_or("Nothing to save.")?;
     let rgba = crate::raster::pixmap_to_rgba(&pm);
     let img = image::RgbaImage::from_raw(pm.width(), pm.height(), rgba).ok_or("Picture error")?;
     let fmt = image::ImageFormat::from_extension(ext).unwrap_or(image::ImageFormat::Png);
     let mut out = std::io::Cursor::new(Vec::new());
     if fmt == image::ImageFormat::Jpeg || fmt == image::ImageFormat::Bmp {
-        image::DynamicImage::ImageRgba8(img)
-            .to_rgb8()
-            .write_to(&mut out, fmt)
-            .map_err(|e| e.to_string())?;
+        image::DynamicImage::ImageRgba8(img).to_rgb8().write_to(&mut out, fmt).map_err(|e| e.to_string())?;
     } else {
-        img.write_to(&mut out, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
+        img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     }
     Ok(out.into_inner())
 }
@@ -528,46 +262,24 @@ impl Default for PrintOptions {
 }
 
 /// A sheet as it will come out of the printer, with the options applied.
-pub fn finished_sheet(
-    p: &Project,
-    sheet: &Sheet,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    o: &PrintOptions,
-) -> Option<Pixmap> {
+pub fn finished_sheet(p: &Project, sheet: &Sheet, fonts: &FontBook, pics: &PictureCache, o: &PrintOptions) -> Option<Pixmap> {
     let mut pm = render_sheet(p, sheet, fonts, pics, o.dpi)?;
     if o.mirror || o.nudge != (0.0, 0.0) {
         let mut out = Pixmap::new(pm.width(), pm.height())?;
         out.fill(tiny_skia::Color::WHITE);
         let (nx, ny) = (o.nudge.0 * o.dpi, o.nudge.1 * o.dpi);
-        let t = if o.mirror {
-            Transform::from_row(-1.0, 0.0, 0.0, 1.0, pm.width() as f32 + nx, ny)
-        } else {
-            Transform::from_translate(nx, ny)
-        };
+        let t = if o.mirror { Transform::from_row(-1.0, 0.0, 0.0, 1.0, pm.width() as f32 + nx, ny) } else { Transform::from_translate(nx, ny) };
         out.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint::default(), t, None);
         pm = out;
     }
     if let Some(m) = o.fit_margin {
         let mpx = m * o.dpi;
-        let k = ((pm.width() as f32 - 2.0 * mpx) / pm.width() as f32)
-            .min((pm.height() as f32 - 2.0 * mpx) / pm.height() as f32)
-            .max(0.5);
+        let k = ((pm.width() as f32 - 2.0 * mpx) / pm.width() as f32).min((pm.height() as f32 - 2.0 * mpx) / pm.height() as f32).max(0.5);
         let mut out = Pixmap::new(pm.width(), pm.height())?;
         out.fill(tiny_skia::Color::WHITE);
         let ox = (pm.width() as f32 * (1.0 - k)) / 2.0;
         let oy = (pm.height() as f32 * (1.0 - k)) / 2.0;
-        out.draw_pixmap(
-            0,
-            0,
-            pm.as_ref(),
-            &PixmapPaint {
-                quality: tiny_skia::FilterQuality::Bilinear,
-                ..Default::default()
-            },
-            Transform::from_row(k, 0.0, 0.0, k, ox, oy),
-            None,
-        );
+        out.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, Transform::from_row(k, 0.0, 0.0, k, ox, oy), None);
         pm = out;
     }
     if o.cut_marks {
@@ -576,12 +288,7 @@ pub fn finished_sheet(
         for pl in &sheet.places {
             let (x0, y0) = (pl.x * o.dpi, pl.y * o.dpi);
             let (x1, y1) = (x0 + p.width * o.dpi, y0 + p.height * o.dpi);
-            for (x, y, dx, dy) in [
-                (x0, y0, -1.0, -1.0),
-                (x1, y0, 1.0, -1.0),
-                (x0, y1, -1.0, 1.0),
-                (x1, y1, 1.0, 1.0),
-            ] {
+            for (x, y, dx, dy) in [(x0, y0, -1.0, -1.0), (x1, y0, 1.0, -1.0), (x0, y1, -1.0, 1.0), (x1, y1, 1.0, 1.0)] {
                 pb.move_to(x + dx * 2.0, y);
                 pb.line_to(x + dx * len, y);
                 pb.move_to(x, y + dy * 2.0);
@@ -589,23 +296,8 @@ pub fn finished_sheet(
             }
         }
         if let Some(path) = pb.finish() {
-            let paint = tiny_skia::Paint {
-                shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
-                    120, 120, 120, 255,
-                )),
-                anti_alias: true,
-                ..Default::default()
-            };
-            pm.stroke_path(
-                &path,
-                &paint,
-                &tiny_skia::Stroke {
-                    width: 1.0,
-                    ..Default::default()
-                },
-                Transform::identity(),
-                None,
-            );
+            let paint = tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(120, 120, 120, 255)), anti_alias: true, ..Default::default() };
+            pm.stroke_path(&path, &paint, &tiny_skia::Stroke { width: 1.0, ..Default::default() }, Transform::identity(), None);
         }
     }
     if o.gray {
@@ -620,39 +312,18 @@ pub fn finished_sheet(
 }
 
 /// A PDF with one page per sheet, each page a picture of the sheet.
-pub fn save_pdf(
-    p: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    path: &Path,
-) -> Result<(), String> {
+pub fn save_pdf(p: &Project, fonts: &FontBook, pics: &PictureCache, path: &Path) -> Result<(), String> {
     save_pdf_with(p, fonts, pics, path, &PrintOptions::default())
 }
 
-pub fn save_pdf_with(
-    p: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    path: &Path,
-    o: &PrintOptions,
-) -> Result<(), String> {
+pub fn save_pdf_with(p: &Project, fonts: &FontBook, pics: &PictureCache, path: &Path, o: &PrintOptions) -> Result<(), String> {
     std::fs::write(path, pdf_bytes(p, fonts, pics, o)?).map_err(|e| e.to_string())
 }
 
 /// The PDF itself, for saving or downloading.
-pub fn pdf_bytes(
-    p: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    o: &PrintOptions,
-) -> Result<Vec<u8>, String> {
+pub fn pdf_bytes(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintOptions) -> Result<Vec<u8>, String> {
     let all = arranged_sheets(p, o);
-    let mut picked: Vec<&Sheet> = all
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| o.sheets.is_empty() || o.sheets.contains(i))
-        .map(|(_, s)| s)
-        .collect();
+    let mut picked: Vec<&Sheet> = all.iter().enumerate().filter(|(i, _)| o.sheets.is_empty() || o.sheets.contains(i)).map(|(_, s)| s).collect();
     if o.reverse {
         picked.reverse();
     }
@@ -669,32 +340,17 @@ pub fn pdf_bytes(
         next += 3;
         kids.push(page);
         let pm = finished_sheet(p, s, fonts, pics, o).ok_or("Couldn't draw the page.")?;
-        let rgb: Vec<u8> = pm
-            .data()
-            .chunks_exact(4)
-            .flat_map(|c| [c[0], c[1], c[2]])
-            .collect();
+        let rgb: Vec<u8> = pm.data().chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect();
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(&rgb).map_err(|e| e.to_string())?;
         let packed = z.finish().map_err(|e| e.to_string())?;
-        parts.push((
-            page,
-            img,
-            content,
-            s.w * 72.0,
-            s.h * 72.0,
-            pm.width(),
-            pm.height(),
-            packed,
-        ));
+        parts.push((page, img, content, s.w * 72.0, s.h * 72.0, pm.width(), pm.height(), packed));
     }
     if parts.is_empty() {
         return Err("No sheets were chosen to print.".into());
     }
     pdf.catalog(catalog).pages(tree);
-    pdf.pages(tree)
-        .kids(kids.iter().copied())
-        .count(kids.len() as i32);
+    pdf.pages(tree).kids(kids.iter().copied()).count(kids.len() as i32);
     for (page, img, content, w, h, iw, ih, packed) in parts {
         let mut pg = pdf.page(page);
         pg.media_box(Rect::new(0.0, 0.0, w, h));
@@ -725,11 +381,7 @@ pub fn printers() -> Vec<String> {
     {
         let out = std::process::Command::new("lpstat").arg("-e").output();
         if let Ok(o) = out {
-            return String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(|l| l.trim().to_string())
-                .filter(|l| !l.is_empty())
-                .collect();
+            return String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
         }
     }
     #[cfg(target_os = "windows")]
@@ -752,25 +404,10 @@ pub fn test_page() -> Project {
         p.panels[0].items.push(it);
     };
     for (k, inset) in [0.125f32, 0.25, 0.375, 0.5].iter().enumerate() {
-        let c = [
-            Rgba::hex("#d1495b"),
-            Rgba::hex("#f2b631"),
-            Rgba::hex("#2a9d8f"),
-            Rgba::hex("#2f8fd8"),
-        ][k];
-        add(
-            Frame::new(*inset, *inset, 8.5 - 2.0 * inset, 11.0 - 2.0 * inset),
-            Content::Shape {
-                outline: Outline::Rectangle,
-            },
-            c,
-        );
+        let c = [Rgba::hex("#d1495b"), Rgba::hex("#f2b631"), Rgba::hex("#2a9d8f"), Rgba::hex("#2f8fd8")][k];
+        add(Frame::new(*inset, *inset, 8.5 - 2.0 * inset, 11.0 - 2.0 * inset), Content::Shape { outline: Outline::Rectangle }, c);
     }
-    let look = TextLook {
-        size: 14.0,
-        align: Align::Center,
-        ..Default::default()
-    };
+    let look = TextLook { size: 14.0, align: Align::Center, ..Default::default() };
     add(
         Frame::new(1.0, 4.2, 6.5, 2.4),
         Content::Text {
@@ -786,53 +423,29 @@ pub fn test_page() -> Project {
 }
 
 /// Send to the printer with options; falls back to the PDF viewer.
-pub fn print_with(
-    p: &Project,
-    fonts: &FontBook,
-    pics: &PictureCache,
-    o: &PrintOptions,
-) -> Result<String, String> {
+pub fn print_with(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintOptions) -> Result<String, String> {
     // A browser can't reach the printer directly: hand over the PDF.
     #[cfg(target_arch = "wasm32")]
     {
-        crate::platform::save_file("PrintCraft printout.pdf", &[("PDF", &["pdf"])], |_| {
-            pdf_bytes(p, fonts, pics, o)
-        })?;
+        crate::platform::save_file("PrintCraft printout.pdf", &[("PDF", &["pdf"])], |_| pdf_bytes(p, fonts, pics, o))?;
         return Ok("Your printout was downloaded as a PDF. Open it and print from there.".into());
     }
     // Windows: straight to the printer; the PDF viewer is only a fallback.
     #[cfg(target_os = "windows")]
     let direct_failed = {
         let all = arranged_sheets(p, o);
-        let mut picked: Vec<&Sheet> = all
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| o.sheets.is_empty() || o.sheets.contains(i))
-            .map(|(_, s)| s)
-            .collect();
+        let mut picked: Vec<&Sheet> = all.iter().enumerate().filter(|(i, _)| o.sheets.is_empty() || o.sheets.contains(i)).map(|(_, s)| s).collect();
         if o.reverse {
             picked.reverse();
         }
-        match crate::winprint::print(&picked, o, "printout", |s, ppi| {
-            finished_sheet(
-                p,
-                s,
-                fonts,
-                pics,
-                &PrintOptions {
-                    dpi: ppi,
-                    ..o.clone()
-                },
-            )
-        }) {
+        match crate::winprint::print(&picked, o, "printout", |s, ppi| finished_sheet(p, s, fonts, pics, &PrintOptions { dpi: ppi, ..o.clone() })) {
             Ok(msg) => return Ok(msg),
             Err(e) => e,
         }
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let path: PathBuf =
-            std::env::temp_dir().join(format!("printcraft-print-{}.pdf", std::process::id()));
+        let path: PathBuf = std::env::temp_dir().join(format!("printcraft-print-{}.pdf", std::process::id()));
         save_pdf_with(p, fonts, pics, &path, o)?;
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
         {
@@ -842,50 +455,23 @@ pub fn print_with(
                 cmd.arg("-d").arg(pr);
             }
             if o.two_sided {
-                cmd.arg("-o").arg(if o.short_edge {
-                    "sides=two-sided-short-edge"
-                } else {
-                    "sides=two-sided-long-edge"
-                });
+                cmd.arg("-o").arg(if o.short_edge { "sides=two-sided-short-edge" } else { "sides=two-sided-long-edge" });
             }
             cmd.arg("-o").arg("fit-to-page=false");
-            if cmd
-                .arg(&path)
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-            {
-                return Ok(format!(
-                    "Sent to {}.",
-                    o.printer.clone().unwrap_or_else(|| "the printer".into())
-                ));
+            if cmd.arg(&path).status().map(|s| s.success()).unwrap_or(false) {
+                return Ok(format!("Sent to {}.", o.printer.clone().unwrap_or_else(|| "the printer".into())));
             }
-            let opener = if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
+            let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
             let _ = std::process::Command::new(opener).arg(&path).spawn();
             Ok("Your printout opened in the document viewer; print it from there.".into())
         }
         #[cfg(target_os = "windows")]
         {
             use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("cmd")
-                .args(["/C", "start", ""])
-                .arg(&path)
-                .creation_flags(0x0800_0000)
-                .spawn();
-            Ok(format!(
-                "{direct_failed} Your printout opened in the PDF viewer instead; print it from there."
-            ))
+            let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(&path).creation_flags(0x0800_0000).spawn();
+            Ok(format!("{direct_failed} Your printout opened in the PDF viewer instead; print it from there."))
         }
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "macos",
-            target_os = "freebsd",
-            target_os = "windows"
-        )))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "windows")))]
         {
             Ok(format!("Saved for printing at {}", path.display()))
         }
@@ -898,66 +484,29 @@ mod tests {
     use crate::settings::Contact;
 
     fn person(name: &str) -> Contact {
-        Contact {
-            name: name.into(),
-            street: "1 Main St".into(),
-            city: "Mesa".into(),
-            region: "AZ".into(),
-            postcode: "85201".into(),
-            ..Default::default()
-        }
+        Contact { name: name.into(), street: "1 Main St".into(), city: "Mesa".into(), region: "AZ".into(), postcode: "85201".into(), ..Default::default() }
     }
 
     #[test]
     fn labels_take_one_person_each() {
         let mut p = Project::new(Kind::Label, false);
         let look = crate::model::TextLook::default();
-        p.panels[0].items.push(crate::model::Item::new(
-            1,
-            crate::model::Frame::new(0.1, 0.1, 2.0, 0.8),
-            crate::model::Content::Text {
-                text: "«Address»".into(),
-                look,
-                shape: None,
-                fit: false,
-                runs: Vec::new(),
-            },
-        ));
+        p.panels[0].items.push(crate::model::Item::new(1, crate::model::Frame::new(0.1, 0.1, 2.0, 0.8), crate::model::Content::Text { text: "«Address»".into(), look, shape: None, fit: false, runs: Vec::new() }));
         let people: Vec<Contact> = (0..35).map(|i| person(&format!("Person {i}"))).collect();
         // 30 to a sheet, starting at the 3rd label: 28 on the first sheet, 7 on the second.
-        let o = PrintOptions {
-            merge: people,
-            start_at: 3,
-            ..Default::default()
-        };
+        let o = PrintOptions { merge: people, start_at: 3, ..Default::default() };
         let s = arranged_sheets(&p, &o);
         assert_eq!(s.len(), 2);
         assert_eq!((s[0].places.len(), s[1].places.len()), (28, 7));
-        assert_eq!(
-            s[1].places[0].record.as_ref().map(|c| c.name.as_str()),
-            Some("Person 28")
-        );
+        assert_eq!(s[1].places[0].record.as_ref().map(|c| c.name.as_str()), Some("Person 28"));
     }
 
     #[test]
     fn envelopes_print_once_per_person() {
         let mut p = Project::new(Kind::Envelope, true);
         let look = crate::model::TextLook::default();
-        p.panels[0].items.push(crate::model::Item::new(
-            1,
-            crate::model::Frame::new(4.0, 2.0, 4.0, 1.0),
-            crate::model::Content::Text {
-                text: "«Name»".into(),
-                look,
-                shape: None,
-                fit: false,
-                runs: Vec::new(),
-            },
-        ));
-        let o = PrintOptions {
-            merge: vec![person("A"), person("B"), person("C")],
-            ..Default::default()
-        };
+        p.panels[0].items.push(crate::model::Item::new(1, crate::model::Frame::new(4.0, 2.0, 4.0, 1.0), crate::model::Content::Text { text: "«Name»".into(), look, shape: None, fit: false, runs: Vec::new() }));
+        let o = PrintOptions { merge: vec![person("A"), person("B"), person("C")], ..Default::default() };
         assert_eq!(arranged_sheets(&p, &o).len(), 3);
         // Without merge fields, choosing people changes nothing.
         p.panels[0].items.clear();
@@ -971,10 +520,7 @@ mod tests {
             let s = sheets(&p);
             assert_eq!(s.len(), 2);
             let (w, h) = (s[0].w, s[0].h);
-            assert!(
-                (w.max(h) - 11.0).abs() < 1e-3 && (w.min(h) - 8.5).abs() < 1e-3,
-                "{w} × {h}"
-            );
+            assert!((w.max(h) - 11.0).abs() < 1e-3 && (w.min(h) - 8.5).abs() < 1e-3, "{w} × {h}");
             assert_eq!((s[0].places.len(), s[1].places.len()), (4, 2));
         }
     }

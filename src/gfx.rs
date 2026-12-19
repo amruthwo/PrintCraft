@@ -63,10 +63,7 @@ fn starting_note() -> Option<PathBuf> {
 
 /// The choice saved in Settings.
 pub fn saved() -> Mode {
-    file("graphics.txt")
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| Mode::parse(&s))
-        .unwrap_or(Mode::Auto)
+    file("graphics.txt").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| Mode::parse(&s)).unwrap_or(Mode::Auto)
 }
 
 pub fn save(mode: Mode) {
@@ -83,18 +80,10 @@ pub fn log(line: &str) {
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 64 * 1024)
         && let Ok(old) = std::fs::read_to_string(&p)
     {
-        let keep = old
-            .lines()
-            .skip(old.lines().count() / 2)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let keep = old.lines().skip(old.lines().count() / 2).collect::<Vec<_>>().join("\n");
         let _ = std::fs::write(&p, keep + "\n");
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&p)
-    {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
         let _ = writeln!(f, "[{}] {line}", crate::platform::now_ms() / 1000);
     }
 }
@@ -105,9 +94,7 @@ pub fn log_path() -> Option<PathBuf> {
 
 /// The last lines of startup.log, for problem reports.
 pub fn log_tail(lines: usize) -> String {
-    let text = file("startup.log")
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
+    let text = file("startup.log").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
 }
@@ -129,84 +116,50 @@ pub fn choose() -> Mode {
 
 /// Set up drawing for `mode`.
 pub fn configure(options: &mut eframe::NativeOptions, mode: Mode) {
-    let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup else {
-        return;
-    };
+    let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup else { return };
     if cfg!(target_os = "windows") {
-        setup.instance_descriptor.backends =
-            wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12 | wgpu::Backends::GL);
+        setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12 | wgpu::Backends::GL);
     }
     // Only ask for what the chip has (very old chips stop short of 8192).
     let base = setup.device_descriptor.clone();
     setup.device_descriptor = std::sync::Arc::new(move |adapter: &wgpu::Adapter| {
         let mut d = base(adapter);
-        d.required_limits.max_texture_dimension_2d = d
-            .required_limits
-            .max_texture_dimension_2d
-            .min(adapter.limits().max_texture_dimension_2d);
+        d.required_limits.max_texture_dimension_2d = d.required_limits.max_texture_dimension_2d.min(adapter.limits().max_texture_dimension_2d);
         d
     });
     if mode == Mode::Auto && !cfg!(target_os = "windows") {
         return;
     }
-    setup.native_adapter_selector = Some(std::sync::Arc::new(
-        move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
-            let usable: Vec<&wgpu::Adapter> = adapters
-                .iter()
-                .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
-                .collect();
-            let software = |a: &&wgpu::Adapter| a.get_info().device_type == wgpu::DeviceType::Cpu;
-            // Graphics chips first (Direct3D before OpenGL, as listed), software last.
-            let pick = match mode {
-                Mode::Auto => usable
-                    .iter()
-                    .find(|a| !software(a))
-                    .or_else(|| usable.iter().find(|a| software(a))),
-                Mode::Software => usable
-                    .iter()
-                    .find(|a| software(a))
-                    .or_else(|| usable.first()),
-            };
-            let list = adapters.iter().map(describe).collect::<Vec<_>>().join("; ");
-            match pick {
-                Some(a) => {
-                    log(&format!(
-                        "Drawing with {} ({} mode). Available: {list}",
-                        describe(a),
-                        mode.name()
-                    ));
-                    Ok((*a).clone())
-                }
-                None => {
-                    log(&format!(
-                        "No way to draw the window was found. Available: {list}"
-                    ));
-                    Err(format!(
-                        "No graphics adapter could draw the window ({list})"
-                    ))
-                }
+    setup.native_adapter_selector = Some(std::sync::Arc::new(move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
+        let usable: Vec<&wgpu::Adapter> = adapters.iter().filter(|a| surface.is_none_or(|s| a.is_surface_supported(s))).collect();
+        let software = |a: &&wgpu::Adapter| a.get_info().device_type == wgpu::DeviceType::Cpu;
+        // Graphics chips first (Direct3D before OpenGL, as listed), software last.
+        let pick = match mode {
+            Mode::Auto => usable.iter().find(|a| !software(a)).or_else(|| usable.iter().find(|a| software(a))),
+            Mode::Software => usable.iter().find(|a| software(a)).or_else(|| usable.first()),
+        };
+        let list = adapters.iter().map(describe).collect::<Vec<_>>().join("; ");
+        match pick {
+            Some(a) => {
+                log(&format!("Drawing with {} ({} mode). Available: {list}", describe(a), mode.name()));
+                Ok((*a).clone())
             }
-        },
-    ));
+            None => {
+                log(&format!("No way to draw the window was found. Available: {list}"));
+                Err(format!("No graphics adapter could draw the window ({list})"))
+            }
+        }
+    }));
 }
 
 fn describe(a: &wgpu::Adapter) -> String {
     let i = a.get_info();
-    format!(
-        "{} [{:?}, {:?}, driver {} {}]",
-        i.name, i.backend, i.device_type, i.driver, i.driver_info
-    )
+    format!("{} [{:?}, {:?}, driver {} {}]", i.name, i.backend, i.device_type, i.driver, i.driver_info)
 }
 
 /// Just before the window opens.
 pub fn starting(mode: Mode) {
-    log(&format!(
-        "PrintCraft {} starting on {} {}, {} drawing.",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        mode.name()
-    ));
+    log(&format!("PrintCraft {} starting on {} {}, {} drawing.", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, mode.name()));
     if let Some(p) = starting_note() {
         let _ = p.parent().map(std::fs::create_dir_all);
         let _ = std::fs::write(p, mode.name());
@@ -265,9 +218,7 @@ pub fn watch() -> Option<i32> {
         match child.try_wait() {
             Ok(Some(status)) => {
                 if note.exists() && !retried && saved() == Mode::Auto {
-                    log(&format!(
-                        "The window didn't appear ({status}); trying again with software drawing."
-                    ));
+                    log(&format!("The window didn't appear ({status}); trying again with software drawing."));
                     save(Mode::Software);
                     let _ = std::fs::remove_file(&note);
                     retried = true;
@@ -278,9 +229,7 @@ pub fn watch() -> Option<i32> {
                     continue;
                 }
                 if note.exists() {
-                    log(&format!(
-                        "The window didn't appear with software drawing either ({status})."
-                    ));
+                    log(&format!("The window didn't appear with software drawing either ({status})."));
                 }
                 return Some(status.code().unwrap_or(1));
             }

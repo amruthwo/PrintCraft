@@ -27,16 +27,7 @@ impl Contact {
             s.push('\n');
             s.push_str(&self.street);
         }
-        let line3 = format!(
-            "{} {} {}",
-            if self.city.is_empty() {
-                String::new()
-            } else {
-                format!("{},", self.city)
-            },
-            self.region,
-            self.postcode
-        );
+        let line3 = format!("{} {} {}", if self.city.is_empty() { String::new() } else { format!("{},", self.city) }, self.region, self.postcode);
         if !line3.trim().is_empty() {
             s.push('\n');
             s.push_str(line3.trim());
@@ -160,9 +151,7 @@ impl Settings {
     /// Settings are a small JSON file on the desktop (the browser version
     /// keeps them in the browser's storage for the site).
     pub fn load() -> Settings {
-        crate::platform::load_settings()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        crate::platform::load_settings().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
     pub fn save(&self) {
         if let Ok(b) = serde_json::to_vec_pretty(self) {
