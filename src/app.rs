@@ -509,6 +509,40 @@ impl App {
         }
     }
 
+    /// Something dragged in from another program (see drop.rs): real files
+    /// first, then the picture's own bytes, then its web address.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn add_dropped(&mut self, d: crate::drop::Dropped, ctx: &egui::Context) {
+        let files: Vec<PathBuf> = d.files.iter().filter(|f| f.is_file()).cloned().collect();
+        if !files.is_empty() {
+            for f in files {
+                self.add_file(f, ctx);
+            }
+            return;
+        }
+        if let Some((name, bytes)) = &d.picture
+            && crate::raster::decode_picture(bytes).is_some()
+        {
+            let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).trim();
+            self.add_picture_bytes(if stem.is_empty() { "Dropped picture" } else { stem }, bytes.clone(), "", ctx);
+            return;
+        }
+        for addr in d.picture_addresses() {
+            if addr.starts_with("data:") {
+                if let Some(bytes) = crate::drop::data_url_bytes(&addr).filter(|b| crate::raster::decode_picture(b).is_some()) {
+                    self.add_picture_bytes("Dropped picture", bytes, "", ctx);
+                    return;
+                }
+                continue;
+            }
+            let pic = crate::online::WebPicture { title: "Picture from the web".into(), thumb_url: addr.clone(), full_url: addr.clone(), credit: format!("From {addr}") };
+            self.notify("Getting the picture…", ctx);
+            self.online.fetch_picture(pic, ctx);
+            return;
+        }
+        self.notify("That couldn't be used as a picture. Try right-clicking it, choosing Copy Image, and pasting here.", ctx);
+    }
+
     /// Files chosen in a file window (the browser delivers them a moment
     /// after the choice).
     pub fn poll_picked(&mut self, ctx: &egui::Context) {

@@ -24,6 +24,8 @@ mod modern;
 mod cli;
 mod chrome;
 mod dialogs;
+#[cfg(not(target_arch = "wasm32"))]
+mod drop;
 mod export;
 mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +35,8 @@ mod icons;
 mod macopen;
 #[cfg(target_os = "windows")]
 mod winassoc;
+#[cfg(target_os = "windows")]
+mod windrop;
 #[cfg(target_os = "windows")]
 mod winprint;
 mod kinds;
@@ -417,6 +421,11 @@ impl Shell {
         let icon = load(include_bytes!("../assets/icon_light.png"), "app-icon");
         #[cfg(target_os = "macos")]
         macopen::set_context(&cc.egui_ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        drop::set_context(&cc.egui_ctx);
+        // Windows: our own drop target, which also takes pictures from web browsers.
+        #[cfg(target_os = "windows")]
+        windrop::install(cc);
         Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
     }
 
@@ -446,11 +455,19 @@ impl Shell {
             }
             self.app.add_file(path, ctx);
         }
+        // Drags our own drop code understood (pictures from web browsers…)
+        for d in crate::drop::take() {
+            self.app.add_dropped(d, ctx);
+        }
         self.drop_hint(ctx);
     }
 
     fn drop_hint(&self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.raw.hovered_files.is_empty()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let ours = crate::drop::hovering();
+        #[cfg(target_arch = "wasm32")]
+        let ours = false;
+        if ours || !ctx.input(|i| i.raw.hovered_files.is_empty()) {
             let pal = theme::palette(self.app.settings.look);
             egui::Area::new(egui::Id::unique("drop-hint")).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ctx, |ui| {
                 egui::Frame::new().fill(pal.accent).corner_radius(14.0).inner_margin(egui::Margin::symmetric(26, 18)).show(ui, |ui| {
