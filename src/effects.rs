@@ -109,7 +109,13 @@ pub const SHADOW_BLUR: [f32; 3] = [0.0, 0.03, 0.06];
 /// Extra blur in screen pixels added to any soft shadow.
 pub const SHADOW_BLUR_EXTRA_PX: f32 = 4.0;
 /// Glow reach, as a share of the item's size (counted on both sides).
-pub const GLOW_SPREAD: [f32; 3] = [0.04, 0.135, 0.23];
+/// From nothing at the far left, so the lowest settings can be very slight.
+pub const GLOW_SPREAD: [f32; 3] = [0.0, 0.135, 0.23];
+/// A glow is drawn this many times stronger than a plain blur would be...
+pub const GLOW_STRENGTH: f32 = 3.0;
+/// ...reached at this slider position; below it the glow fades out, to
+/// none at the far left.
+pub const GLOW_FULL_FROM: f32 = 0.3;
 
 /// Settings a new shadow starts with.
 pub const SHADOW_START_DISTANCE: f32 = 0.08;
@@ -137,6 +143,11 @@ pub fn shadow_blur(softness: f32, size: f32) -> f32 {
         return 0.0;
     }
     slider(softness, SHADOW_BLUR) * size + SHADOW_BLUR_EXTRA_PX / 96.0
+}
+
+/// How strong a glow is drawn for a size slider position.
+pub fn glow_strength(t: f32) -> f32 {
+    GLOW_STRENGTH * (t / GLOW_FULL_FROM).clamp(0.0, 1.0)
 }
 
 /// How far a glow reaches past the item (inches).

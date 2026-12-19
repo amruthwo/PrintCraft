@@ -433,11 +433,13 @@ pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &Pict
         Content::Border { style } => draw_border(&mut pm, *style, item, (pad, pad, w, h), ppi),
     }
     draw_frame(&mut pm, item, pad, w, h, ppi);
-    if let Some(g) = item.glow {
+    if let Some(g) = item.glow
+        && crate::effects::glow_strength(item.glow_size) > 0.0
+    {
         // The glow reaches glow_reach() past the edge; a blur of half that
         // spreads it there.
         let reach = crate::effects::glow_reach(item.glow_size, size) * ppi;
-        add_halo(&mut pm, g, 0.0, 0.0, (reach / 2.0).max(1.0), 3.0);
+        add_halo(&mut pm, g, 0.0, 0.0, (reach / 2.0).max(1.0), crate::effects::glow_strength(item.glow_size));
     }
     if let Some(s) = &item.shadow {
         let (dx, dy, blur) = shadow_geometry(item, s);
@@ -1965,4 +1967,43 @@ pub fn draw_ornament(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f
             fill(pm, band, accent);
         }
     }
+}
+
+/// For looking at the glow by eye: GLOW_OUT=<file.png> cargo test
+/// glow_strip -- --ignored. The sample headline with a gold glow at slider
+/// positions 0, 5, 10, 20, 30, 50 and 100%, top to bottom.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn glow_strip() {
+    let Ok(out) = std::env::var("GLOW_OUT") else { return };
+    let fonts = FontBook::new();
+    for _ in 0..100 {
+        if !fonts.scanning() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let pics = PictureCache::default();
+    let p = crate::sample::poster();
+    let base = p.panels[0].items.iter().find(|i| matches!(i.content, Content::Headline { .. })).expect("a headline").clone();
+    let ppi = 60.0;
+    let rows: Vec<Pixmap> = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0]
+        .iter()
+        .filter_map(|t| {
+            let mut it = base.clone();
+            it.glow = Some(Rgba::hex("#f2b631"));
+            it.glow_size = *t;
+            render_item(&it, &p, &fonts, &pics, ppi).map(|r| r.pixmap)
+        })
+        .collect();
+    let (w, h) = (rows.iter().map(|r| r.width()).max().unwrap_or(1), rows.iter().map(|r| r.height()).sum::<u32>());
+    let mut sheet = Pixmap::new(w, h).unwrap();
+    sheet.fill(Color::WHITE);
+    let mut y = 0;
+    for r in &rows {
+        sheet.draw_pixmap(((w - r.width()) / 2) as i32, y as i32, r.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        y += r.height();
+    }
+    sheet.save_png(out).unwrap();
 }
