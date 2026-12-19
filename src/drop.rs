@@ -25,11 +25,27 @@ pub struct Dropped {
     pub url: Option<String>,
     /// Plain words (dragged from a web page, a document, an email…).
     pub text: Option<String>,
+    /// Where it was let go, in the window's own units from its top-left
+    /// corner (as the desktop counts them, before PrintCraft's zoom).
+    pub at: Option<(f32, f32)>,
 }
 
 impl Dropped {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.picture.is_none() && self.html.is_none() && self.url.is_none() && self.text.is_none()
+    }
+
+    /// Could this be a single picture (rather than projects, several files
+    /// or words)? Only then is dropping it onto a picture a swap.
+    pub fn maybe_one_picture(&self) -> bool {
+        match self.files.as_slice() {
+            [] => self.picture.is_some() || !self.picture_addresses().is_empty(),
+            [one] => {
+                let ext = one.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                ext != "pcraft" && crate::kinds::Kind::from_legacy_extension(&ext).is_none()
+            }
+            _ => false,
+        }
     }
 
     /// Picture addresses worth trying, best first: the picture tag's source,

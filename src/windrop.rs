@@ -9,7 +9,9 @@
 use crate::drop::Dropped;
 use std::cell::Cell;
 use std::path::PathBuf;
-use windows::Win32::Foundation::{HGLOBAL, HWND, POINTL};
+use windows::Win32::Foundation::{HGLOBAL, HWND, POINT, POINTL};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL, TYMED_ISTREAM};
 use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
@@ -177,6 +179,8 @@ fn collect(data: &IDataObject, f: &Formats) -> Dropped {
 struct Target {
     formats: Formats,
     accept: Cell<bool>,
+    /// Our window (as a number, to turn drop points into its own units).
+    hwnd: isize,
 }
 
 impl Target {
@@ -185,6 +189,21 @@ impl Target {
             let fe = format(cf, -1, (TYMED_HGLOBAL.0 | TYMED_ISTREAM.0) as u32);
             unsafe { data.QueryGetData(&fe) }.is_ok()
         })
+    }
+    /// A screen point (pixels) as a point in the window, in its own units.
+    fn in_window(&self, pt: &POINTL) -> Option<(f32, f32)> {
+        if self.hwnd == 0 {
+            return None;
+        }
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut p = POINT { x: pt.x, y: pt.y };
+        unsafe {
+            if !ScreenToClient(hwnd, &mut p).as_bool() {
+                return None;
+            }
+            let scale = GetDpiForWindow(hwnd).max(1) as f32 / 96.0;
+            Some((p.x as f32 / scale, p.y as f32 / scale))
+        }
     }
     fn effect(&self, out: *mut DROPEFFECT) {
         if !out.is_null() {
@@ -209,9 +228,10 @@ impl IDropTarget_Impl for Target_Impl {
         crate::drop::set_hover(false);
         Ok(())
     }
-    fn Drop(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, _pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+    fn Drop(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         self.effect(effect);
-        let got = data.as_ref().map(|d| collect(d, &self.formats)).unwrap_or_default();
+        let mut got = data.as_ref().map(|d| collect(d, &self.formats)).unwrap_or_default();
+        got.at = self.in_window(pt);
         crate::drop::push(got);
         Ok(())
     }
@@ -224,7 +244,7 @@ pub fn install(cc: &eframe::CreationContext<'_>) {
     let Ok(handle) = cc.window_handle() else { return };
     let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
     let hwnd = HWND(h.hwnd.get() as *mut _);
-    let target: IDropTarget = Target { formats: Formats::get(), accept: Cell::new(false) }.into();
+    let target: IDropTarget = Target { formats: Formats::get(), accept: Cell::new(false), hwnd: hwnd.0 as isize }.into();
     unsafe {
         let _ = RevokeDragDrop(hwnd);
         match RegisterDragDrop(hwnd, &target) {
@@ -276,7 +296,7 @@ mod tests {
         put(&obj, f.html, -1, b"Version:0.9\r\n<img src=\"https://example.com/kitten.png\">");
         put(&obj, f.url, -1, &wide_bytes("https://example.com/kitten.png"));
 
-        let target: IDropTarget = Target { formats: f, accept: Cell::new(false) }.into();
+        let target: IDropTarget = Target { formats: f, accept: Cell::new(false), hwnd: 0 }.into();
         let mut effect = DROPEFFECT_NONE;
         unsafe {
             target.DragEnter(&obj, MODIFIERKEYS_FLAGS(0), POINTL::default(), &mut effect).unwrap();

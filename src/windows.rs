@@ -107,6 +107,36 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             });
         }
         Dialog::Settings => settings(ctx, app, &mut open),
+        #[cfg(not(target_arch = "wasm32"))]
+        Dialog::DropOnPicture { drop, target, at, remember } => {
+            let mut choice = None;
+            window("Picture dropped on a picture").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+                ui.label("You let go of a picture on top of one that's already on the page.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let big = egui::vec2(170.0, 34.0);
+                    if ui.add(egui::Button::new(RichText::new("Swap pictures").strong()).min_size(big)).on_hover_text("The new picture takes the old one's place and size, keeping its frame, shadow and turn.").clicked() {
+                        choice = Some(crate::model::DropOnPicture::Swap);
+                    }
+                    if ui.add(egui::Button::new("Add it separately").min_size(big)).on_hover_text("Both pictures stay; the new one goes on top, where you let go.").clicked() {
+                        choice = Some(crate::model::DropOnPicture::Add);
+                    }
+                });
+                ui.add_space(8.0);
+                ui.checkbox(remember, "Do this every time in this design");
+                hint(ui, "You can change this later in Settings, under Pictures.");
+            });
+            if let Some(c) = choice {
+                if *remember {
+                    app.doc.drop_on_picture = Some(c);
+                    app.dirty = true;
+                }
+                let d = std::mem::take(&mut **drop);
+                let swap = (c == crate::model::DropOnPicture::Swap).then_some(*target);
+                app.finish_drop(d, *at, swap, ctx);
+                close = true;
+            }
+        }
         Dialog::RenameTab { index, name } | Dialog::RenamePage { index, name } => {
             let page = matches!(d, Dialog::RenamePage { .. });
             let (index, name) = match d {
@@ -472,6 +502,21 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                                 }
                             }
                         });
+                        if desktop {
+                            card(ui, "Dropping a picture onto a picture", "When you drag a picture onto one already on the page. This choice is saved with the design that's open now.", |ui| {
+                                use crate::model::DropOnPicture;
+                                let mut c = app.doc.drop_on_picture;
+                                ui.radio_value(&mut c, None, "Ask each time");
+                                ui.add_space(4.0);
+                                ui.radio_value(&mut c, Some(DropOnPicture::Swap), "Swap pictures: the new one takes the old one's place");
+                                ui.add_space(4.0);
+                                ui.radio_value(&mut c, Some(DropOnPicture::Add), "Add it separately, where I let go");
+                                if c != app.doc.drop_on_picture {
+                                    app.doc.drop_on_picture = c;
+                                    app.dirty = true;
+                                }
+                            });
+                        }
                         card(ui, "AI pictures", "Tools > AI Pictures draws a picture from a description. It needs a key from one of these services.", |ui| {
                             ui.horizontal(|ui| {
                                 changed |= ui.radio_value(&mut s.ai_provider, String::new(), "Google Gemini").changed();

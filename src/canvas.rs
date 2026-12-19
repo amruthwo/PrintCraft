@@ -52,6 +52,23 @@ fn hit(item: &Item, p: (f32, f32)) -> bool {
     x >= f.x - slack && x <= f.x + f.w + slack && y >= f.y - slack && y <= f.y + f.h + slack
 }
 
+/// Where on the open page a window point (egui points) falls, and the
+/// topmost picture there, if any. None when it's off the page. Uses where
+/// the canvas last drew the page.
+pub fn drop_spot(ctx: &egui::Context, app: &App, p: Pos2) -> Option<((f32, f32), Option<u64>)> {
+    let (scale, origin, panel, active): (f32, Pos2, usize, usize) = ctx.data(|d| d.get_temp(egui::Id::new("canvas-memo")))?;
+    if panel != app.panel || active != app.active || scale <= 0.0 {
+        return None;
+    }
+    let v = View { origin, scale };
+    let (x, y) = v.to_page(p);
+    if x < 0.0 || y < 0.0 || x > app.doc.width || y > app.doc.height {
+        return None;
+    }
+    let under = app.page().items.iter().rev().find(|it| !it.locked && hit(it, (x, y)) && matches!(it.content, Content::Picture { .. })).map(|it| it.id);
+    Some(((x, y), under))
+}
+
 fn handles(f: Frame) -> [(f32, f32); 8] {
     let (x0, y0, x1, y1) = (f.x, f.y, f.x + f.w, f.y + f.h);
     let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);

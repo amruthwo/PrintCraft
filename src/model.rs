@@ -655,6 +655,18 @@ pub struct Project {
     pub sheet: Option<SheetLayout>,
     #[serde(default)]
     pub banner: Option<BannerSetup>,
+    /// What a picture dropped onto another picture does in this design;
+    /// None asks each time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_on_picture: Option<DropOnPicture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DropOnPicture {
+    /// The new picture takes the old one's place.
+    Swap,
+    /// The new picture goes on top, where it was let go.
+    Add,
 }
 
 impl Project {
@@ -668,7 +680,7 @@ impl Project {
             .iter()
             .map(|n| Panel { name: (*n).into(), background: Rgba::WHITE, items: Vec::new(), pattern: 0, pattern_color: pattern_ink(), pattern_scale: 1.0, guides: Vec::new() })
             .collect();
-        let mut p = Self { format: 1, kind, width: w, height: h, landscape, panels, assets: BTreeMap::new(), next_id: 1, notes: Vec::new(), sheet: None, banner: None };
+        let mut p = Self { format: 1, kind, width: w, height: h, landscape, panels, assets: BTreeMap::new(), next_id: 1, notes: Vec::new(), sheet: None, banner: None, drop_on_picture: None };
         if kind == Kind::Banner {
             p.set_banner(BannerSetup { sheets: 4, tall: false });
         }

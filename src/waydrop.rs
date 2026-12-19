@@ -39,6 +39,8 @@ struct State {
     devices: Vec<DataDevice>,
     /// Our window's surface; drags over other windows of ours are ignored.
     ours: ObjectId,
+    /// Where the drag was last seen over our window (its own units).
+    at: Option<(f32, f32)>,
 }
 
 impl State {
@@ -111,7 +113,8 @@ fn uri_list(list: &str, d: &mut Dropped) {
 }
 
 impl DataDeviceHandler for State {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, _x: f64, _y: f64, _surface: &WlSurface) {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, x: f64, y: f64, _surface: &WlSurface) {
+        self.at = Some((x as f32, y as f32));
         self.accept(device);
     }
 
@@ -119,7 +122,8 @@ impl DataDeviceHandler for State {
         crate::drop::set_hover(false);
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, _x: f64, _y: f64) {
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, x: f64, y: f64) {
+        self.at = Some((x as f32, y as f32));
         self.accept(device);
     }
 
@@ -184,6 +188,7 @@ impl DataDeviceHandler for State {
                 }
             }
         }
+        d.at = self.at.take().or(Some((offer.x as f32, offer.y as f32)));
         offer.finish();
         offer.destroy();
         crate::drop::push(d);
@@ -252,7 +257,7 @@ pub fn install(cc: &eframe::CreationContext<'_>) {
             let Ok(ours) = (unsafe { ObjectId::from_ptr(WlSurface::interface(), surface_ptr as *mut _) }) else { return };
             let seats = SeatState::new(&globals, &qh);
             let devices = seats.seats().map(|s| manager.get_data_device(&qh, &s)).collect();
-            let mut state = State { registry: RegistryState::new(&globals), seats, manager, devices, ours };
+            let mut state = State { registry: RegistryState::new(&globals), seats, manager, devices, ours, at: None };
             crate::gfx::log("Drag and drop: ready for files and pictures from web browsers.");
             while queue.blocking_dispatch(&mut state).is_ok() {}
         })

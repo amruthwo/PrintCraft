@@ -448,20 +448,32 @@ impl Shell {
     /// projects open in a tab.
     #[cfg(not(target_arch = "wasm32"))]
     fn dropped(&mut self, ctx: &egui::Context) {
+        // Files through winit's own drop handling (Mac and X11), placed where
+        // the mouse is.
         let files = ctx.input(|i| i.raw.dropped_files.clone());
-        for f in files {
-            let path = f.path().to_path_buf();
-            if path.as_os_str().is_empty() {
-                if let Ok(bytes) = f.bytes() {
-                    self.app.add_picture_bytes("Dropped picture", bytes, "", ctx);
+        if !files.is_empty() {
+            let mut d = crate::drop::Dropped::default();
+            for f in files {
+                let path = f.path().to_path_buf();
+                if !path.as_os_str().is_empty() {
+                    d.files.push(path);
+                } else if let Ok(bytes) = f.bytes() {
+                    d.picture = Some(("Dropped picture".into(), bytes.to_vec()));
                 }
-                continue;
             }
-            self.app.add_file(path, ctx);
+            let spot = ctx.input(|i| i.pointer.latest_pos()).and_then(|p| crate::canvas::drop_spot(ctx, &self.app, p));
+            self.app.drop_at(d, spot, ctx);
         }
-        // Drags our own drop code understood (pictures from web browsers…)
+        // Drags our own drop code understood (pictures from web browsers…),
+        // placed where they were let go.
         for d in crate::drop::take() {
-            self.app.add_dropped(d, ctx);
+            let spot = d.at.and_then(|(x, y)| {
+                // window units -> egui points (PrintCraft's own zoom)
+                let native = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
+                let k = native / ctx.pixels_per_point();
+                crate::canvas::drop_spot(ctx, &self.app, egui::pos2(x * k, y * k))
+            });
+            self.app.drop_at(d, spot, ctx);
         }
         self.drop_hint(ctx);
     }

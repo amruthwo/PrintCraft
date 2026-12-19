@@ -170,6 +170,9 @@ pub enum Dialog {
     Signature(Box<crate::windows::SignatureState>),
     Ai(Box<crate::windows::AiState>),
     PrintPro(Box<crate::windows::PrintState>),
+    /// A picture was dropped onto another: swap them, or add it?
+    #[cfg(not(target_arch = "wasm32"))]
+    DropOnPicture { drop: Box<crate::drop::Dropped>, target: u64, at: Option<(f32, f32)>, remember: bool },
 }
 
 impl Dialog {
@@ -408,7 +411,12 @@ fn drain_online(app: &mut App, dialogs: &mut [Dialog], ctx: &egui::Context) {
                     }
                     app.add_picture_bytes(&pic.title, bytes, &pic.credit, ctx)
                 }
-                Err(e) => app.notify(e, ctx),
+                Err(e) => {
+                    // a drop's spot or swap shouldn't catch the next picture
+                    app.place_at = None;
+                    app.replace_target = None;
+                    app.notify(e, ctx)
+                }
             },
             Reply::Fonts(r) => {
                 for d in dialogs.iter_mut() {

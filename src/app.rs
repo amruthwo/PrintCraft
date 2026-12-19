@@ -261,6 +261,9 @@ pub struct App {
     pub report_shot: std::sync::Arc<std::sync::Mutex<Option<eframe::egui::ColorImage>>>,
     /// Replace Picture: the next picture added goes into this item instead.
     pub replace_target: Option<u64>,
+    /// Where on the page the next new item goes (its middle, in inches):
+    /// where a drag was let go. None puts it in the middle of the page.
+    pub place_at: Option<(f32, f32)>,
     /// Small pictures of the ready-made designs, made when first shown.
     pub design_thumbs: HashMap<String, egui::TextureHandle>,
 }
@@ -344,6 +347,7 @@ impl App {
             report_stage: 0,
             report_shot: Default::default(),
             replace_target: None,
+            place_at: None,
             design_thumbs: HashMap::new(),
         };
         app.tabs.push(app.stash());
@@ -383,6 +387,15 @@ impl App {
                 Ok(v) if v.starts_with("settings") => {
                     app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
                     app.dialogs.push(Dialog::Settings);
+                }
+                // a picture dropped onto a picture (the swap-or-add window)
+                #[cfg(not(target_arch = "wasm32"))]
+                Ok("drop-choice") => {
+                    app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", ctx);
+                    if let Some(id) = app.first_selected().map(|i| i.id) {
+                        let d = crate::drop::Dropped { url: Some("https://example.com/picture.png".into()), ..Default::default() };
+                        app.dialogs.push(Dialog::DropOnPicture { drop: Box::new(d), target: id, at: None, remember: false });
+                    }
                 }
                 Ok("new-calendar") => {
                     let mut d = Dialog::new_project();
@@ -505,6 +518,43 @@ impl App {
             Want::Picture | Want::Any => {
                 let name = f.stem();
                 self.add_picture_bytes(&name, f.bytes, "", ctx);
+            }
+        }
+    }
+
+    /// A drop let go at `spot` (a point on the open page and the picture
+    /// under it, from canvas::drop_spot). A single picture dropped onto a
+    /// picture swaps it or is added, as this design says or as asked.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drop_at(&mut self, d: crate::drop::Dropped, spot: Option<((f32, f32), Option<u64>)>, ctx: &egui::Context) {
+        let at = spot.map(|s| s.0);
+        let onto = spot.and_then(|s| s.1).filter(|_| d.maybe_one_picture());
+        match (onto, self.doc.drop_on_picture) {
+            (Some(target), Some(crate::model::DropOnPicture::Swap)) => self.finish_drop(d, at, Some(target), ctx),
+            (Some(target), None) => {
+                self.dialogs.push(Dialog::DropOnPicture { drop: Box::new(d), target, at, remember: false });
+            }
+            _ => self.finish_drop(d, at, None, ctx),
+        }
+    }
+
+    /// Adds a drop at `at`, or swaps it into `swap`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn finish_drop(&mut self, d: crate::drop::Dropped, at: Option<(f32, f32)>, swap: Option<u64>, ctx: &egui::Context) {
+        let busy = self.online.busy;
+        match swap.filter(|t| self.item(*t).is_some()) {
+            Some(t) => {
+                self.selected = vec![t];
+                self.replace_target = Some(t);
+            }
+            None => self.place_at = at,
+        }
+        self.add_dropped(d, ctx);
+        // Not waiting on a download: don't leave these for something later.
+        if busy || !self.online.busy {
+            self.place_at = None;
+            if swap.is_some() {
+                self.replace_target = None;
             }
         }
     }
@@ -858,7 +908,12 @@ impl App {
         let id = self.doc.fresh_id();
         let (pw, ph) = (self.doc.width, self.doc.height);
         let (w, h) = (w.min(pw * 0.95), h.min(ph * 0.95));
-        let item = Item::new(id, Frame::new((pw - w) / 2.0, (ph - h) / 2.0, w, h), content);
+        let (x, y) = match self.place_at.take() {
+            // centred where it was let go, but kept on the page
+            Some((cx, cy)) => ((cx - w / 2.0).clamp(0.0, pw - w), (cy - h / 2.0).clamp(0.0, ph - h)),
+            None => ((pw - w) / 2.0, (ph - h) / 2.0),
+        };
+        let item = Item::new(id, Frame::new(x, y, w, h), content);
         self.page_mut().items.push(item);
         self.selected = vec![id];
         id
@@ -1667,4 +1722,83 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drop_tests {
+    use super::*;
+    use crate::drop::Dropped;
+    use crate::model::DropOnPicture;
+
+    fn app_with_picture() -> (App, egui::Context, u64) {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Some(PathBuf::from("unused.png")), None);
+        app.doc = Project::new(Kind::Sign, false);
+        app.add_picture_bytes("Old", crate::sample::test_photo(), "", &ctx);
+        let id = app.first_selected().unwrap().id;
+        (app, ctx, id)
+    }
+
+    fn pictures(app: &App) -> Vec<&Item> {
+        app.page().items.iter().filter(|i| matches!(i.content, Content::Picture { .. })).collect()
+    }
+
+    fn photo() -> Dropped {
+        Dropped { picture: Some(("new.png".into(), crate::sample::test_photo())), ..Default::default() }
+    }
+
+    #[test]
+    fn dropped_picture_lands_where_let_go() {
+        let (mut app, ctx, _) = app_with_picture();
+        app.drop_at(photo(), Some(((2.0, 3.0), None)), &ctx);
+        let p = pictures(&app);
+        assert_eq!(p.len(), 2);
+        let c = p[1].frame.center();
+        assert!((c.0 - 2.0).abs() < 0.01 && (c.1 - 3.0).abs() < 0.01, "centred on the drop point, got {c:?}");
+        // near the edge it's kept on the page
+        app.drop_at(photo(), Some(((0.1, 0.1), None)), &ctx);
+        let f = pictures(&app)[2].frame;
+        assert!(f.x >= 0.0 && f.y >= 0.0);
+        assert!(app.place_at.is_none());
+    }
+
+    #[test]
+    fn dropping_on_a_picture_asks_swaps_or_adds() {
+        let (mut app, ctx, id) = app_with_picture();
+        let at = Some((app.doc.width / 2.0, app.doc.height / 2.0));
+        let old_asset = match pictures(&app)[0].content { Content::Picture { asset } => asset, _ => unreachable!() };
+        // not decided: asks, and nothing changes yet
+        app.drop_at(photo(), Some((at.unwrap(), Some(id))), &ctx);
+        assert!(matches!(app.dialogs.last(), Some(Dialog::DropOnPicture { target, .. }) if *target == id));
+        assert_eq!(pictures(&app).len(), 1);
+        app.dialogs.clear();
+        // swap: same item, new picture
+        app.doc.drop_on_picture = Some(DropOnPicture::Swap);
+        app.drop_at(photo(), Some((at.unwrap(), Some(id))), &ctx);
+        let p = pictures(&app);
+        assert_eq!(p.len(), 1);
+        assert!(matches!(p[0].content, Content::Picture { asset } if asset != old_asset));
+        assert!(app.replace_target.is_none());
+        // add: a second picture
+        app.doc.drop_on_picture = Some(DropOnPicture::Add);
+        app.drop_at(photo(), Some((at.unwrap(), Some(id))), &ctx);
+        assert_eq!(pictures(&app).len(), 2);
+        // several files are never a swap, and nothing is asked
+        app.doc.drop_on_picture = None;
+        let many = Dropped { files: vec!["a.png".into(), "b.png".into()], ..Default::default() };
+        app.drop_at(many, Some((at.unwrap(), Some(id))), &ctx);
+        assert!(app.dialogs.is_empty());
+    }
+
+    #[test]
+    fn the_choice_is_saved_with_the_design() {
+        let mut p = Project::new(Kind::Sign, false);
+        let plain = serde_json::to_string(&p).unwrap();
+        assert!(!plain.contains("drop_on_picture"), "left out when not chosen");
+        p.drop_on_picture = Some(DropOnPicture::Swap);
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back.drop_on_picture, Some(DropOnPicture::Swap));
+        let old: Project = serde_json::from_str(&plain).unwrap();
+        assert_eq!(old.drop_on_picture, None);
+    }
 }
