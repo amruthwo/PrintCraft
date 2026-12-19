@@ -1,6 +1,6 @@
 [package]
 name = "printcraft"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "PrintCraft: make greeting cards, signs, banners, labels and more, then print them at home"
 readme = "README.md"
