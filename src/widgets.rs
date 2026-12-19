@@ -292,14 +292,23 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     resp
 }
 
-/// A rounded search box with a magnifier.
+/// A search box: a grey pill with a magnifier (Gestalt's search field),
+/// outlined in the accent while typing.
 pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let pal = theme::palette(look(ui));
-    let r = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(width - 36.0).margin(egui::Margin { left: 32, right: 10, top: 6, bottom: 6 }));
-    let glass = egui::Rect::from_center_size(r.rect.left_center() + vec2(17.0, 0.0), Vec2::splat(14.0));
-    ui.painter().circle_stroke(glass.center() - vec2(1.5, 1.5), 5.0, Stroke::new(1.6, pal.muted));
-    ui.painter().line_segment([glass.center() + vec2(2.0, 2.0), glass.center() + vec2(6.0, 6.0)], Stroke::new(1.8, pal.muted));
-    r
+    let t = theme::tones(look(ui));
+    let (pill, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    let id = ui.make_persistent_id(("search", hint));
+    let typing = ui.ctx().memory(|m| m.has_focus(id));
+    ui.painter().rect_filled(pill, CornerRadius::same(18), t.button);
+    if typing {
+        ui.painter().rect_stroke(pill, CornerRadius::same(18), Stroke::new(1.5, pal.accent), egui::StrokeKind::Inside);
+    }
+    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(pill.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0)), crate::icons::Icon::Search, pal.muted);
+    let field = Rect::from_min_max(egui::pos2(pill.left() + 38.0, pill.top() + 4.0), egui::pos2(pill.right() - 14.0, pill.bottom() - 4.0));
+    let r = ui.put(field, egui::TextEdit::singleline(text).id(id).hint_text(hint).frame(egui::Frame::NONE).vertical_align(egui::Align::Center));
+    // the whole pill takes clicks into the field
+    r.with_new_rect(pill)
 }
 
 /// A colour to pick: a round swatch, ringed when chosen.
@@ -374,15 +383,27 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
     resp
 }
 
-/// A small square toggle showing an icon (alignment and the like): the
-/// accent when on, a grey wash on hover.
-pub fn icon_toggle(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &str) -> Response {
+/// What a toggle shows: an icon or a few letters.
+pub enum Face<'a> {
+    Icon(crate::icons::Icon),
+    Text(RichText),
+    #[allow(dead_code)]
+    Words(&'a str),
+}
+
+/// A toggle inside a grey pill group (Bold, alignment...): filled with the
+/// text colour and drawn in the panel colour when on, as in Gestalt.
+pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
-    let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
     let enabled = ui.is_enabled();
+    let width = match &face {
+        Face::Icon(_) | Face::Text(_) => 36.0,
+        Face::Words(w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 32.0,
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let fill = if on {
-        pal.accent
+        if enabled { pal.text } else { pal.muted }
     } else if enabled && resp.is_pointer_button_down_on() {
         t.button_press
     } else if enabled && resp.hovered() {
@@ -390,19 +411,106 @@ pub fn icon_toggle(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
-    let ink = if on { pal.accent_text } else if enabled { pal.text } else { pal.muted };
-    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), icon, ink);
+    ui.painter().rect_filled(rect, CornerRadius::same(15), fill);
+    let ink = if on { pal.panel } else if enabled { pal.text } else { pal.muted };
+    match face {
+        Face::Icon(icon) => crate::icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(19.0)), icon, ink),
+        Face::Text(rt) => {
+            let g = egui::WidgetText::from(rt.color(ink)).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
+            ui.painter().galley(rect.center() - g.size() / 2.0, g, ink);
+        }
+        Face::Words(w) => {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, w, egui::FontId::proportional(15.0), ink);
+        }
+    }
     resp.on_hover_text(tip)
+}
+
+/// The grey pill that holds a set of toggles side by side.
+pub fn pill_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let t = theme::tones(look(ui));
+    egui::Frame::new()
+        .fill(t.button)
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(egui::Margin::same(2))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            add(ui)
+        })
+        .inner
+}
+
+/// A toggle showing an icon, for use outside a pill group too.
+pub fn icon_toggle(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &str) -> Response {
+    toggle(ui, Face::Icon(icon), on, tip)
+}
+
+/// A drop-down's button: white with a fine edge and a chevron, like a
+/// text field (font, size, style).
+pub fn field_button(ui: &mut egui::Ui, text: RichText, width: f32) -> Response {
+    let pal = theme::palette(look(ui));
+    let t = theme::tones(look(ui));
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
+    let enabled = ui.is_enabled();
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    let edge = if open { pal.accent } else if enabled && resp.hovered() { t.edge_hover } else { t.edge };
+    ui.painter().rect_filled(rect, CornerRadius::same(12), t.field);
+    ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(if open { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Inside);
+    let ink = if enabled { pal.text } else { pal.muted };
+    let room = width - 52.0;
+    let g = egui::WidgetText::from(text.color(ink)).into_galley(ui, Some(egui::TextWrapMode::Truncate), room, egui::TextStyle::Button);
+    ui.painter().galley(egui::pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, ink);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.right_center() - vec2(20.0, 0.0), Vec2::splat(16.0)), crate::icons::Icon::ChevronDown, ink);
+    resp
+}
+
+/// A small tinted label with an icon that says what kind of thing is
+/// selected ("T Text").
+pub fn context_chip(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, text: &str, active: bool) -> Response {
+    let pal = theme::palette(look(ui));
+    let font = egui::FontId::new(15.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
+    let w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 50.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+    let (fill, ink) = if active { theme::chip_colours(look(ui), hue) } else { (theme::tones(look(ui)).button, pal.muted) };
+    ui.painter().rect_filled(rect, CornerRadius::same(15), fill);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0)), icon, ink);
+    ui.painter().text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, text, font, ink);
+    resp
 }
 
 /// An everyday grey button with an icon before its words.
 pub fn icon_text_button(ui: &mut egui::Ui, icon: crate::icons::Icon, text: &str) -> Response {
     let id = egui::IdSalt::new(("icon-text", text));
-    let r = egui::Button::new((egui::Atom::custom(id, Vec2::splat(18.0)), text)).atom_ui(ui);
+    let r = egui::Button::new((egui::Atom::custom(id, Vec2::splat(18.0)), text)).corner_radius(CornerRadius::same(theme::RADIUS + 6)).min_size(vec2(0.0, 36.0)).atom_ui(ui);
     if let Some(rect) = r.rect(id) {
         let ink = if r.response.enabled() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
         crate::icons::paint(ui.painter(), rect, icon, ink);
     }
     r.response
+}
+
+/// The accent button with an icon before its words (Print).
+pub fn primary_icon(ui: &mut egui::Ui, icon: crate::icons::Icon, text: &str) -> Response {
+    let pal = theme::palette(look(ui));
+    let id = egui::IdSalt::new(("primary-icon", text));
+    let b = egui::Button::new((egui::Atom::custom(id, Vec2::splat(18.0)), RichText::new(text).bold().color(pal.accent_text))).fill(pal.accent).corner_radius(CornerRadius::same(theme::RADIUS + 6)).min_size(vec2(0.0, 36.0));
+    let r = b.atom_ui(ui);
+    if r.response.hovered() && r.response.enabled() {
+        ui.painter().rect_filled(r.response.rect, CornerRadius::same(theme::RADIUS + 6), Color32::from_black_alpha(28));
+    }
+    if let Some(rect) = r.rect(id) {
+        crate::icons::paint(ui.painter(), rect, icon, pal.accent_text);
+    }
+    r.response
+}
+
+/// A round grey button holding a short word or mark ("?").
+pub fn round_text_button(ui: &mut egui::Ui, text: &str) -> Response {
+    let t = theme::tones(look(ui));
+    let pal = theme::palette(look(ui));
+    let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    let fill = if resp.is_pointer_button_down_on() { t.button_press } else if resp.hovered() { t.button_hover } else { t.button };
+    ui.painter().circle_filled(rect.center(), 18.0, fill);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::new(16.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+    resp
 }

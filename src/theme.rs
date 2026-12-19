@@ -80,12 +80,24 @@ impl Accent {
     }
 }
 
-const fn hex(h: u32) -> Color32 {
+pub const fn hex(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
 
+/// The sidebar sections' colours (badges, and the chip naming what is
+/// selected).
+pub const HUES: [Color32; 5] = [hex(0xEB6A5C), hex(0x3A9AD9), hex(0xF2B631), hex(0x4CB68C), hex(0x9670D2)];
+
+/// The chip's fill and ink for a section colour.
+pub fn chip_colours(look: Look, hue: Color32) -> (Color32, Color32) {
+    match look {
+        Look::Light => (mix(Color32::WHITE, hue, 0.25), mix(hue, Color32::BLACK, 0.55)),
+        Look::Dark => (mix(palette(look).panel, hue, 0.22), mix(hue, Color32::WHITE, 0.45)),
+    }
+}
+
 /// Mixes `t` of `top` over `base` (for tints of the accent).
-fn mix(base: Color32, top: Color32, t: f32) -> Color32 {
+pub fn mix(base: Color32, top: Color32, t: f32) -> Color32 {
     let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
     Color32::from_rgb(m(base.r(), top.r()), m(base.g(), top.g()), m(base.b(), top.b()))
 }
@@ -185,8 +197,8 @@ pub fn apply(ctx: &egui::Context, look: Look) {
         s.spacing.interact_size.y = 28.0;
         s.spacing.slider_width = 180.0;
         s.spacing.combo_height = 320.0;
-        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(15.0));
+        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(15.0));
         s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
         s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
     });
@@ -312,6 +324,7 @@ mod contrast_tests {
             ("knob on an off switch", Color32::WHITE, t.edge, 1.0),
             ("open-section bar", p.accent, p.section_open, 3.0),
             ("selection on a white page", p.selection, Color32::WHITE, 3.0),
+            ("a selected toggle", p.panel, p.text, 4.5),
         ];
         v
     }
@@ -319,6 +332,15 @@ mod contrast_tests {
     #[test]
     fn everything_is_readable() {
         let mut bad = Vec::new();
+        for look in [Look::Light, Look::Dark] {
+            for (i, h) in HUES.iter().enumerate() {
+                let (fill, ink) = chip_colours(look, *h);
+                let c = contrast(ink, fill);
+                if c < 4.5 {
+                    bad.push(format!("{look:?}: chip words on section colour {i} are {c:.2}, need 4.5"));
+                }
+            }
+        }
         for look in [Look::Light, Look::Dark] {
             for a in Accent::ALL {
                 set_accent(a);

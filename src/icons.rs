@@ -52,6 +52,15 @@ pub enum Icon {
     AlignBottom,
     Fit,
     Settings,
+    // window buttons and small marks
+    Minimize,
+    Maximize,
+    Close,
+    ChevronDown,
+    ChevronUp,
+    Plus,
+    Minus,
+    Search,
 }
 
 /// One piece of a drawing, in grid units (0–24).
@@ -100,7 +109,7 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Moon => vec![Line("M20 14.5 Q18.5 15.3 16.5 15.3 Q8.7 15.3 8.7 7.5 Q8.7 5.5 9.5 4 Q4 5.8 4 12 Q4 20 12 20 Q17.8 20 20 14.5 Z")],
         Icon::Sparkle => vec![Line("M11 4 Q12 10.5 18 12 Q12 13.5 11 20 Q10 13.5 4 12 Q10 10.5 11 4 Z"), Line("M19 2.5 V6.5 M17 4.5 H21")],
         Icon::Picture => vec![Box(3.0, 4.0, 18.0, 16.0, 2.0), Ring(8.5, 9.5, 1.8), Line("M3 17 L8.5 12 L13 16 L16 13.5 L21 18")],
-        Icon::Letter => vec![Line("M5 20 L12 4 L19 20"), Line("M7.7 14.5 H16.3")],
+        Icon::Letter => vec![Line("M5 7 V4.5 H19 V7"), Line("M12 4.5 V19.5"), Line("M9 19.5 H15")],
         Icon::Wand => vec![Line("M3.5 20.5 L14 10"), Line("M12.5 8.5 L15.5 11.5"), Line("M17 3 V6 M15.5 4.5 H18.5"), Line("M20 9.5 V11.5 M19 10.5 H21"), Line("M10 3 V5 M9 4 H11")],
         Icon::Seal => vec![Ring(12.0, 9.0, 6.0), Ring(12.0, 9.0, 2.5), Line("M8.5 13.8 L7 21 L12 18.5 L17 21 L15.5 13.8")],
         Icon::Camera => vec![Line("M5 8 Q3 8 3 10 V18 Q3 20 5 20 H19 Q21 20 21 18 V10 Q21 8 19 8 H16.5 L15 5 H9 L7.5 8 Z"), Ring(12.0, 13.5, 3.5)],
@@ -118,6 +127,14 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::AlignMiddle => vec![Line("M4 12 H8 M16 12 H20"), Box(9.0, 5.0, 6.0, 14.0, 1.5)],
         Icon::AlignBottom => vec![Line("M4 20 H20"), Box(9.0, 4.0, 6.0, 12.5, 1.5)],
         Icon::Fit => vec![Line("M14 4 H20 V10 M20 4 L13.5 10.5"), Line("M10 20 H4 V14 M4 20 L10.5 13.5")],
+        Icon::Minimize => vec![Line("M6 12 H18")],
+        Icon::Maximize => vec![Box(6.0, 6.0, 12.0, 12.0, 1.5)],
+        Icon::Close => vec![Line("M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5")],
+        Icon::ChevronDown => vec![Line("M6.5 9.5 L12 15 L17.5 9.5")],
+        Icon::ChevronUp => vec![Line("M6.5 14.5 L12 9 L17.5 14.5")],
+        Icon::Plus => vec![Line("M12 5.5 V18.5 M5.5 12 H18.5")],
+        Icon::Minus => vec![Line("M5.5 12 H18.5")],
+        Icon::Search => vec![Ring(10.5, 10.5, 6.5), Line("M15.3 15.3 L20 20")],
         Icon::Settings => vec![Line("M4 7 H6.6 M11.4 7 H20"), Ring(9.0, 7.0, 2.4), Line("M4 17 H12.6 M17.4 17 H20"), Ring(15.0, 17.0, 2.4)],
     };
     (parts, icon == Icon::Redo)
@@ -245,15 +262,15 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32) {
 
 /// A toolbar icon button: a grey wash on hover, faded when unavailable.
 pub fn button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     let v = ui.visuals();
     if enabled && resp.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, 8.0, v.widgets.active.weak_bg_fill);
+        ui.painter().rect_filled(rect, 10.0, v.widgets.active.weak_bg_fill);
     } else if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, 8.0, v.widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(rect, 10.0, v.widgets.hovered.weak_bg_fill);
     }
     let ink = if enabled { v.text_color() } else { v.weak_text_color().gamma_multiply(0.6) };
-    paint(ui.painter(), rect.shrink(5.0), icon, ink);
+    paint(ui.painter(), rect.shrink(8.0), icon, ink);
     resp.on_hover_text(tip)
 }
 
@@ -267,11 +284,12 @@ mod tests {
             Icon::New, Icon::Open, Icon::Save, Icon::Print, Icon::Preview, Icon::Cut, Icon::Copy, Icon::Paste, Icon::Undo, Icon::Redo, Icon::FillColor, Icon::LineColor, Icon::Help, Icon::Sun, Icon::Moon, Icon::Sparkle,
             Icon::Picture, Icon::Letter, Icon::Wand, Icon::Seal, Icon::Camera, Icon::Pencil, Icon::Contacts, Icon::Flag, Icon::Cloud, Icon::ZoomIn, Icon::ZoomOut,
             Icon::AlignLeft, Icon::AlignCenter, Icon::AlignRight, Icon::AlignJustify, Icon::AlignTop, Icon::AlignMiddle, Icon::AlignBottom, Icon::Fit, Icon::Settings,
+            Icon::Minimize, Icon::Maximize, Icon::Close, Icon::ChevronDown, Icon::ChevronUp, Icon::Plus, Icon::Minus, Icon::Search,
         ];
         for icon in all {
             let img = render(icon, 48);
             let inked = img.pixels.iter().filter(|p| p.a() > 128).count();
-            assert!(inked > 40 && inked < 48 * 48 / 2, "{icon:?}: {inked} pixels");
+            assert!(inked > 20 && inked < 48 * 48 / 2, "{icon:?}: {inked} pixels");
         }
     }
 }

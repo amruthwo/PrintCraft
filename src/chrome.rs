@@ -435,9 +435,11 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
     }
     ui.horizontal(|ui| {
-        ui.set_height(30.0);
+        ui.set_height(38.0);
         if let Some(t) = icon {
-            ui.add(egui::Image::new(t).fit_to_exact_size(vec2(22.0, 22.0)));
+            ui.add_space(4.0);
+            ui.add(egui::Image::new(t).fit_to_exact_size(vec2(26.0, 26.0)));
+            ui.add_space(4.0);
         }
         // Menus take only the room they need.
         ui.scope(|ui| {
@@ -446,14 +448,14 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // The browser version lives in a tab, so it has no window buttons.
-            let buttons: &[(&str, &str, i32)] = if crate::platform::WEB { &[] } else { &[("✕", "Close", 2), ("☐", "Maximize", 1), ("–", "Minimize", 0)] };
+            let buttons: &[(Icon, &str, i32)] = if crate::platform::WEB { &[] } else { &[(Icon::Close, "Close", 2), (Icon::Maximize, "Maximize", 1), (Icon::Minimize, "Minimize", 0)] };
             for &(glyph, tip, which) in buttons {
-                let (r, resp) = ui.allocate_exact_size(vec2(44.0, 30.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::click());
                 if resp.hovered() {
-                    ui.painter().rect_filled(r, 6.0, if which == 2 { Color32::from_rgb(220, 70, 70) } else { ui.visuals().widgets.hovered.weak_bg_fill });
+                    ui.painter().rect_filled(r, 8.0, if which == 2 { Color32::from_rgb(196, 43, 28) } else { ui.visuals().widgets.hovered.weak_bg_fill });
                 }
                 let ink = if which == 2 && resp.hovered() { Color32::WHITE } else { pal.text };
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(15.0), ink);
+                icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(18.0, 18.0)), glyph, ink);
                 if resp.on_hover_text(tip).clicked() {
                     let ctx = ui.ctx().clone();
                     match which {
@@ -488,7 +490,11 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
 fn search_box(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     let id = egui::Id::new("search-text");
     let mut q: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
-    let resp = ui.add(egui::TextEdit::singleline(&mut q).hint_text("🔍 Search tools, settings, help").desired_width(220.0));
+    let resp = crate::widgets::search(ui, &mut q, "Search tools, settings, help", 380.0);
+    if q.is_empty() && !resp.has_focus() {
+        let key = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
+        ui.painter().text(resp.rect.right_center() - vec2(16.0, 0.0), egui::Align2::RIGHT_CENTER, key, egui::FontId::proportional(12.5), ui.visuals().weak_text_color());
+    }
     let wants = ui.ctx().input(|i| i.modifiers.command && i.key_pressed(Key::K));
     if wants {
         resp.request_focus();
@@ -546,7 +552,6 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         b(ui, app, &mut out, Icon::New, "New project (Ctrl+N)", Act::NewProject);
         b(ui, app, &mut out, Icon::Open, "Open (Ctrl+O)", Act::Open);
         b(ui, app, &mut out, Icon::Save, "Save (Ctrl+S)", Act::Save);
-        b(ui, app, &mut out, Icon::Print, "Print (Ctrl+P)", Act::Print);
         b(ui, app, &mut out, Icon::Preview, "Print preview", Act::PrintPreview);
         ui.separator();
         b(ui, app, &mut out, Icon::Cut, "Cut (Ctrl+X)", Act::Cut);
@@ -555,8 +560,7 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         ui.separator();
         for (icon, label, tip, act) in [(Icon::Undo, "Undo", "Undo the last change (Ctrl+Z)", Act::Undo), (Icon::Redo, "Redo", "Redo (Ctrl+Y)", Act::Redo)] {
             let on = app.enabled(&act);
-            let r = ui.add_enabled(on, egui::Button::new(RichText::new(format!("      {label}"))).min_size(vec2(76.0, 26.0))).on_hover_text(tip);
-            icons::paint(ui.painter(), egui::Rect::from_min_size(r.rect.min + vec2(4.0, 4.0), vec2(18.0, 18.0)), icon, if on { ui.visuals().text_color() } else { ui.visuals().weak_text_color() });
+            let r = ui.add_enabled_ui(on, |ui| crate::widgets::icon_text_button(ui, icon, label)).inner.on_hover_text(tip);
             if r.clicked() {
                 out = Some(act);
             }
@@ -567,11 +571,19 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         color_button(ui, app, Ink::Text);
         line_button(ui, app);
         tint_button(ui, app);
-        ui.separator();
-        b(ui, app, &mut out, Icon::Help, "Help (F1)", Act::HelpTopics);
-        if crate::widgets::icon_text_button(ui, crate::icons::Icon::Settings, "Settings").on_hover_text("Settings").clicked() {
-            out = Some(Act::Settings);
-        }
+        // Settings, help and the one button that matters most, at the end.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let print = Act::Print;
+            if ui.add_enabled_ui(app.enabled(&print), |ui| crate::widgets::primary_icon(ui, Icon::Print, "Print")).inner.on_hover_text("Print (Ctrl+P)").clicked() {
+                out = Some(print);
+            }
+            if crate::widgets::round_text_button(ui, "?").on_hover_text("Help (F1)").clicked() {
+                out = Some(Act::HelpTopics);
+            }
+            if crate::widgets::icon_text_button(ui, Icon::Settings, "Settings").on_hover_text("Settings").clicked() {
+                out = Some(Act::Settings);
+            }
+        });
     });
     out
 }
@@ -645,8 +657,10 @@ pub fn color_button(ui: &mut egui::Ui, app: &mut App, ink: Ink) {
         ui.painter().rect_stroke(bar, 1.0, Stroke::new(1.0, v.weak_text_color()), egui::StrokeKind::Inside);
         ui.painter().line_segment([bar.left_bottom(), bar.right_top()], Stroke::new(1.0, Color32::RED));
     } else {
-        ui.painter().rect_filled(bar, 1.0, colors::c32(current));
-        ui.painter().rect_stroke(bar, 1.0, Stroke::new(0.5, v.weak_text_color()), egui::StrokeKind::Outside);
+        // a fine edge, so black shows in dark mode and white in light
+        let edge = theme::tones(app.settings.look).edge;
+        ui.painter().rect_filled(bar, 2.0, colors::c32(current));
+        ui.painter().rect_stroke(bar, 2.0, Stroke::new(1.0, edge), egui::StrokeKind::Outside);
     }
     let resp = resp.on_hover_text(ink.tip());
     egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -881,7 +895,7 @@ fn font_sample(app: &mut App, ctx: &egui::Context, family: &str, budget: &mut us
 /// Font list with previews. Arrow keys move through it and the text on
 /// the page changes as you go; Enter or a click keeps the choice.
 fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str) {
-    let resp = ui.add(egui::Button::new(RichText::new(format!("{current}  ▾"))).min_size(vec2(210.0, 26.0))).on_hover_text("Font (arrow keys try each one on your text)");
+    let resp = crate::widgets::field_button(ui, RichText::new(current).bold(), 190.0).on_hover_text("Font (arrow keys try each one on your text)");
     let state = egui::Id::new("font-picker-open");
     let families = app.fonts.families();
     let mut budget = 6;
@@ -954,10 +968,13 @@ fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str) {
 fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
     let id = egui::Id::new("size-box");
     let mut text: String = ui.ctx().data(|d| d.get_temp::<(String, f32)>(id)).filter(|v| (v.1 - size).abs() < 0.01).map(|v| v.0).unwrap_or_else(|| format!("{}", (size * 10.0).round() / 10.0));
-    let frame = egui::Frame::new().fill(ui.visuals().extreme_bg_color).corner_radius(6.0).stroke(ui.visuals().widgets.inactive.bg_stroke).inner_margin(egui::Margin::symmetric(4, 1));
+    let t = theme::tones(app.settings.look);
+    let frame = egui::Frame::new().fill(t.field).corner_radius(12.0).stroke(Stroke::new(1.0, t.edge)).inner_margin(egui::Margin { left: 12, right: 4, top: 3, bottom: 3 });
     frame.show(ui, |ui| {
+        ui.set_height(26.0);
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(38.0).frame(egui::Frame::NONE)).on_hover_text("Font size in points: type, scroll, or pick ▾");
+        let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(34.0).vertical_align(egui::Align::Center).frame(egui::Frame::NONE)).on_hover_text("Font size in points: type, scroll, or pick ▾");
         let mut pick = None;
         if r.lost_focus()
             && let Ok(v) = text.trim().parse::<f32>()
@@ -970,7 +987,12 @@ fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
                 pick = Some(size + s.signum());
             }
         }
-        let arrow = ui.add(egui::Button::new("▾").frame(false).min_size(vec2(18.0, 20.0)));
+        let (arrow_r, arrow) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+        let ink = if ui.is_enabled() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+        if arrow.hovered() {
+            ui.painter().rect_filled(arrow_r, 8.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        }
+        icons::paint(ui.painter(), arrow_r.shrink(5.0), Icon::ChevronDown, ink);
         egui::Popup::from_toggle_button_response(&arrow).show(|ui| {
             for s in [8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0, 48.0, 60.0, 72.0, 96.0, 120.0] {
                 if ui.selectable_label((s - size).abs() < 0.1, format!("{s}")).clicked() {
@@ -987,22 +1009,39 @@ fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
             text = format!("{v}");
         }
         ui.ctx().data_mut(|d| d.insert_temp(id, (text, size)));
+        });
     });
 }
 
 /// Row 2: text style, font, size, bold/italic/underline, alignment.
 pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
+    use crate::widgets::{self as w, Face};
     let mut out = None;
     let look = app.editing.as_ref().and_then(|(id, _)| app.item(*id)).or(app.first_selected()).and_then(|i| i.look().cloned());
     let enabled = look.is_some();
     let look = look.unwrap_or_default();
+    // What is selected, said at the end of the row.
+    let picked = match app.selected.len() {
+        0 => String::new(),
+        1 => app.first_selected().map(|i| format!("{} selected", i.kind_name())).unwrap_or_default(),
+        n => format!("{n} things selected"),
+    };
+    const STYLES: [(&str, f32, bool); 6] = [("Poster", 48.0, true), ("Heading", 28.0, true), ("Subhead", 20.0, true), ("Body Copy", 12.0, false), ("Small Copy", 9.0, false), ("Card", 16.0, false)];
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        w::context_chip(ui, Icon::Letter, theme::HUES[2], "Text", enabled).on_hover_text(if enabled { "These change the selected words" } else { "Select some words to change how they look" });
         ui.add_enabled_ui(enabled, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            // the style whose size and weight match, if any
+            let current = STYLES.iter().find(|(_, s, b)| (look.size - s).abs() < 0.1 && look.bold == *b).map(|(n, _, _)| *n).unwrap_or("Text Style");
             let mut style_pick: Option<(f32, bool)> = None;
-            egui::ComboBox::from_id_salt("style").width(110.0).selected_text("Text Style").show_ui(ui, |ui| {
-                for (n, s, b) in [("Poster", 48.0, true), ("Heading", 28.0, true), ("Subhead", 20.0, true), ("Body Copy", 12.0, false), ("Small Copy", 9.0, false), ("Card", 16.0, false)] {
-                    if ui.button(n).clicked() {
+            let resp = w::field_button(ui, RichText::new(current), 136.0).on_hover_text("Ready-made text sizes");
+            egui::Popup::from_toggle_button_response(&resp).show(|ui| {
+                ui.set_min_width(150.0);
+                for (n, s, b) in STYLES {
+                    if ui.selectable_label(n == current, n).clicked() {
                         style_pick = Some((s, b));
+                        ui.close();
                     }
                 }
             });
@@ -1014,33 +1053,45 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             }
             font_picker(ui, app, &look.family);
             size_box(ui, app, look.size);
-            let toggle = |ui: &mut egui::Ui, text: RichText, on: bool, tip: &str| ui.add(egui::Button::selectable(on, text).min_size(vec2(28.0, 24.0))).on_hover_text(tip).clicked();
-            if toggle(ui, RichText::new("B").bold(), look.bold, "Bold (Ctrl+B)") {
-                out = Some(Act::Bold);
-            }
-            if toggle(ui, RichText::new("I").italics(), look.italic, "Italic (Ctrl+I)") {
-                out = Some(Act::Italic);
-            }
-            if toggle(ui, RichText::new("U").underline(), look.underline, "Underline (Ctrl+U)") {
-                out = Some(Act::Underline);
-            }
-            ui.separator();
-            use crate::icons::Icon;
-            for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
-                if crate::widgets::icon_toggle(ui, icon, look.align == a, tip).clicked() {
-                    out = Some(Act::Align(a));
-                }
-            }
-            ui.separator();
-            for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
-                if crate::widgets::icon_toggle(ui, icon, look.valign == a, tip).clicked() {
-                    out = Some(Act::VAlign(a));
-                }
-            }
-            let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
             ui.add_space(4.0);
-            if crate::widgets::icon_toggle(ui, Icon::Fit, fitting, "Fit the words to fill the box or shape").clicked() {
-                out = Some(Act::FitText);
+            w::pill_group(ui, |ui| {
+                if w::toggle(ui, Face::Text(RichText::new("B").bold()), look.bold, "Bold (Ctrl+B)").clicked() {
+                    out = Some(Act::Bold);
+                }
+                if w::toggle(ui, Face::Text(RichText::new("I").italics()), look.italic, "Italic (Ctrl+I)").clicked() {
+                    out = Some(Act::Italic);
+                }
+                if w::toggle(ui, Face::Text(RichText::new("U").underline()), look.underline, "Underline (Ctrl+U)").clicked() {
+                    out = Some(Act::Underline);
+                }
+            });
+            w::pill_group(ui, |ui| {
+                for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
+                    if w::icon_toggle(ui, icon, look.align == a, tip).clicked() {
+                        out = Some(Act::Align(a));
+                    }
+                }
+            });
+            w::pill_group(ui, |ui| {
+                for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
+                    if w::icon_toggle(ui, icon, look.valign == a, tip).clicked() {
+                        out = Some(Act::VAlign(a));
+                    }
+                }
+            });
+            let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
+            w::pill_group(ui, |ui| {
+                if w::toggle(ui, Face::Words("Fit text to box"), fitting, "Make the words fill the box or shape").clicked() {
+                    out = Some(Act::FitText);
+                }
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(6.0);
+            // only when there is room for it
+            let g = ui.painter().layout_no_wrap(picked, egui::FontId::proportional(14.0), theme::palette(app.settings.look).muted);
+            if g.size().x + 12.0 < ui.available_width() {
+                ui.label(RichText::new(g.text()).size(14.0).color(theme::palette(app.settings.look).muted));
             }
         });
     });
@@ -1056,14 +1107,7 @@ pub fn tool_panel(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         for (si, sec) in sections().into_iter().enumerate() {
             let open = app.open_sections.get(si).copied().unwrap_or(false);
             // Each section has its own color from the app icon.
-            const HUES: [Color32; 5] = [
-                Color32::from_rgb(235, 106, 92),
-                Color32::from_rgb(58, 154, 217),
-                Color32::from_rgb(242, 182, 49),
-                Color32::from_rgb(76, 182, 140),
-                Color32::from_rgb(150, 112, 210),
-            ];
-            let hue = HUES[si % HUES.len()];
+            let hue = theme::HUES[si % theme::HUES.len()];
             let resp = crate::widgets::section_bar(ui, sec.icon, hue, sec.title, open);
             if resp.clicked()
                 && let Some(o) = app.open_sections.get_mut(si)
