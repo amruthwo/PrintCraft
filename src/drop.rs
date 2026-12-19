@@ -23,11 +23,13 @@ pub struct Dropped {
     pub html: Option<String>,
     /// The web address of the picture or link.
     pub url: Option<String>,
+    /// Plain words (dragged from a web page, a document, an email…).
+    pub text: Option<String>,
 }
 
 impl Dropped {
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.picture.is_none() && self.html.is_none() && self.url.is_none()
+        self.files.is_empty() && self.picture.is_none() && self.html.is_none() && self.url.is_none() && self.text.is_none()
     }
 
     /// Picture addresses worth trying, best first: the picture tag's source,

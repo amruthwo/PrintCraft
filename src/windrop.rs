@@ -161,12 +161,14 @@ fn collect(data: &IDataObject, f: &Formats) -> Dropped {
     }
     d.html = read(data, f.html, -1).map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_string());
     d.url = read(data, f.url, -1).map(|b| utf16(&b)).filter(|s| !s.is_empty());
-    if d.url.is_none() {
-        let text = read(data, CF_UNICODETEXT.0, -1).map(|b| utf16(&b)).unwrap_or_default();
-        let t = text.trim();
-        if (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("data:image/")) && !t.contains(char::is_whitespace) {
+    let text = read(data, CF_UNICODETEXT.0, -1).map(|b| utf16(&b)).unwrap_or_default();
+    let t = text.trim();
+    if (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("data:image/")) && !t.contains(char::is_whitespace) {
+        if d.url.is_none() {
             d.url = Some(t.to_string());
         }
+    } else if !t.is_empty() {
+        d.text = Some(text.replace("\r\n", "\n"));
     }
     d
 }

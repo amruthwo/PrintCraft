@@ -45,6 +45,12 @@ sha2 = "0.10"
 tao = "0.37.3"
 wry = "0.57.3"
 
+# Drag and drop on Wayland (src/waydrop.rs); versions egui's clipboard uses.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+smithay-client-toolkit = { version = "0.20", default-features = false }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+raw-window-handle = "0.6"
+
 # Printing straight to the printer on Windows (src/winprint.rs) and the "Open
 # with" list for older projects (src/winassoc.rs). Same version
 # the clipboard crate already uses, so nothing new is compiled.

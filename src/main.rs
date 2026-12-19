@@ -37,6 +37,8 @@ mod macopen;
 mod winassoc;
 #[cfg(target_os = "windows")]
 mod windrop;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod waydrop;
 #[cfg(target_os = "windows")]
 mod winprint;
 mod kinds;
@@ -426,6 +428,8 @@ impl Shell {
         // Windows: our own drop target, which also takes pictures from web browsers.
         #[cfg(target_os = "windows")]
         windrop::install(cc);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        waydrop::install(cc);
         Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
     }
 

@@ -540,6 +540,13 @@ impl App {
             self.online.fetch_picture(pic, ctx);
             return;
         }
+        // Words, not a picture: a text box, as pasting words does.
+        if let Some(t) = d.text.filter(|t| !t.trim().is_empty() && t != COPY_MARK) {
+            let look = TextLook { size: 16.0, ..Default::default() };
+            let lines = t.lines().count().max(1) as f32;
+            self.add_item(4.0, (lines * 0.3).clamp(0.5, 6.0), Content::Text { text: t, look, shape: None, fit: false, runs: Vec::new() });
+            return;
+        }
         self.notify("That couldn't be used as a picture. Try right-clicking it, choosing Copy Image, and pasting here.", ctx);
     }
 
