@@ -583,29 +583,32 @@ impl eframe::App for Shell {
         let pal = theme::palette(app.settings.look);
         let bar = |m: (i8, i8)| egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(m.0, m.1));
 
-        egui::Panel::top("titlebar").frame(egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin { left: 8, right: 0, top: 2, bottom: 2 })).show(ui, |ui| {
-            acts.extend(chrome::title_bar(ui, app, icon.as_ref()));
-        });
         if app.settings.modern {
-            egui::Panel::top("contextbar").frame(bar((10, 6))).show(ui, |ui| {
-                acts.extend(modern::context_bar(ui, app));
+            // One bar across the top; formatting floats over the selection.
+            egui::Panel::top("titlebar").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 0, top: 4, bottom: 4 })).show(ui, |ui| {
+                acts.extend(modern::top_bar(ui, app, icon.as_ref()));
             });
         } else {
+            egui::Panel::top("titlebar").frame(egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin { left: 8, right: 0, top: 2, bottom: 2 })).show(ui, |ui| {
+                acts.extend(chrome::title_bar(ui, app, icon.as_ref()));
+            });
             egui::Panel::top("toolbars").frame(bar((10, 5))).show(ui, |ui| {
                 acts.extend(chrome::standard_bar(ui, app));
                 ui.add_space(3.0);
                 acts.extend(chrome::text_bar(ui, app));
             });
         }
-        egui::Panel::bottom("status").frame(bar((12, 6))).show(ui, |ui| {
-            acts.extend(chrome::status_bar(ui, app));
-        });
+        if !app.settings.modern {
+            egui::Panel::bottom("status").frame(bar((12, 6))).show(ui, |ui| {
+                acts.extend(chrome::status_bar(ui, app));
+            });
+        }
         if app.settings.modern {
-            egui::Panel::left("rail").resizable(false).exact_size(84.0).frame(egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(6, 8))).show(ui, |ui| {
+            egui::Panel::left("rail").resizable(false).exact_size(86.0).frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(7, 8))).show(ui, |ui| {
                 acts.extend(modern::rail(ui, app));
             });
             if app.modern_drawer.is_some() {
-                egui::Panel::left("drawer").resizable(false).exact_size(300.0).frame(bar((12, 10))).show(ui, |ui| {
+                egui::Panel::left("drawer").resizable(false).exact_size(320.0).frame(bar((14, 10))).show(ui, |ui| {
                     acts.extend(modern::drawer(ui, app));
                 });
             }
@@ -614,9 +617,12 @@ impl eframe::App for Shell {
                 acts.extend(chrome::tool_panel(ui, app));
             });
         }
+        // Modern shows the tabs only when more than one project is open.
+        if !app.settings.modern || app.tab_views().len() > 1 {
         egui::Panel::top("tabs").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 })).show(ui, |ui| {
             acts.extend(chrome::tab_bar(ui, app));
         });
+        }
         // Legacy Pages: one page at a time with page buttons along the
         // bottom. Otherwise every page is laid out in the workspace.
         if app.settings.legacy_pages {

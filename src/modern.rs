@@ -5,66 +5,166 @@
 use eframe::egui::{self, RichText, Sense, vec2};
 
 use crate::app::{Act, App};
+use crate::fonts::Bold as _;
 use crate::icons::{self, Icon};
 use crate::model::*;
 use crate::theme;
 
 const RAIL: [(&str, Icon); 9] = [
-    ("Design", Icon::Sparkle),
-    ("Elements", Icon::Seal),
+    ("Design", Icon::Grid),
+    ("Elements", Icon::Elements),
     ("Text", Icon::Letter),
     ("Photos", Icon::Picture),
-    ("My Art", Icon::Cloud),
+    ("My Art", Icon::Heart),
     ("Draw", Icon::Pencil),
     ("Effects", Icon::Wand),
-    ("Print", Icon::Flag),
-    ("All Tools", Icon::Help),
+    ("Print", Icon::Print),
+    ("All Tools", Icon::Menu),
 ];
+
+/// The Modern layout's one top bar: Menu, the project's name, search,
+/// undo and redo, light or dark, Share and Print.
+pub fn top_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHandle>) -> Option<Act> {
+    use crate::widgets as w;
+    let mut out = None;
+    let pal = theme::palette(app.settings.look);
+    let bar = ui.max_rect();
+    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::click_and_drag());
+    if handle.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if handle.double_clicked() {
+        let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+    }
+    ui.horizontal(|ui| {
+        ui.set_height(48.0);
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if let Some(t) = icon {
+            ui.add(egui::Image::new(t).fit_to_exact_size(vec2(30.0, 30.0)));
+        }
+        // every menu, in one pop-up
+        let menu = w::icon_text_button(ui, Icon::Menu, "Menu").on_hover_text("Every menu: File, Edit, View and the rest");
+        egui::Popup::from_toggle_button_response(&menu).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_min_width(180.0);
+            crate::chrome::menus(ui, app, &mut out);
+        });
+        // the project's name, with its kind, paper and whether it's saved
+        let name = app.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(4.0);
+            ui.label(RichText::new(name).bold().size(15.5));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.label(RichText::new(format!("{} · {}", app.doc.kind.label(), crate::chrome::paper_name(app))).size(13.0).color(pal.muted));
+                let (d, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(d.center(), 3.5, if app.dirty { egui::Color32::from_rgb(0xE0, 0x9A, 0x1F) } else { egui::Color32::from_rgb(0x2E, 0xA0, 0x5A) });
+                ui.label(RichText::new(if app.dirty { "Not saved" } else { "Saved" }).size(13.0).color(pal.muted));
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::chrome::window_buttons(ui, &pal);
+            ui.add_space(4.0);
+            if ui.add_enabled_ui(app.enabled(&Act::Print), |ui| w::primary_icon(ui, Icon::Print, "Print")).inner.on_hover_text("Print (Ctrl+P)").clicked() {
+                out = Some(Act::Print);
+            }
+            let share = w::icon_text_button(ui, Icon::Share, "Share").on_hover_text("Save it to email, text or post");
+            egui::Popup::from_toggle_button_response(&share).show(|ui| {
+                ui.set_min_width(200.0);
+                for (l, a) in [("Save as PDF…", Act::SavePdf), ("Save as Picture…", Act::ExportPicture)] {
+                    if ui.add(egui::Button::new(l).frame(false)).clicked() {
+                        out = Some(a);
+                        ui.close();
+                    }
+                }
+            });
+            let (look_icon, tip) = if app.settings.look == theme::Look::Light { (Icon::Moon, "Switch to dark mode") } else { (Icon::Sun, "Switch to light mode") };
+            if icons::button(ui, look_icon, tip, true).clicked() {
+                out = Some(Act::ToggleLook);
+            }
+            for (ic, tip, act) in [(Icon::Redo, "Redo (Ctrl+Y)", Act::Redo), (Icon::Undo, "Undo (Ctrl+Z)", Act::Undo)] {
+                if icons::button(ui, ic, tip, app.enabled(&act)).clicked() {
+                    out = Some(act);
+                }
+            }
+            ui.add_space(8.0);
+            // search in the middle, as wide as there is room for
+            let room = (ui.available_width() - 24.0).clamp(220.0, 560.0);
+            crate::chrome::search_box(ui, app, &mut out, room, "Search pictures, tools, menus, help");
+        });
+    });
+    out
+}
 
 pub fn rail(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let pal = theme::palette(app.settings.look);
+    let t = theme::tones(app.settings.look);
+    ui.add_space(6.0);
     for (i, (label, icon)) in RAIL.iter().enumerate() {
         let on = app.modern_drawer == Some(i);
-        let (r, resp) = ui.allocate_exact_size(vec2(72.0, 64.0), Sense::click());
-        if on || resp.hovered() {
-            ui.painter().rect_filled(r, 12.0, if on { pal.section_open } else { pal.section.gamma_multiply(0.6) });
+        let (r, resp) = ui.allocate_exact_size(vec2(72.0, 66.0), Sense::click());
+        // the chosen one: a pill in the text colour behind its icon
+        let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 20.0), vec2(56.0, 34.0));
+        if on {
+            ui.painter().rect_filled(pill, 17.0, pal.text);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(pill, 17.0, t.button);
         }
-        icons::paint(ui.painter(), egui::Rect::from_center_size(r.center() - vec2(0.0, 9.0), vec2(26.0, 26.0)), *icon, pal.text);
-        ui.painter().text(r.center_bottom() - vec2(0.0, 8.0), egui::Align2::CENTER_BOTTOM, *label, egui::FontId::proportional(12.0), pal.text);
+        icons::paint(ui.painter(), egui::Rect::from_center_size(pill.center(), vec2(22.0, 22.0)), *icon, if on { pal.panel } else { pal.text });
+        let font = if on { egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(13.0) };
+        ui.painter().text(r.center_bottom() - vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, *label, font, pal.text);
         if resp.clicked() {
             app.modern_drawer = if on { None } else { Some(i) };
         }
-        ui.add_space(2.0);
+        ui.add_space(4.0);
     }
     None
 }
 
-fn tile(ui: &mut egui::Ui, label: &str, sub: &str) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-    let v = ui.visuals();
-    ui.painter().rect_filled(r, 10.0, if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-    ui.painter().text(r.left_top() + vec2(12.0, 7.0), egui::Align2::LEFT_TOP, label, egui::FontId::proportional(14.5), v.text_color());
-    ui.painter().text(r.left_top() + vec2(12.0, 26.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(11.5), v.weak_text_color());
-    ui.add_space(4.0);
+/// One choice in a drawer: a tinted square with its icon, then its name
+/// and what it does.
+fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &str, sub: &str) -> bool {
+    let look = if ui.visuals().dark_mode { theme::Look::Dark } else { theme::Look::Light };
+    let pal = theme::palette(look);
+    let t = theme::tones(look);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 14.0, if resp.is_pointer_button_down_on() { t.button_hover } else { t.button });
+    }
+    let (fill, ink) = theme::chip_colours(look, hue);
+    let sq = egui::Rect::from_min_size(r.left_top() + vec2(8.0, 8.0), vec2(42.0, 42.0));
+    ui.painter().rect_filled(sq, 12.0, fill);
+    icons::paint(ui.painter(), sq.shrink(10.0), icon, ink);
+    ui.painter().text(r.left_top() + vec2(62.0, 11.0), egui::Align2::LEFT_TOP, label, egui::FontId::new(15.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+    ui.painter().text(r.left_top() + vec2(62.0, 31.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(13.0), pal.muted);
+    ui.add_space(2.0);
     resp.clicked()
 }
 
 pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let mut out = None;
     let Some(k) = app.modern_drawer else { return None };
-    ui.heading(RAIL[k].0);
+    let pal = theme::palette(app.settings.look);
     ui.add_space(6.0);
-    if k == 3 {
-        // Search straight from here: one step to Google Images.
-        ui.horizontal(|ui| {
-            let edit = ui.add(egui::TextEdit::singleline(&mut app.picture_words).hint_text("Find pictures online…").desired_width(ui.available_width() - 34.0));
-            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("🔍").on_hover_text("Search Google Images").clicked() || enter {
-                out = Some(Act::SearchPictures(app.picture_words.clone()));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(RAIL[k].0).size(24.0).bold());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icons::button(ui, Icon::ChevronLeft, "Close this panel", true).clicked() {
+                app.modern_drawer = None;
             }
         });
-        ui.add_space(6.0);
+    });
+    ui.add_space(8.0);
+    if k == 3 {
+        // Search straight from here: one step to Google Images.
+        let r = crate::widgets::search(ui, &mut app.picture_words, "Find pictures online", ui.available_width());
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !app.picture_words.trim().is_empty() {
+            out = Some(Act::SearchPictures(app.picture_words.clone()));
+        }
+        ui.add_space(10.0);
     }
+    let _ = pal;
     if k == 8 {
         // Everything, as in the Classic tool panel.
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -74,8 +174,10 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         });
         return out;
     }
+    let hue = theme::HUES[k % theme::HUES.len()];
+    let mut shape_pick: Option<Act> = None;
     let mut t = |ui: &mut egui::Ui, l: &str, s: &str, a: Act| {
-        if tile(ui, l, s) {
+        if tile(ui, crate::chrome::tool_icon(l), hue, l, s) {
             out = Some(a);
         }
     };
@@ -115,9 +217,36 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             }
         }
         5 => {
-            for o in [Outline::Rectangle, Outline::Ellipse, Outline::Star, Outline::Heart, Outline::Arrow, Outline::Cloud, Outline::Lightning] {
-                t(ui, o.label(), "Click to add", Act::Shape(o));
-            }
+            // the shapes as a grid of tiles
+            let look = app.settings.look;
+            let tn = theme::tones(look);
+            let (fill, ink) = theme::chip_colours(look, hue);
+            let side = ((ui.available_width() - 16.0) / 3.0).floor().max(70.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for o in [Outline::Rectangle, Outline::Ellipse, Outline::Star, Outline::Heart, Outline::Arrow, Outline::Cloud, Outline::Lightning] {
+                    let (r, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+                    ui.painter().rect_filled(r, 16.0, if resp.hovered() { tn.button_hover } else { fill });
+                    let icon = match o {
+                        Outline::Rectangle => Icon::Rectangle,
+                        Outline::Ellipse => Icon::Oval,
+                        Outline::Star => Icon::Star,
+                        Outline::Heart => Icon::Heart,
+                        Outline::Arrow => Icon::Arrow,
+                        Outline::Cloud => Icon::Cloud,
+                        Outline::Lightning => Icon::Lightning,
+                        _ => crate::chrome::tool_icon(o.label()),
+                    };
+                    icons::paint(ui.painter(), egui::Rect::from_center_size(r.center() - vec2(0.0, 8.0), vec2(30.0, 30.0)), icon, ink);
+                    ui.painter().text(r.center_bottom() - vec2(0.0, 10.0), egui::Align2::CENTER_BOTTOM, o.label().split_whitespace().next().unwrap_or(""), egui::FontId::proportional(13.0), ink);
+                    if resp.on_hover_text(format!("Add a {}", o.label().to_lowercase())).clicked() {
+                        shape_pick = Some(Act::Shape(o));
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            t(ui, "Draw a Line", "A straight line", Act::Line);
+            t(ui, "More Shapes...", "28 shapes, from stars to clouds", Act::MoreShapes);
         }
         6 => {
             t(ui, "Shadow", "A shadow behind it", Act::Shadow);
@@ -132,55 +261,8 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             t(ui, "Save as picture", "PNG or JPEG", Act::ExportPicture);
         }
     });
-    out
-}
-
-/// One bar: file basics, then only what fits the selection.
-pub fn context_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
-    let mut out = None;
-    ui.horizontal(|ui| {
-        for (icon, tip, act) in [(Icon::Undo, "Undo", Act::Undo), (Icon::Redo, "Redo", Act::Redo), (Icon::Save, "Save", Act::Save), (Icon::Print, "Print", Act::Print)] {
-            if icons::button(ui, icon, tip, app.enabled(&act)).clicked() {
-                out = Some(act);
-            }
-        }
-        ui.separator();
-        // The same color, line and fade buttons as the Classic toolbar: for
-        // what's selected, or for new things when nothing is.
-        crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
-        crate::chrome::color_button(ui, app, crate::chrome::Ink::Line);
-        crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
-        crate::chrome::line_button(ui, app);
-        crate::chrome::tint_button(ui, app);
-        ui.separator();
-        let sel = app.first_selected().map(|i| i.content.clone());
-        match sel {
-            None => {
-                ui.label(RichText::new("Click something on the page to change it, or pick from the side bar.").weak());
-            }
-            Some(c) => {
-                if matches!(c, Content::Text { .. } | Content::Headline { .. }) || app.editing.is_some() {
-                    if let Some(a) = crate::chrome::text_bar(ui, app) {
-                        out = Some(a);
-                    }
-                    ui.separator();
-                }
-                if matches!(c, Content::Picture { .. }) && ui.button("Photo Editor").clicked() {
-                    out = Some(Act::Photo(0));
-                }
-                if matches!(c, Content::Picture { .. }) && ui.button("Replace").on_hover_text("Swap for another picture; it keeps its place and effects").clicked() {
-                    out = Some(Act::ReplacePicture);
-                }
-                if matches!(c, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
-                    out = Some(Act::Headline);
-                }
-                for (l, a) in [("Copy", Act::Copy), ("Paste", Act::Paste), ("Duplicate", Act::Duplicate), ("Shadow", Act::Shadow), ("Glow", Act::Glow), ("Group", Act::Group), ("Ungroup", Act::Ungroup), ("Front", Act::ToFront), ("Back", Act::ToBack), ("Delete", Act::Delete)] {
-                    if app.enabled(&a) && ui.button(l).clicked() {
-                        out = Some(a);
-                    }
-                }
-            }
-        }
-    });
+    if shape_pick.is_some() {
+        out = shape_pick;
+    }
     out
 }

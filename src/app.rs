@@ -333,7 +333,7 @@ impl App {
             last_autosave: 0.0,
             confirm_close: false,
             font_previews: HashMap::new(),
-            modern_drawer: None,
+            modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             edit_sel: None,
             toast_until_click: false,
             keep_web: false,

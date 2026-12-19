@@ -97,6 +97,16 @@ pub enum Icon {
     Font,
     NewTab,
     Palette,
+    Menu,
+    Lock,
+    Unlock,
+    Pin,
+    ChevronLeft,
+    Share,
+    Elements,
+    Grid,
+    Arrow,
+    Lightning,
 }
 
 /// Every icon, for the component sheet and tests.
@@ -180,6 +190,16 @@ pub const ALL: &[Icon] = &[
     Icon::Font,
     Icon::NewTab,
     Icon::Palette,
+    Icon::Menu,
+    Icon::Lock,
+    Icon::Unlock,
+    Icon::Pin,
+    Icon::ChevronLeft,
+    Icon::Share,
+    Icon::Elements,
+    Icon::Grid,
+    Icon::Arrow,
+    Icon::Lightning,
 ];
 
 /// One piece of a drawing, in grid units (0–24).
@@ -289,6 +309,16 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Font => vec![Line("M3 19 L8 6 L13 19 M4.8 14.5 H11.2"), Line("M15.5 11.5 Q16 10 18 10 Q20.5 10 20.5 12.5 V19 M20.5 15 Q15.5 14.5 15.5 17 Q15.5 19 17.8 19 Q20.5 19 20.5 16.5")],
         Icon::NewTab => vec![Box(3.0, 5.0, 18.0, 14.0, 2.0), Line("M3 9 H21"), Line("M12 11.5 V16.5 M9.5 14 H14.5")],
         Icon::Palette => vec![Line("M12 3 Q21 3 21 11 Q21 15 17.5 15 H15.5 Q13.5 15 13.5 17 Q13.5 18 14 19 Q14.5 21 12 21 Q3 21 3 12 Q3 3 12 3 Z"), Dot(8.0, 10.5, 1.3), Dot(12.0, 7.5, 1.3), Dot(16.0, 10.0, 1.3)],
+        Icon::Menu => vec![Line("M4 6.5 H20 M4 12 H20 M4 17.5 H20")],
+        Icon::Lock => vec![Box(5.0, 10.5, 14.0, 10.0, 2.0), Line("M8 10.5 V7.5 Q8 3.5 12 3.5 Q16 3.5 16 7.5 V10.5")],
+        Icon::Unlock => vec![Box(5.0, 10.5, 14.0, 10.0, 2.0), Line("M8 10.5 V7.5 Q8 3.5 12 3.5 Q15.5 3.5 15.9 6.5")],
+        Icon::Pin => vec![Line("M9 3.5 H15 M10 3.5 V9 L7 13.5 H17 L14 9 V3.5 M12 13.5 V20.5")],
+        Icon::ChevronLeft => vec![Line("M14.5 6.5 L9 12 L14.5 17.5")],
+        Icon::Share => vec![Line("M12 3.5 V14.5 M7.5 8 L12 3.5 L16.5 8"), Line("M5 11.5 V18.5 Q5 20.5 7 20.5 H17 Q19 20.5 19 18.5 V11.5")],
+        Icon::Elements => vec![Box(3.5, 3.5, 7.5, 7.5, 1.0), Line("M17 3.5 L21 10.5 H13 Z"), Ring(7.25, 16.75, 3.75), Ring(17.0, 17.0, 3.75)],
+        Icon::Grid => vec![Box(3.5, 3.5, 7.0, 7.0, 1.5), Box(13.5, 3.5, 7.0, 7.0, 1.5), Box(3.5, 13.5, 7.0, 7.0, 1.5), Box(13.5, 13.5, 7.0, 7.0, 1.5)],
+        Icon::Arrow => vec![Line("M3.5 9 H13 V4.5 L20.5 12 L13 19.5 V15 H3.5 Z")],
+        Icon::Lightning => vec![Line("M13.5 2.5 L5 13.5 H11.5 L10.5 21.5 L19 10.5 H12.5 Z")],
         Icon::Settings => vec![Line("M4 7 H6.6 M11.4 7 H20"), Ring(9.0, 7.0, 2.4), Line("M4 17 H12.6 M17.4 17 H20"), Ring(15.0, 17.0, 2.4)],
     };
     (parts, icon == Icon::Redo)

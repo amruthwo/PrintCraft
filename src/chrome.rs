@@ -199,7 +199,7 @@ fn item(ui: &mut egui::Ui, app: &mut App, label: &str, act: Act, out: &mut Optio
     }
 }
 
-fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
+pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     ui.menu_button("File", |ui| {
         item(ui, app, "New...            Ctrl+N", Act::NewProject, out);
         item(ui, app, "New Tab           Ctrl+T", Act::NewTab, out);
@@ -447,33 +447,13 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
             egui::MenuBar::new().ui(ui, |ui| menus(ui, app, &mut out));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // The browser version lives in a tab, so it has no window buttons.
-            let buttons: &[(Icon, &str, i32)] = if crate::platform::WEB { &[] } else { &[(Icon::Close, "Close", 2), (Icon::Maximize, "Maximize", 1), (Icon::Minimize, "Minimize", 0)] };
-            for &(glyph, tip, which) in buttons {
-                let (r, resp) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::click());
-                if resp.hovered() {
-                    ui.painter().rect_filled(r, 8.0, if which == 2 { Color32::from_rgb(196, 43, 28) } else { ui.visuals().widgets.hovered.weak_bg_fill });
-                }
-                let ink = if which == 2 && resp.hovered() { Color32::WHITE } else { pal.text };
-                icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(18.0, 18.0)), glyph, ink);
-                if resp.on_hover_text(tip).clicked() {
-                    let ctx = ui.ctx().clone();
-                    match which {
-                        0 => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
-                        1 => {
-                            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
-                        }
-                        _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                    }
-                }
-            }
+            window_buttons(ui, &pal);
             let (icon_l, tip) = if app.settings.look == Look::Light { (Icon::Moon, "Switch to dark mode") } else { (Icon::Sun, "Switch to light mode") };
             if icons::button(ui, icon_l, tip, true).clicked() {
                 out = Some(Act::ToggleLook);
             }
             ui.add_space(6.0);
-            search_box(ui, app, &mut out);
+            search_box(ui, app, &mut out, 380.0, "Search tools, settings, help");
             // The project's name in whatever room is left.
             let free = ui.available_width().max(0.0);
             let (title_rect, _) = ui.allocate_exact_size(vec2(free, 30.0), Sense::hover());
@@ -487,10 +467,36 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
     out
 }
 
-fn search_box(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
+
+/// Close, maximize and minimize, drawn right to left (none in a browser).
+pub(crate) fn window_buttons(ui: &mut egui::Ui, pal: &theme::Palette) {
+    // The browser version lives in a tab, so it has no window buttons.
+    let buttons: &[(Icon, &str, i32)] = if crate::platform::WEB { &[] } else { &[(Icon::Close, "Close", 2), (Icon::Maximize, "Maximize", 1), (Icon::Minimize, "Minimize", 0)] };
+    for &(glyph, tip, which) in buttons {
+        let (r, resp) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(r, 8.0, if which == 2 { Color32::from_rgb(196, 43, 28) } else { ui.visuals().widgets.hovered.weak_bg_fill });
+        }
+        let ink = if which == 2 && resp.hovered() { Color32::WHITE } else { pal.text };
+        icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(18.0, 18.0)), glyph, ink);
+        if resp.on_hover_text(tip).clicked() {
+            let ctx = ui.ctx().clone();
+            match which {
+                0 => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                1 => {
+                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+                }
+                _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            }
+        }
+    }
+}
+
+pub(crate) fn search_box(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>, width: f32, hint: &str) {
     let id = egui::Id::new("search-text");
     let mut q: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
-    let resp = crate::widgets::search(ui, &mut q, "Search tools, settings, help", 380.0);
+    let resp = crate::widgets::search(ui, &mut q, hint, width);
     if q.is_empty() && !resp.has_focus() {
         let key = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
         ui.painter().text(resp.rect.right_center() - vec2(16.0, 0.0), egui::Align2::RIGHT_CENTER, key, egui::FontId::proportional(12.5), ui.visuals().weak_text_color());
@@ -894,8 +900,8 @@ fn font_sample(app: &mut App, ctx: &egui::Context, family: &str, budget: &mut us
 
 /// Font list with previews. Arrow keys move through it and the text on
 /// the page changes as you go; Enter or a click keeps the choice.
-fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str) {
-    let resp = crate::widgets::field_button(ui, RichText::new(current).bold(), 190.0).on_hover_text("Font (arrow keys try each one on your text)");
+pub(crate) fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str, width: f32) {
+    let resp = crate::widgets::field_button(ui, RichText::new(current).bold(), width).on_hover_text("Font (arrow keys try each one on your text)");
     let state = egui::Id::new("font-picker-open");
     let families = app.fonts.families();
     let mut budget = 6;
@@ -965,7 +971,7 @@ fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str) {
 }
 
 /// One box for font size: type a number, scroll on it, or pick from ▾.
-fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
+pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
     let id = egui::Id::new("size-box");
     let mut text: String = ui.ctx().data(|d| d.get_temp::<(String, f32)>(id)).filter(|v| (v.1 - size).abs() < 0.01).map(|v| v.0).unwrap_or_else(|| format!("{}", (size * 10.0).round() / 10.0));
     let t = theme::tones(app.settings.look);
@@ -1051,7 +1057,7 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                     l.bold = b;
                 });
             }
-            font_picker(ui, app, &look.family);
+            font_picker(ui, app, &look.family, 190.0);
             size_box(ui, app, look.size);
             ui.add_space(4.0);
             w::pill_group(ui, |ui| {
@@ -1154,6 +1160,8 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("print") { Icon::Print }
     else if has("page setup") { Icon::PageSetup }
     else if has("font") { Icon::Font }
+    else if has("picture") { Icon::Picture }
+    else if has("shape") || has("arrow") || has("cloud") || has("burst") { Icon::Shapes }
     else { Icon::Sparkle }
 }
 
@@ -1417,6 +1425,22 @@ pub fn page_menu(ui: &mut egui::Ui, app: &mut App, i: usize) {
         app.doc.panels[i].guides.clear();
         app.guide_sel = None;
         ui.close();
+    }
+}
+
+/// The paper's everyday name, when it is a common size.
+pub fn paper_name(app: &App) -> &'static str {
+    let (wd, ht) = (app.doc.width, app.doc.height);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+    let (lo, hi) = (wd.min(ht), wd.max(ht));
+    if near(lo, 8.5) && near(hi, 11.0) {
+        "Letter"
+    } else if near(lo, 8.5) && near(hi, 14.0) {
+        "Legal"
+    } else if near(lo, 8.27) && near(hi, 11.69) {
+        "A4"
+    } else {
+        "Custom size"
     }
 }
 

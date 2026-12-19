@@ -3,7 +3,8 @@
 
 use std::hash::{Hash, Hasher};
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2, pos2, vec2};
+use crate::fonts::Bold as _;
 
 use crate::app::{Act, App, Drag, ItemTexture};
 use crate::model::*;
@@ -752,9 +753,160 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             app.editing = None;
         }
     }
+    if app.settings.modern
+        && let Some(a) = modern_overlays(ui, app, area)
+    {
+        out = Some(a);
+    }
+    // last, so it sits above the floating cards
     if let Some(a) = selection_bar(ui, app, &view, area) {
         out = Some(a);
     }
+    out
+}
+
+/// The Modern layout's floating cards on the canvas: what's on this page
+/// (top right), the pages (bottom left) and zoom (bottom right).
+fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> {
+    use crate::icons::{self, Icon};
+    use crate::widgets::{self as w, Face};
+    let ctx = ui.ctx().clone();
+    let pal = theme::palette(app.settings.look);
+    let t = theme::tones(app.settings.look);
+    let light = app.settings.look == theme::Look::Light;
+    let card = egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(20).shadow(egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if light { 30 } else { 110 }) });
+    let mut out = None;
+
+    // On this page: everything on it, top layer first; click to select.
+    let folded_id = egui::Id::new("on-this-page-folded");
+    let folded: bool = ctx.data(|d| d.get_temp(folded_id)).unwrap_or(false);
+    egui::Area::new(egui::Id::new("on-this-page")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(area.right_top() + vec2(-16.0, 16.0)).show(&ctx, |ui| {
+        card.inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+            ui.set_width(250.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("On this page").size(15.5).family(egui::FontFamily::Name(crate::fonts::UI_BOLD.into())));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 8.0, t.button);
+                    }
+                    icons::paint(ui.painter(), r.shrink(5.0), if folded { Icon::ChevronDown } else { Icon::Minus }, pal.muted);
+                    if resp.on_hover_text(if folded { "Show the list" } else { "Fold the list away" }).clicked() {
+                        ctx.data_mut(|d| d.insert_temp(folded_id, !folded));
+                    }
+                });
+            });
+            if folded {
+                return;
+            }
+            ui.add_space(4.0);
+            let items: Vec<(u64, &'static str, String, bool)> = app
+                .page()
+                .items
+                .iter()
+                .rev()
+                .map(|it| {
+                    let name = match &it.content {
+                        Content::Text { text, .. } | Content::Headline { text, .. } => {
+                            let words: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            if words.is_empty() { it.kind_name().to_string() } else { words }
+                        }
+                        Content::Shape { outline } => outline.label().to_string(),
+                        _ => it.kind_name().to_string(),
+                    };
+                    (it.id, it.kind_name(), name, it.locked)
+                })
+                .collect();
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for (id, kind, name, locked) in items {
+                    let on = app.selected.contains(&id);
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+                    let fill = if on { pal.text } else if resp.hovered() { t.button } else { Color32::TRANSPARENT };
+                    ui.painter().rect_filled(r, 12.0, fill);
+                    let ink = if on { pal.panel } else { pal.text };
+                    icons::paint(ui.painter(), Rect::from_center_size(r.left_center() + vec2(18.0, 0.0), vec2(18.0, 18.0)), crate::chrome::tool_icon(if kind == "Shape" { &name } else { kind }), ink);
+                    let mut job = egui::text::LayoutJob::simple_singleline(name, egui::FontId::proportional(14.5), ink);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 80.0);
+                    let g = ui.painter().layout_job(job);
+                    ui.painter().galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, ink);
+                    // lock: shown when locked, or on hover
+                    let lock_r = Rect::from_center_size(r.right_center() - vec2(18.0, 0.0), vec2(24.0, 24.0));
+                    let over_lock = resp.hover_pos().is_some_and(|p| lock_r.contains(p));
+                    if locked || resp.hovered() {
+                        icons::paint(ui.painter(), lock_r.shrink(3.0), if locked { Icon::Lock } else { Icon::Unlock }, if on { pal.panel } else if over_lock { pal.text } else { pal.muted });
+                    }
+                    let resp = resp.on_hover_text(if over_lock { if locked { "Unlock: let it be moved again" } else { "Lock: keep it from moving" } } else { "Select it" });
+                    if resp.clicked() {
+                        if over_lock {
+                            app.checkpoint();
+                            if let Some(it) = app.page_mut().items.iter_mut().find(|i| i.id == id) {
+                                it.locked = !it.locked;
+                            }
+                            app.dirty = true;
+                        } else {
+                            app.selected = vec![id];
+                        }
+                    }
+                }
+            });
+        });
+    });
+
+    // The pages, bottom left: click one to work on it, or add another.
+    egui::Area::new(egui::Id::new("page-strip")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(area.left_bottom() + vec2(16.0, -16.0)).show(&ctx, |ui| {
+        card.inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let aspect = (app.doc.height / app.doc.width.max(0.1)).clamp(0.4, 2.5);
+                let size = if aspect >= 1.0 { vec2(40.0, 40.0 * aspect) } else { vec2(54.0, 54.0 * aspect) };
+                for (i, panel) in app.doc.panels.iter().enumerate() {
+                    let on = i == app.panel;
+                    let (r, resp) = ui.allocate_exact_size(size + vec2(0.0, 20.0), Sense::click());
+                    let page = Rect::from_min_size(r.min, size);
+                    ui.painter().rect_filled(page, 6.0, crate::colors::c32(panel.background));
+                    ui.painter().rect_stroke(page, 6.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { pal.text } else { t.edge }), egui::StrokeKind::Inside);
+                    let font = if on { egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(13.0) };
+                    ui.painter().text(r.center_bottom(), egui::Align2::CENTER_BOTTOM, format!("{}", i + 1), font, pal.text);
+                    if resp.on_hover_text(panel.name.clone()).clicked() {
+                        out = Some(Act::Panel(i));
+                    }
+                }
+                let (r, resp) = ui.allocate_exact_size(size + vec2(0.0, 20.0), Sense::click());
+                let page = Rect::from_min_size(r.min, size);
+                if resp.hovered() {
+                    ui.painter().rect_filled(page, 6.0, t.button);
+                }
+                ui.painter().add(egui::Shape::dashed_line(&[page.left_top(), page.right_top(), page.right_bottom(), page.left_bottom(), page.left_top()], Stroke::new(1.0, t.edge), 4.0, 3.0));
+                icons::paint(ui.painter(), Rect::from_center_size(page.center(), vec2(18.0, 18.0)), Icon::Plus, pal.muted);
+                ui.painter().text(r.center_bottom(), egui::Align2::CENTER_BOTTOM, "Add", egui::FontId::proportional(13.0), pal.muted);
+                if resp.on_hover_text("Add a page").clicked() {
+                    out = Some(Act::AddPanel);
+                }
+            });
+        });
+    });
+
+    // Zoom, bottom right.
+    egui::Area::new(egui::Id::new("zoom-pill")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(area.right_bottom() + vec2(-16.0, -16.0)).show(&ctx, |ui| {
+        card.corner_radius(24).inner_margin(egui::Margin::same(5)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                if w::toggle(ui, Face::Icon(Icon::Minus), false, "Zoom out (Ctrl+−)").clicked() {
+                    out = Some(Act::ZoomOut);
+                }
+                let (r, _) = ui.allocate_exact_size(vec2(56.0, 30.0), Sense::hover());
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{:.0}%", app.zoom * 100.0), egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+                if w::toggle(ui, Face::Icon(Icon::Plus), false, "Zoom in (Ctrl++)").clicked() {
+                    out = Some(Act::ZoomIn);
+                }
+                w::pill_group(ui, |ui| {
+                    if w::toggle(ui, Face::Words("Fit"), false, "Fit the page in the window").clicked() {
+                        out = Some(Act::Fit);
+                    }
+                });
+            });
+        });
+    });
     out
 }
 
@@ -777,15 +929,88 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
     let light = app.settings.look == theme::Look::Light;
     let (fill, ink) = if light { (pal.text, pal.panel) } else { (theme::tones(app.settings.look).button, pal.text) };
     let mut out = None;
+    let modern = app.settings.modern;
     // centred above the selection and its turn handle (below it if there's
     // no room), kept on the canvas
-    let half = 190.0;
-    let x = span.center().x.clamp(area.left() + half, (area.right() - half).max(area.left() + half));
-    let (at, pivot) = if span.top() - 50.0 - 44.0 > area.top() + 26.0 {
-        (pos2(x, span.top() - 44.0), egui::Align2::CENTER_BOTTOM)
-    } else {
-        (pos2(x, (span.bottom() + 16.0).min(area.bottom() - 50.0)), egui::Align2::CENTER_TOP)
-    };
+    // Modern's bar is wider, and keeps clear of the "On this page" card
+    let modern_card = app.settings.modern && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("on-this-page-folded"))).unwrap_or(false);
+    let half = if app.settings.modern { 260.0 } else { 190.0 };
+    let right = if modern_card { area.right() - 290.0 } else { area.right() };
+    let x = span.center().x.clamp(area.left() + half, (right - half).max(area.left() + half));
+    let below = (pos2(x, (span.bottom() + 16.0).min(area.bottom() - 50.0)), egui::Align2::CENTER_TOP);
+    let (mut at, mut pivot) = if span.top() - 50.0 - 44.0 > area.top() + 26.0 { (pos2(x, span.top() - 44.0), egui::Align2::CENTER_BOTTOM) } else { below };
+    // If it would cover the "On this page" card (the window is narrow), go
+    // below the selection instead. Sizes are from the last frame.
+    if modern_card {
+        let (card, size) = ctx.memory(|m| (m.area_rect(egui::Id::new("on-this-page")), m.area_rect(egui::Id::new("selection-bar")).map(|r| r.size())));
+        if let (Some(card), Some(size)) = (card, size) {
+            let guess = pivot.anchor_size(at, size);
+            if guess.intersects(card) {
+                (at, pivot) = below;
+            }
+        }
+    }
+    if modern {
+        // The Modern layout's formatting lives here: a white bar with the
+        // controls that fit what's selected.
+        let t = theme::tones(app.settings.look);
+        egui::Area::new(egui::Id::new("selection-bar")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
+            egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(8, 6)).shadow(egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 110 }) }).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    use crate::widgets::{self as w, Face};
+                    let one = app.selected.len() == 1;
+                    match (&first.content, one) {
+                        (Content::Text { .. } | Content::Headline { .. }, true) => {
+                            let look = first.look().cloned().unwrap_or_default();
+                            crate::chrome::font_picker(ui, app, &look.family, 160.0);
+                            crate::chrome::size_box(ui, app, look.size);
+                            if w::toggle(ui, Face::Text(RichText::new("B").bold()), look.bold, "Bold (Ctrl+B)").clicked() {
+                                out = Some(Act::Bold);
+                            }
+                            if w::toggle(ui, Face::Text(RichText::new("I").italics()), look.italic, "Italic (Ctrl+I)").clicked() {
+                                out = Some(Act::Italic);
+                            }
+                            if w::toggle(ui, Face::Text(RichText::new("U").underline()), look.underline, "Underline (Ctrl+U)").clicked() {
+                                out = Some(Act::Underline);
+                            }
+                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
+                            if matches!(first.content, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
+                                out = Some(Act::Headline);
+                            }
+                        }
+                        (Content::Picture { .. }, true) => {
+                            if ui.button("Edit photo").on_hover_text("Crop, colour, brightness, cut-outs").clicked() {
+                                out = Some(Act::Photo(0));
+                            }
+                            if ui.button("Replace").on_hover_text("Swap in another picture, keeping its place and size").clicked() {
+                                out = Some(Act::ReplacePicture);
+                            }
+                            crate::chrome::tint_button(ui, app);
+                        }
+                        _ => {
+                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
+                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Line);
+                            crate::chrome::line_button(ui, app);
+                            crate::chrome::tint_button(ui, app);
+                        }
+                    }
+                    let fx = ui.button("Effects").on_hover_text("Shadow, glow and frames");
+                    egui::Popup::from_toggle_button_response(&fx).show(|ui| {
+                        for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame)] {
+                            if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
+                                out = Some(a);
+                                ui.close();
+                            }
+                        }
+                    });
+                    let more = w::round_text_button(ui, "•••").on_hover_text("More: copy, duplicate, arrange, flip, layers, lock…");
+                    egui::Popup::from_toggle_button_response(&more).show(|ui| item_menu(ui, app, &mut out));
+                });
+            });
+        });
+        return out;
+    }
     egui::Area::new(egui::Id::new("selection-bar")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
         egui::Frame::new().fill(fill).corner_radius(20).inner_margin(egui::Margin::symmetric(6, 4)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(50) }).show(ui, |ui| {
             ui.horizontal(|ui| {
