@@ -1154,6 +1154,15 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
                     w::tertiary(ui, "Cancel");
                 });
             });
+            heading(ui, "ICONS");
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                for icon in crate::icons::ALL {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+                    crate::icons::paint(ui.painter(), r.shrink(5.0), *icon, pal.text);
+                    resp.on_hover_text(format!("{icon:?}"));
+                }
+            });
             heading(ui, "TEXT");
             ui.label(RichText::new("Window title").size(22.0).bold());
             ui.label(RichText::new("Card title").size(16.0).bold());

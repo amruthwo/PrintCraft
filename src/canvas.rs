@@ -9,7 +9,7 @@ use crate::app::{Act, App, Drag, ItemTexture};
 use crate::model::*;
 use crate::theme;
 
-const RULER: f32 = 22.0;
+const RULER: f32 = 24.0;
 const SCREEN_PPI: f32 = 96.0;
 /// Drawn size of a resize handle (points).
 const HANDLE: f32 = 10.0;
@@ -472,7 +472,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             for (x, y) in handles(it.frame) {
                 let (x, y) = rot((x, y), c, it.rotation);
                 let p = view.to_screen(x, y);
-                painter.rect(Rect::from_center_size(p, vec2(HANDLE, HANDLE)), 2.0, Color32::WHITE, Stroke::new(1.5, pal.selection), egui::StrokeKind::Middle);
+                painter.circle(p, HANDLE / 2.0 + 0.5, Color32::WHITE, Stroke::new(2.0, pal.selection));
             }
             let top = rot((c.0, it.frame.y), c, it.rotation);
             let knob = rotate_knob(&view, it);
@@ -650,86 +650,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
 
     // Right-click menu for the item under the pointer.
-    resp.context_menu(|ui| {
-        let pick = |ui: &mut egui::Ui, out: &mut Option<Act>, l: &str, a: Act| {
-            let mut r = ui.add_enabled(app.enabled(&a), egui::Button::new(l));
-            if let Some(why) = app.why_disabled(&a) {
-                r = r.on_disabled_hover_text(why);
-            }
-            if r.clicked() {
-                *out = Some(a);
-                ui.close();
-            }
-        };
-        if app.selected.is_empty() {
-            pick(ui, &mut out, "Paste", Act::Paste);
-            pick(ui, &mut out, "Insert Text Box", Act::TextBox);
-            pick(ui, &mut out, "Insert Headline...", Act::Headline);
-            pick(ui, &mut out, "Insert a Picture...", Act::Gallery(1));
-            pick(ui, &mut out, "Page Color...", Act::BackgroundColor);
-            return;
-        }
-        pick(ui, &mut out, "Cut", Act::Cut);
-        pick(ui, &mut out, "Copy", Act::Copy);
-        pick(ui, &mut out, "Duplicate", Act::Duplicate);
-        pick(ui, &mut out, "Delete", Act::Delete);
-        ui.separator();
-        ui.menu_button("Position", |ui| {
-            if ui.button("Center on Page").clicked() {
-                out = Some(Act::CenterPage);
-            }
-            if ui.button("Center Horizontally").clicked() {
-                out = Some(Act::CenterH);
-            }
-            if ui.button("Center Vertically").clicked() {
-                out = Some(Act::CenterV);
-            }
-        });
-        ui.menu_button("Size", |ui| {
-            if ui.button("Full Page").clicked() {
-                out = Some(Act::FullPage);
-            }
-        });
-        ui.menu_button("Flip", |ui| {
-            if ui.button("Horizontal").clicked() {
-                out = Some(Act::FlipH);
-            }
-            if ui.button("Vertical").clicked() {
-                out = Some(Act::FlipV);
-            }
-        });
-        ui.menu_button("Layer", |ui| {
-            for (l, a) in [("Bring to Front", Act::ToFront), ("Send to Back", Act::ToBack), ("Forward One Layer", Act::Forward), ("Back One Layer", Act::Backward)] {
-                if ui.button(l).clicked() {
-                    out = Some(a);
-                }
-            }
-        });
-        ui.separator();
-        pick(ui, &mut out, "Apply Drop Shadow...", Act::Shadow);
-        pick(ui, &mut out, "Apply Glow...", Act::Glow);
-        pick(ui, &mut out, "Apply Frame...", Act::Frame);
-        match app.first_selected().map(|i| &i.content) {
-            Some(Content::Text { .. }) => {
-                pick(ui, &mut out, "Text Box Shape...", Act::TextShape);
-                pick(ui, &mut out, "Apply Speech Bubble", Act::SpeechBubble);
-                pick(ui, &mut out, "Apply Stretch Text", Act::StretchText);
-            }
-            Some(Content::Headline { .. }) => pick(ui, &mut out, "Edit Headline...", Act::Headline),
-            Some(Content::Picture { .. }) => {
-                pick(ui, &mut out, "Photo Editor...", Act::Photo(0));
-                pick(ui, &mut out, "Replace Picture...", Act::ReplacePicture);
-            }
-            _ => {}
-        }
-        if app.enabled(&Act::Group) {
-            pick(ui, &mut out, "Group", Act::Group);
-        }
-        if app.enabled(&Act::Ungroup) {
-            pick(ui, &mut out, "Ungroup", Act::Ungroup);
-        }
-        pick(ui, &mut out, "Lock / Unlock", Act::Lock);
-    });
+    resp.context_menu(|ui| item_menu(ui, app, &mut out));
 
     // Inline text editor: shows the same fonts, sizes, colors and spans
     // the page will print, and remembers the selection so the toolbar can
@@ -831,6 +752,93 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             app.editing = None;
         }
     }
+    if let Some(a) = selection_bar(ui, app, &view, area) {
+        out = Some(a);
+    }
+    out
+}
+
+/// A small dark bar just above what's selected, with the likely next
+/// steps: edit it, effects, duplicate, and "…" for everything else.
+fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> Option<Act> {
+    let ctx = ui.ctx().clone();
+    if app.selected.is_empty() || app.editing.is_some() || ctx.input(|i| i.pointer.any_down()) || ctx.dragged_id().is_some() {
+        return None;
+    }
+    let mut span: Option<Rect> = None;
+    for it in app.page().items.iter().filter(|i| app.selected.contains(&i.id)) {
+        let f = &it.frame;
+        let r = Rect::from_two_pos(view.to_screen(f.x, f.y), view.to_screen(f.x + f.w, f.y + f.h));
+        span = Some(span.map_or(r, |s| s.union(r)));
+    }
+    let span = span?;
+    let first = app.first_selected().cloned()?;
+    let pal = theme::palette(app.settings.look);
+    let light = app.settings.look == theme::Look::Light;
+    let (fill, ink) = if light { (pal.text, pal.panel) } else { (theme::tones(app.settings.look).button, pal.text) };
+    let mut out = None;
+    // centred above the selection and its turn handle (below it if there's
+    // no room), kept on the canvas
+    let half = 190.0;
+    let x = span.center().x.clamp(area.left() + half, (area.right() - half).max(area.left() + half));
+    let (at, pivot) = if span.top() - 50.0 - 44.0 > area.top() + 26.0 {
+        (pos2(x, span.top() - 44.0), egui::Align2::CENTER_BOTTOM)
+    } else {
+        (pos2(x, (span.bottom() + 16.0).min(area.bottom() - 50.0)), egui::Align2::CENTER_TOP)
+    };
+    egui::Area::new(egui::Id::new("selection-bar")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
+        egui::Frame::new().fill(fill).corner_radius(20).inner_margin(egui::Margin::symmetric(6, 4)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(50) }).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let button = |ui: &mut egui::Ui, words: &str, tip: &str| {
+                    let g = ui.painter().layout_no_wrap(words.to_string(), egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), ink);
+                    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 26.0, 32.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 16.0, theme::mix(fill, ink, 0.16));
+                    }
+                    ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
+                    resp.on_hover_text(tip)
+                };
+                match &first.content {
+                    Content::Text { text, .. } if app.selected.len() == 1 => {
+                        if button(ui, "Edit text", "Type in this box (or double-click it)").clicked() {
+                            app.checkpoint();
+                            app.editing = Some((first.id, text.clone()));
+                            app.edit_sel = None;
+                        }
+                    }
+                    Content::Headline { .. } if app.selected.len() == 1 => {
+                        if button(ui, "Edit headline", "Change the words and the headline's look").clicked() {
+                            out = Some(Act::Headline);
+                        }
+                    }
+                    Content::Picture { .. } if app.selected.len() == 1 => {
+                        if button(ui, "Edit photo", "Crop, colour, brightness, cut-outs").clicked() {
+                            out = Some(Act::Photo(0));
+                        }
+                        if button(ui, "Replace", "Swap in another picture, keeping its place and size").clicked() {
+                            out = Some(Act::ReplacePicture);
+                        }
+                    }
+                    _ => {}
+                }
+                let fx = button(ui, "Effects", "Shadow, glow and frames");
+                egui::Popup::from_toggle_button_response(&fx).show(|ui| {
+                    for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame)] {
+                        if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
+                            out = Some(a);
+                            ui.close();
+                        }
+                    }
+                });
+                if button(ui, "Duplicate", "Make a copy beside it (Ctrl+D)").clicked() {
+                    out = Some(Act::Duplicate);
+                }
+                let more = button(ui, "•••", "More: arrange, flip, layers, lock…");
+                egui::Popup::from_toggle_button_response(&more).show(|ui| item_menu(ui, app, &mut out));
+            });
+        });
+    });
     out
 }
 
@@ -1176,7 +1184,7 @@ fn rulers(ui: &egui::Ui, full: Rect, view: &View, app: &App, pal: &theme::Palett
     let per = (16.0 / div) as i64; // sixteenths between marks
     // Number every inch, or every few when zoomed far out.
     let every = [1i64, 2, 5, 10, 20, 50].into_iter().find(|e| scale * *e as f32 >= 26.0).unwrap_or(100);
-    let font = egui::FontId::proportional(10.0);
+    let font = egui::FontId::proportional(11.5);
     let along = |vertical: bool| {
         let (lo, hi, o) = if vertical { (left.top(), left.bottom(), view.origin.y) } else { (top.left(), top.right(), view.origin.x) };
         let first = (((lo - o) / scale) * 16.0).floor() as i64;
@@ -1208,6 +1216,28 @@ fn rulers(ui: &egui::Ui, full: Rect, view: &View, app: &App, pal: &theme::Palett
     };
     along(false);
     along(true);
+    // Where the selected things sit, marked along each ruler in the accent.
+    let mut span: Option<(f32, f32, f32, f32)> = None;
+    for it in app.page().items.iter().filter(|i| app.selected.contains(&i.id)) {
+        let f = &it.frame;
+        let (a, b) = (view.to_screen(f.x, f.y), view.to_screen(f.x + f.w, f.y + f.h));
+        let (x0, x1, y0, y1) = (a.x.min(b.x), a.x.max(b.x), a.y.min(b.y), a.y.max(b.y));
+        span = Some(match span {
+            Some((l, r, t, bm)) => (l.min(x0), r.max(x1), t.min(y0), bm.max(y1)),
+            None => (x0, x1, y0, y1),
+        });
+    }
+    if let Some((l, r, t, b)) = span {
+        let mark = pal.accent;
+        let (l, r) = (l.max(top.left()), r.min(top.right()));
+        if r > l {
+            painter.rect_filled(Rect::from_min_max(pos2(l, top.bottom() - 3.0), pos2(r, top.bottom())), 1.5, mark);
+        }
+        let (t, b) = (t.max(left.top()), b.min(left.bottom()));
+        if b > t {
+            painter.rect_filled(Rect::from_min_max(pos2(left.right() - 3.0, t), pos2(left.right(), b)), 1.5, mark);
+        }
+    }
     if let Some(p) = pointer {
         painter.line_segment([pos2(p.x, top.top()), pos2(p.x, top.bottom())], Stroke::new(1.0, pal.accent));
         painter.line_segment([pos2(left.left(), p.y), pos2(left.right(), p.y)], Stroke::new(1.0, pal.accent));
@@ -1402,4 +1432,87 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
         }
     }
     out
+}
+
+/// The choices for the selected things (right-click, and the floating
+/// bar's "…").
+fn item_menu(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
+        let pick = |ui: &mut egui::Ui, out: &mut Option<Act>, l: &str, a: Act| {
+            let mut r = ui.add_enabled(app.enabled(&a), egui::Button::new(l));
+            if let Some(why) = app.why_disabled(&a) {
+                r = r.on_disabled_hover_text(why);
+            }
+            if r.clicked() {
+                *out = Some(a);
+                ui.close();
+            }
+        };
+        if app.selected.is_empty() {
+            pick(ui, out, "Paste", Act::Paste);
+            pick(ui, out, "Insert Text Box", Act::TextBox);
+            pick(ui, out, "Insert Headline...", Act::Headline);
+            pick(ui, out, "Insert a Picture...", Act::Gallery(1));
+            pick(ui, out, "Page Color...", Act::BackgroundColor);
+            return;
+        }
+        pick(ui, out, "Cut", Act::Cut);
+        pick(ui, out, "Copy", Act::Copy);
+        pick(ui, out, "Duplicate", Act::Duplicate);
+        pick(ui, out, "Delete", Act::Delete);
+        ui.separator();
+        ui.menu_button("Position", |ui| {
+            if ui.button("Center on Page").clicked() {
+                *out = Some(Act::CenterPage);
+            }
+            if ui.button("Center Horizontally").clicked() {
+                *out = Some(Act::CenterH);
+            }
+            if ui.button("Center Vertically").clicked() {
+                *out = Some(Act::CenterV);
+            }
+        });
+        ui.menu_button("Size", |ui| {
+            if ui.button("Full Page").clicked() {
+                *out = Some(Act::FullPage);
+            }
+        });
+        ui.menu_button("Flip", |ui| {
+            if ui.button("Horizontal").clicked() {
+                *out = Some(Act::FlipH);
+            }
+            if ui.button("Vertical").clicked() {
+                *out = Some(Act::FlipV);
+            }
+        });
+        ui.menu_button("Layer", |ui| {
+            for (l, a) in [("Bring to Front", Act::ToFront), ("Send to Back", Act::ToBack), ("Forward One Layer", Act::Forward), ("Back One Layer", Act::Backward)] {
+                if ui.button(l).clicked() {
+                    *out = Some(a);
+                }
+            }
+        });
+        ui.separator();
+        pick(ui, out, "Apply Drop Shadow...", Act::Shadow);
+        pick(ui, out, "Apply Glow...", Act::Glow);
+        pick(ui, out, "Apply Frame...", Act::Frame);
+        match app.first_selected().map(|i| &i.content) {
+            Some(Content::Text { .. }) => {
+                pick(ui, out, "Text Box Shape...", Act::TextShape);
+                pick(ui, out, "Apply Speech Bubble", Act::SpeechBubble);
+                pick(ui, out, "Apply Stretch Text", Act::StretchText);
+            }
+            Some(Content::Headline { .. }) => pick(ui, out, "Edit Headline...", Act::Headline),
+            Some(Content::Picture { .. }) => {
+                pick(ui, out, "Photo Editor...", Act::Photo(0));
+                pick(ui, out, "Replace Picture...", Act::ReplacePicture);
+            }
+            _ => {}
+        }
+        if app.enabled(&Act::Group) {
+            pick(ui, out, "Group", Act::Group);
+        }
+        if app.enabled(&Act::Ungroup) {
+            pick(ui, out, "Ungroup", Act::Ungroup);
+        }
+        pick(ui, out, "Lock / Unlock", Act::Lock);
 }

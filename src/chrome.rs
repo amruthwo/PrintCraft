@@ -1099,56 +1099,146 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
 }
 
 /// The left tool panel: tinted section bars that open to a list of tools.
+/// The icon beside a tool in the sidebar, chosen from its name.
+pub fn tool_icon(label: &str) -> Icon {
+    let l = label.to_lowercase();
+    let has = |w: &str| l.contains(w);
+    if has("new tab") { Icon::NewTab }
+    else if has("new project") { Icon::New }
+    else if has("open") { Icon::Open }
+    else if has("save as pdf") { Icon::Download }
+    else if has("save as picture") { Icon::Picture }
+    else if has("to my art") || has("my art") { Icon::Heart }
+    else if has("save") { Icon::Save }
+    else if has("google") { Icon::Search }
+    else if has("ai") && (has("picture") || has("create")) { Icon::Sparkle }
+    else if has("from file") { Icon::Open }
+    else if has("border") { Icon::Border }
+    else if has("backdrop") { Icon::FillColor }
+    else if has("text box") { Icon::TextBox }
+    else if has("headline") { Icon::Letter }
+    else if has("text in a shape") { Icon::TextCircle }
+    else if has("address") || has("merge") { Icon::Envelope }
+    else if has("text shape") { Icon::Arc }
+    else if has("fit text") { Icon::Corners }
+    else if has("speech") { Icon::Bubble }
+    else if has("shadow") { Icon::Shadow }
+    else if has("glow") { Icon::Glow }
+    else if has("frame") { Icon::Frame }
+    else if has("see-through") || has("solid") { Icon::Opacity }
+    else if has("tint") { Icon::Drop }
+    else if has("seal") { Icon::Seal }
+    else if has("flourish") { Icon::Flourish }
+    else if has("initial") { Icon::InitialCap }
+    else if has("number") { Icon::Number }
+    else if has("signature") { Icon::Signature }
+    else if has("replace") { Icon::Replace }
+    else if has("crop") { Icon::Crop }
+    else if has("color") { Icon::Palette }
+    else if has("brightness") { Icon::Sun }
+    else if has("red eye") { Icon::Eye }
+    else if has("photo effects") { Icon::Wand }
+    else if has("cut out") { Icon::Cut }
+    else if has("line") { Icon::Line }
+    else if has("rectangle") { Icon::Rectangle }
+    else if has("oval") { Icon::Oval }
+    else if has("star") { Icon::Star }
+    else if has("heart") { Icon::Heart }
+    else if has("more shapes") { Icon::Shapes }
+    else if has("ungroup") { Icon::Ungroup }
+    else if has("group") { Icon::Group }
+    else if has("address book") { Icon::Book }
+    else if has("reminder") { Icon::Bell }
+    else if has("calendar") { Icon::Calendar }
+    else if has("print preview") { Icon::Preview }
+    else if has("print") { Icon::Print }
+    else if has("page setup") { Icon::PageSetup }
+    else if has("font") { Icon::Font }
+    else { Icon::Sparkle }
+}
+
 pub fn tool_panel(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let mut out = None;
     let pal = theme::palette(app.settings.look);
+    // "Find a tool": typing shows every matching tool, from all sections.
+    let find_id = egui::Id::new("find-a-tool");
+    let mut find: String = ui.ctx().data(|d| d.get_temp(find_id)).unwrap_or_default();
+    ui.add_space(6.0);
+    crate::widgets::search(ui, &mut find, "Find a tool", ui.available_width());
+    ui.ctx().data_mut(|d| d.insert_temp(find_id, find.clone()));
+    ui.add_space(8.0);
+    let words: Vec<String> = find.to_lowercase().split_whitespace().map(String::from).collect();
+    let mut tool = |ui: &mut egui::Ui, app: &mut App, label: &str, act: Act, tip: &str, out: &mut Option<Act>| {
+        let on = app.enabled(&act);
+        let r = crate::widgets::tool_row(ui, tool_icon(label), label, on);
+        if r.hovered() {
+            app.hint = tip.to_string();
+        }
+        // Greyed out: say what to do first, here and in the status bar.
+        let r = match app.why_disabled(&act) {
+            Some(why) => {
+                if r.hovered() {
+                    app.hint = format!("{tip} — {why}.");
+                }
+                r.on_hover_text(why)
+            }
+            None => r.on_hover_text(tip),
+        };
+        if on && r.clicked() {
+            *out = Some(act);
+        }
+    };
     egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.add_space(6.0);
+        if !words.is_empty() {
+            let mut any = false;
+            for sec in sections() {
+                for (label, act, tip) in sec.tools {
+                    let hay = format!("{} {} {}", label, tip, sec.title).to_lowercase();
+                    if words.iter().all(|w| hay.contains(w.as_str())) {
+                        tool(ui, app, label, act, tip, &mut out);
+                        any = true;
+                    }
+                }
+            }
+            if !any {
+                ui.label(RichText::new("No tools match. Try another word, or search everything at the top.").color(pal.muted));
+            }
+            return;
+        }
         for (si, sec) in sections().into_iter().enumerate() {
             let open = app.open_sections.get(si).copied().unwrap_or(false);
-            // Each section has its own color from the app icon.
+            // Each section has its own colour from the app icon.
             let hue = theme::HUES[si % theme::HUES.len()];
-            let resp = crate::widgets::section_bar(ui, sec.icon, hue, sec.title, open);
-            if resp.clicked()
-                && let Some(o) = app.open_sections.get_mut(si)
-            {
-                *o = !*o;
-            }
-            if open {
-                ui.add_space(2.0);
-                if sec.title == "Pictures" {
-                    // Search straight from here: one step to Google Images.
-                    ui.horizontal(|ui| {
-                        let edit = ui.add(egui::TextEdit::singleline(&mut app.picture_words).hint_text("Find pictures online…").desired_width(ui.available_width() - 34.0));
-                        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if ui.button("🔍").on_hover_text("Search Google Images").clicked() || enter {
+            let mut body = |ui: &mut egui::Ui, app: &mut App| {
+                let resp = crate::widgets::section_bar(ui, sec.icon, hue, sec.title, open);
+                if resp.clicked()
+                    && let Some(o) = app.open_sections.get_mut(si)
+                {
+                    *o = !*o;
+                }
+                if open {
+                    if sec.title == "Pictures" {
+                        // Search straight from here: one step to Google Images.
+                        ui.add_space(2.0);
+                        let r = crate::widgets::search(ui, &mut app.picture_words, "Find pictures online", ui.available_width());
+                        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !app.picture_words.trim().is_empty() {
                             out = Some(Act::SearchPictures(app.picture_words.clone()));
                         }
-                    });
+                        ui.add_space(4.0);
+                    }
+                    for (label, act, tip) in sec.tools.iter().cloned() {
+                        tool(ui, app, label, act, tip, &mut out);
+                    }
                     ui.add_space(2.0);
                 }
-                for (label, act, tip) in sec.tools {
-                    let on = app.enabled(&act);
-                    let text = RichText::new(label).size(13.0).color(if on { pal.text } else { pal.muted.gamma_multiply(0.7) });
-                    let r = ui.add_enabled(on, egui::Button::new(text).frame(false).min_size(vec2(ui.available_width(), 22.0)));
-                    if r.hovered() {
-                        app.hint = tip.to_string();
-                    }
-                    // Greyed out: say what to do first, here and in the status bar.
-                    if let Some(why) = app.why_disabled(&act)
-                        && r.contains_pointer()
-                    {
-                        app.hint = format!("{tip} — {why}.");
-                    }
-                    let r = match app.why_disabled(&act) {
-                        Some(why) => r.on_disabled_hover_text(why),
-                        None => r,
-                    };
-                    if r.clicked() {
-                        out = Some(act);
-                    }
-                }
-                ui.add_space(4.0);
+            };
+            if open {
+                egui::Frame::new().fill(pal.section).corner_radius(16).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    body(ui, app);
+                });
+            } else {
+                body(ui, app);
             }
             ui.add_space(4.0);
         }
@@ -1191,22 +1281,25 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         for (i, (name, dirty)) in views.iter().enumerate() {
             let active = i == app.active;
             let label = format!("{}{}", if *dirty { "• " } else { "" }, name);
-            let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::proportional(13.5), pal.text);
-            let w = (galley.size().x + 44.0).clamp(90.0, 240.0);
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click_and_drag());
+            let font = if active { egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(14.5) };
+            let galley = ui.painter().layout_no_wrap(label.clone(), font.clone(), pal.text);
+            let w = (galley.size().x + 52.0).clamp(96.0, 260.0);
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click_and_drag());
             rects.push(r);
-            let fill = if active { pal.section } else if resp.hovered() { pal.section_open.gamma_multiply(0.6) } else { pal.panel };
-            ui.painter().rect_filled(r, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, fill);
-            if active {
-                ui.painter().rect_filled(egui::Rect::from_min_size(r.left_top(), vec2(r.width(), 3.0)), 2.0, pal.accent);
-            }
-            ui.painter().text(r.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, &label, egui::FontId::proportional(13.5), if active { pal.text } else { pal.muted });
-            let close = egui::Rect::from_center_size(r.right_center() - vec2(14.0, 0.0), vec2(18.0, 18.0));
+            // the open tab is a pill in the text colour (as chosen buttons are)
+            let t = theme::tones(app.settings.look);
+            let fill = if active { pal.text } else if resp.hovered() { t.button } else { Color32::TRANSPARENT };
+            ui.painter().rect_filled(r, egui::CornerRadius::same(17), fill);
+            let ink = if active { pal.panel } else { pal.text };
+            ui.painter().text(r.left_center() + vec2(18.0, 0.0), egui::Align2::LEFT_CENTER, &label, font, ink);
+            let close = egui::Rect::from_center_size(r.right_center() - vec2(18.0, 0.0), vec2(20.0, 20.0));
             let over_close = resp.hover_pos().is_some_and(|p| close.contains(p));
             if over_close {
-                ui.painter().rect_filled(close, 4.0, pal.section_open);
+                ui.painter().circle_filled(close.center(), 10.0, if active { theme::mix(pal.text, pal.panel, 0.25) } else { t.button_hover });
             }
-            ui.painter().text(close.center(), egui::Align2::CENTER_CENTER, "×", egui::FontId::proportional(14.0), pal.muted);
+            if active || resp.hovered() {
+                icons::paint(ui.painter(), close.shrink(4.0), Icon::Close, ink);
+            }
             if resp.clicked() {
                 out = Some(if over_close { Act::CloseTab(i) } else { Act::SwitchTab(i) });
             }
@@ -1231,9 +1324,22 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
             });
         }
-        if ui.add(egui::Button::new("+").min_size(vec2(30.0, 28.0))).on_hover_text("New tab (Ctrl+T)").clicked() {
+        let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+        let t = theme::tones(app.settings.look);
+        ui.painter().circle_filled(r.center(), 17.0, if resp.hovered() { t.button_hover } else { t.button });
+        icons::paint(ui.painter(), r.shrink(9.0), Icon::Plus, pal.text);
+        if resp.on_hover_text("New tab (Ctrl+T)").clicked() {
             out = Some(Act::NewTab);
         }
+        // whether the open project is saved, at the far right
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let dirty = views.get(app.active).is_some_and(|v| v.1);
+            let (words, dot) = if dirty { ("Not saved yet", Color32::from_rgb(0xE0, 0x9A, 0x1F)) } else { ("All changes saved", Color32::from_rgb(0x2E, 0xA0, 0x5A)) };
+            ui.add_space(6.0);
+            ui.label(RichText::new(words).size(14.0).color(pal.muted));
+            let (d, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            ui.painter().circle_filled(d.center(), 4.5, dot);
+        });
     });
     // Drag to reorder.
     if let Some(from) = ui.ctx().data(|d| d.get_temp::<usize>(drag_id)) {
@@ -1315,34 +1421,56 @@ pub fn page_menu(ui: &mut egui::Ui, app: &mut App, i: usize) {
 }
 
 pub fn status_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
+    use crate::widgets::{self as w, Face};
     let mut out = None;
+    let pal = theme::palette(app.settings.look);
     ui.horizontal(|ui| {
-        if icons::button(ui, Icon::ZoomOut, "Zoom out", true).clicked() {
-            out = Some(Act::ZoomOut);
-        }
-        ui.label(format!("{:.0}%", app.zoom * 100.0));
-        if icons::button(ui, Icon::ZoomIn, "Zoom in", true).clicked() {
-            out = Some(Act::ZoomIn);
-        }
-        if ui.button("Fit").on_hover_text("Fit the page in the window").clicked() {
-            out = Some(Act::Fit);
-        }
-        ui.separator();
-        let hint = if app.hint.is_empty() { "For help, press F1 · Search with Ctrl+K".to_string() } else { app.hint.clone() };
-        ui.label(RichText::new(hint).weak());
+        ui.spacing_mut().item_spacing.x = 8.0;
+        w::pill_group(ui, |ui| {
+            if w::toggle(ui, Face::Icon(Icon::Minus), false, "Zoom out (Ctrl+−)").clicked() {
+                out = Some(Act::ZoomOut);
+            }
+            let (r, _) = ui.allocate_exact_size(vec2(52.0, 30.0), Sense::hover());
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{:.0}%", app.zoom * 100.0), egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+            if w::toggle(ui, Face::Icon(Icon::Plus), false, "Zoom in (Ctrl++)").clicked() {
+                out = Some(Act::ZoomIn);
+            }
+        });
+        w::pill_group(ui, |ui| {
+            if w::toggle(ui, Face::Words("Fit"), false, "Fit the page in the window").clicked() {
+                out = Some(Act::Fit);
+            }
+        });
+        ui.add_space(6.0);
+        let key = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
+        let hint = if app.hint.is_empty() { format!("Press F1 for help · {key} to search") } else { app.hint.clone() };
+        ui.label(RichText::new(hint).size(14.0).color(pal.muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let size = format!("{:.2} × {:.2} in", app.doc.width, app.doc.height);
-            if ui.add(egui::Button::new(RichText::new(size).weak()).frame(false)).on_hover_text("Page Setup: change the paper size").clicked() {
+            ui.add_space(6.0);
+            let (wd, ht) = (app.doc.width, app.doc.height);
+            let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+            let paper = if near(wd.min(ht), 8.5) && near(wd.max(ht), 11.0) {
+                "Letter · "
+            } else if near(wd.min(ht), 8.5) && near(wd.max(ht), 14.0) {
+                "Legal · "
+            } else if near(wd.min(ht), 8.27) && near(wd.max(ht), 11.69) {
+                "A4 · "
+            } else {
+                ""
+            };
+            let num = |v: f32| {
+                let s = format!("{v:.2}");
+                s.trim_end_matches('0').trim_end_matches('.').to_string()
+            };
+            let size = format!("{paper}{} × {} in", num(wd), num(ht));
+            if ui.add(egui::Button::new(RichText::new(size).size(14.0).color(pal.muted)).frame(false)).on_hover_text("Page Setup: change the paper size").clicked() {
                 out = Some(Act::PageSetup);
             }
-            if app.doc.panels.len() > 1 {
-                ui.separator();
-                let name = app.page().name.clone();
-                ui.label(format!("{name} · page {} of {}", app.panel + 1, app.doc.panels.len()));
-            }
+            let name = if app.doc.panels.len() > 1 { format!("{} · ", app.page().name) } else { String::new() };
+            ui.label(RichText::new(format!("{name}Page {} of {}", app.panel + 1, app.doc.panels.len())).size(14.0).color(pal.muted));
             if let Some((x, y)) = app.pointer_in {
-                ui.separator();
-                ui.label(format!("{x:.2}, {y:.2} in"));
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("{x:.2}, {y:.2} in")).size(14.0).color(pal.muted));
             }
         });
     });

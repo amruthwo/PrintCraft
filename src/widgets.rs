@@ -362,24 +362,36 @@ pub fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(theme::palette(look(ui)).muted).size(12.0));
 }
 
-/// A sidebar section bar: a coloured badge with its icon, the title, and a
-/// chevron; when open, tinted with the accent and marked with a bar.
+/// A sidebar section's heading: a tinted circle with the section's icon,
+/// the title and a chevron. Open, it heads a soft card (see `tool_row`).
 pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, title: &str, open: bool) -> Response {
     let pal = theme::palette(look(ui));
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
-    let fill = if open { pal.section_open } else if resp.hovered() { pal.section_open.gamma_multiply(0.6) } else { pal.section };
-    ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
-    if open {
-        let bar = Rect::from_min_size(rect.left_top() + vec2(0.0, 8.0), vec2(4.0, rect.height() - 16.0));
-        ui.painter().rect_filled(bar, 2.0, pal.accent);
+    let t = theme::tones(look(ui));
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    if !open && resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(14), t.button);
     }
-    let badge = Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(28.0, 28.0));
-    ui.painter().circle_filled(badge.center(), 14.0, hue.gamma_multiply(if open { 1.0 } else { 0.3 }));
-    // white on the coloured badge, unless the colour is too light for it
-    let on_hue = if theme::contrast(Color32::WHITE, hue) >= 2.5 { Color32::WHITE } else { theme::palette(Look::Light).text };
-    crate::icons::paint(ui.painter(), badge.shrink(5.0), icon, if open { on_hue } else { pal.text });
-    ui.painter().text(rect.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(14.5), pal.text);
-    ui.painter().text(rect.right_center() - vec2(12.0, 0.0), egui::Align2::CENTER_CENTER, if open { "▴" } else { "▾" }, egui::FontId::proportional(14.0), pal.muted);
+    let (fill, ink) = theme::chip_colours(look(ui), hue);
+    let c = rect.left_center() + vec2(22.0, 0.0);
+    ui.painter().circle_filled(c, 15.0, fill);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(c, Vec2::splat(18.0)), icon, ink);
+    ui.painter().text(rect.left_center() + vec2(48.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::new(15.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.right_center() - vec2(18.0, 0.0), Vec2::splat(16.0)), if open { crate::icons::Icon::ChevronUp } else { crate::icons::Icon::ChevronDown }, pal.muted);
+    resp
+}
+
+/// One tool in an open sidebar section: its icon and name, with a white
+/// pill on hover. Unavailable tools are greyed.
+pub fn tool_row(ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str, enabled: bool) -> Response {
+    let pal = theme::palette(look(ui));
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), if enabled { Sense::click() } else { Sense::hover() });
+    if enabled && resp.hovered() {
+        let fill = if resp.is_pointer_button_down_on() { theme::tones(look(ui)).button_hover } else { pal.panel };
+        ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
+    }
+    let ink = if enabled { pal.text } else { ui.visuals().weak_text_color() };
+    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0)), icon, ink);
+    ui.painter().text(rect.left_center() + vec2(40.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.5), ink);
     resp
 }
 

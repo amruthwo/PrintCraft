@@ -118,11 +118,11 @@ pub fn palette(look: Look) -> Palette {
             ruler: hex(0xF5F4ED),
             ruler_text: hex(0x636361),
             page_shadow: Color32::from_black_alpha(40),
-            selection: hex(0x2F8FD8),
+            selection: on_light,
         },
         Look::Dark => Palette {
             chrome: hex(0x1C1B1B),
-            workspace: hex(0x141413),
+            workspace: hex(0x000000),
             panel: hex(0x1C1B1B),
             section: hex(0x2E2E2D),
             section_open: mix(hex(0x2E2E2D), on_dark, 0.22),
@@ -133,8 +133,8 @@ pub fn palette(look: Look) -> Palette {
             ruler: hex(0x262625),
             ruler_text: hex(0xC7C6C1),
             page_shadow: Color32::from_black_alpha(120),
-            // the page is white in both looks, so the same blue shows on it
-            selection: hex(0x2F8FD8),
+            // the page is white in both looks, so the light shade shows on it
+            selection: on_light,
         },
     }
 }

@@ -597,7 +597,7 @@ impl eframe::App for Shell {
                 acts.extend(chrome::text_bar(ui, app));
             });
         }
-        egui::Panel::bottom("status").frame(bar((10, 4))).show(ui, |ui| {
+        egui::Panel::bottom("status").frame(bar((12, 6))).show(ui, |ui| {
             acts.extend(chrome::status_bar(ui, app));
         });
         if app.settings.modern {
@@ -610,11 +610,11 @@ impl eframe::App for Shell {
                 });
             }
         } else {
-            egui::Panel::left("tools").resizable(false).exact_size(236.0).frame(bar((8, 4))).show(ui, |ui| {
+            egui::Panel::left("tools").resizable(false).exact_size(260.0).frame(bar((10, 4))).show(ui, |ui| {
                 acts.extend(chrome::tool_panel(ui, app));
             });
         }
-        egui::Panel::top("tabs").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 8, right: 8, top: 4, bottom: 0 })).show(ui, |ui| {
+        egui::Panel::top("tabs").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 })).show(ui, |ui| {
             acts.extend(chrome::tab_bar(ui, app));
         });
         // Legacy Pages: one page at a time with page buttons along the
