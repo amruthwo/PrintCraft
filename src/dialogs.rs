@@ -170,6 +170,9 @@ pub enum Dialog {
     Signature(Box<crate::windows::SignatureState>),
     Ai(Box<crate::windows::AiState>),
     PrintPro(Box<crate::windows::PrintState>),
+    /// Every control in the current style, for checking the look
+    /// (PRINTCRAFT_OPEN=components).
+    Components(Box<crate::windows::ComponentDemo>),
     /// A picture was dropped onto another: swap them, or add it?
     #[cfg(not(target_arch = "wasm32"))]
     DropOnPicture { drop: Box<crate::drop::Dropped>, target: u64, at: Option<(f32, f32)>, remember: bool },

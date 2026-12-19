@@ -21,6 +21,8 @@ path = "src/bin/printcraft-web.rs"
 
 [dependencies]
 eframe = "0.37.0"
+# Only to reach egui's per-widget styles (src/theme.rs); the same egui eframe uses.
+egui = { version = "0.37.0", features = ["experimental"] }
 epaint_default_fonts = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png", "jpeg", "gif"] }
 cfb = "0.15.0"

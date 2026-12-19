@@ -1061,21 +1061,7 @@ pub fn tool_panel(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 Color32::from_rgb(150, 112, 210),
             ];
             let hue = HUES[si % HUES.len()];
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
-            // Flat bars; the open one is tinted with the accent and marked
-            // with a bar. Each section keeps its own colour on its badge.
-            let badge = egui::Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(28.0, 28.0));
-            let fill = if open { pal.section_open } else if resp.hovered() { pal.section_open.gamma_multiply(0.6) } else { pal.section };
-            ui.painter().rect_filled(rect, 12.0, fill);
-            if open {
-                let bar = egui::Rect::from_min_size(rect.left_top() + vec2(0.0, 8.0), vec2(4.0, rect.height() - 16.0));
-                ui.painter().rect_filled(bar, 2.0, pal.accent);
-            }
-            ui.painter().circle_filled(badge.center(), 14.0, hue.gamma_multiply(if open { 1.0 } else { 0.3 }));
-            icons::paint(ui.painter(), badge.shrink(5.0), sec.icon, if open { Color32::WHITE } else { pal.text });
-            ui.painter().text(rect.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, sec.title, egui::FontId::proportional(14.5), pal.text);
-            let chevron = if open { "▴" } else { "▾" };
-            ui.painter().text(rect.right_center() - vec2(12.0, 0.0), egui::Align2::CENTER_CENTER, chevron, egui::FontId::proportional(14.0), pal.muted);
+            let resp = crate::widgets::section_bar(ui, sec.icon, hue, sec.title, open);
             if resp.clicked()
                 && let Some(o) = app.open_sections.get_mut(si)
             {

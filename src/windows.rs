@@ -107,6 +107,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             });
         }
         Dialog::Settings => settings(ctx, app, &mut open),
+        Dialog::Components(st) => component_sheet(ctx, app, st, &mut open),
         #[cfg(not(target_arch = "wasm32"))]
         Dialog::DropOnPicture { drop, target, at, remember } => {
             let mut choice = None;
@@ -586,27 +587,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
     });
 }
 
-/// One setting: a title, a line saying what it does, then its controls.
-fn card(ui: &mut egui::Ui, title: &str, about: &str, add: impl FnOnce(&mut egui::Ui)) {
-    // Outlined rather than filled, so sliders and boxes look as they do elsewhere.
-    let v = ui.visuals();
-    let (fill, edge) = (v.window_fill, v.widgets.noninteractive.bg_stroke.color);
-    egui::Frame::new().fill(fill).stroke(egui::Stroke::new(1.0, edge)).corner_radius(10.0).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(title).size(16.0).strong());
-        if !about.is_empty() {
-            ui.label(RichText::new(about).weak());
-        }
-        ui.add_space(8.0);
-        add(ui);
-    });
-    ui.add_space(12.0);
-}
-
-fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(2.0);
-    ui.label(RichText::new(text).weak().size(12.0));
-}
+use crate::widgets::{card, hint};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn troubleshooting(ui: &mut egui::Ui) {
@@ -1039,4 +1020,145 @@ fn parse_range(s: &str, n: usize) -> Vec<usize> {
         }
     }
     if v.is_empty() { (0..n).collect() } else { v }
+}
+
+/// What the component sheet's controls are set to.
+pub struct ComponentDemo {
+    seg: usize,
+    chip: usize,
+    switch_on: bool,
+    switch_off: bool,
+    check: bool,
+    radio: u8,
+    text: String,
+    search: String,
+    size: f32,
+    copies: u32,
+    colour: usize,
+    combo: usize,
+    bold: bool,
+}
+
+impl Default for ComponentDemo {
+    fn default() -> Self {
+        Self { seg: 1, chip: 0, switch_on: true, switch_off: false, check: true, radio: 0, text: "Spring Bake Sale".into(), search: String::new(), size: 18.0, copies: 2, colour: 2, combo: 0, bold: true }
+    }
+}
+
+/// Every control in the current style, light or dark, for checking the look.
+fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, open: &mut bool) {
+    use crate::icons::Icon;
+    use crate::widgets as w;
+    let pal = crate::theme::palette(app.settings.look);
+    let heading = |ui: &mut egui::Ui, t: &str| {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t).size(13.0).strong().color(pal.muted));
+        ui.add_space(4.0);
+    };
+    window("Components").open(open).default_size([1180.0, 860.0]).show(ctx, |ui| {
+        ui.columns(3, |cols| {
+            let ui = &mut cols[0];
+            heading(ui, "BUTTONS");
+            ui.horizontal(|ui| {
+                w::primary(ui, "Print");
+                let _ = ui.button("Preview");
+                w::tertiary(ui, "Cancel");
+            });
+            ui.horizontal(|ui| {
+                ui.add_enabled(false, egui::Button::new("Not yet"));
+                let _ = ui.button("🔍 Find pictures");
+            });
+            heading(ui, "ICON BUTTONS");
+            ui.horizontal(|ui| {
+                w::icon_button(ui, Icon::New, false, "New");
+                w::icon_button(ui, Icon::Open, false, "Open");
+                w::icon_button(ui, Icon::Save, false, "Save");
+                w::icon_button(ui, Icon::Print, false, "Print");
+                w::icon_button(ui, Icon::Wand, true, "On");
+            });
+            heading(ui, "TOGGLE BUTTONS");
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::selectable(st.bold, RichText::new("B").strong())).clicked() {
+                    st.bold = !st.bold;
+                }
+                let _ = ui.add(egui::Button::selectable(false, RichText::new("I").italics()));
+                let _ = ui.add(egui::Button::selectable(false, RichText::new("U").underline()));
+            });
+            heading(ui, "ONE OF A FEW");
+            w::segmented(ui, &mut st.seg, &["Left", "Middle", "Right"]);
+            heading(ui, "CHIPS");
+            ui.horizontal_wrapped(|ui| {
+                for (i, c) in ["All", "Cards", "Signs", "Labels", "Calendars"].iter().enumerate() {
+                    if w::chip(ui, c, st.chip == i).clicked() {
+                        st.chip = i;
+                    }
+                }
+            });
+            heading(ui, "BADGES");
+            ui.horizontal(|ui| {
+                w::badge(ui, "New");
+                w::badge(ui, "3 pages");
+            });
+            heading(ui, "SIDEBAR");
+            ui.set_max_width(260.0);
+            w::section_bar(ui, Icon::Picture, egui::Color32::from_rgb(58, 154, 217), "Pictures", false);
+            ui.add_space(4.0);
+            w::section_bar(ui, Icon::Letter, egui::Color32::from_rgb(242, 182, 49), "Text Tools", true);
+            ui.label(RichText::new("  Insert Text Box").size(13.0));
+            ui.label(RichText::new("  Insert Headline").size(13.0));
+
+            let ui = &mut cols[1];
+            heading(ui, "TYPING");
+            ui.add(egui::TextEdit::singleline(&mut st.text).desired_width(260.0));
+            w::search(ui, &mut st.search, "Search tools, settings, help", 260.0);
+            heading(ui, "LISTS");
+            egui::ComboBox::from_id_salt("demo-combo").width(200.0).selected_text(["Letter", "A4", "Legal"][st.combo]).show_ui(ui, |ui| {
+                for (i, n) in ["Letter", "A4", "Legal"].iter().enumerate() {
+                    ui.selectable_value(&mut st.combo, i, *n);
+                }
+            });
+            heading(ui, "NUMBERS");
+            w::stepper(ui, &mut st.copies, 1, 99, "Copies");
+            w::slider(ui, &mut st.size, 6.0..=96.0, |s| s.text("Size").suffix(" pt"));
+            heading(ui, "CHOICES");
+            ui.checkbox(&mut st.check, "Show the dotted line");
+            ui.radio_value(&mut st.radio, 0, "Every page, one above the other");
+            ui.radio_value(&mut st.radio, 1, "Every page, side by side");
+            w::switch(ui, &mut st.switch_on, "Snap to the ruler marks");
+            w::switch(ui, &mut st.switch_off, "Show guidelines");
+            heading(ui, "COLOURS");
+            ui.horizontal(|ui| {
+                let colours = [(0xE6, 0x3B, 0x3B), (0xF2, 0xB6, 0x31), (0x0F, 0x6E, 0x6A), (0x2E, 0x4F, 0xD8), (0x7A, 0x2E, 0x8C), (0x1C, 0x1B, 0x1B), (0xFF, 0xFF, 0xFF)];
+                for (i, (r, g, b)) in colours.iter().enumerate() {
+                    if w::swatch(ui, egui::Color32::from_rgb(*r, *g, *b), st.colour == i, "A colour").clicked() {
+                        st.colour = i;
+                    }
+                }
+            });
+
+            let ui = &mut cols[2];
+            heading(ui, "CARDS");
+            w::card(ui, "Snapping", "While you drag, things pull toward the page edges and each other.", |ui| {
+                w::switch(ui, &mut st.switch_on, "Snap");
+                w::hint(ui, "Hold Alt while dragging to move freely.");
+            });
+            heading(ui, "A SMALL WINDOW'S BUTTONS");
+            egui::Frame::new().fill(ui.visuals().window_fill).stroke(egui::Stroke::new(1.0, crate::theme::tones(app.settings.look).line)).corner_radius(16).inner_margin(16).show(ui, |ui| {
+                ui.label(RichText::new("Save changes?").size(16.0).strong());
+                ui.label("“Bake sale” has changes that aren't saved yet.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    w::primary(ui, "Save");
+                    let _ = ui.button("Don't Save");
+                    w::tertiary(ui, "Cancel");
+                });
+            });
+            heading(ui, "TEXT");
+            ui.label(RichText::new("Window title").size(22.0).strong());
+            ui.label(RichText::new("Card title").size(16.0).strong());
+            ui.label("Everyday text, for labels and descriptions.");
+            ui.label(RichText::new("Quieter text, for what a setting does.").color(pal.muted));
+            ui.hyperlink_to("A link", "https://amruthwo.github.io/PrintCraft/");
+        });
+    });
 }

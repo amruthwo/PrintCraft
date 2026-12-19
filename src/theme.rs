@@ -138,37 +138,47 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     v.selection.bg_fill = p.accent.gamma_multiply(0.85);
     v.selection.stroke = Stroke::new(1.0, p.accent_text);
     v.hyperlink_color = p.accent;
-    v.window_corner_radius = CornerRadius::same(14);
+    v.window_corner_radius = CornerRadius::same(RADIUS_CARD);
     v.window_stroke = Stroke::new(1.0, p.muted.gamma_multiply(0.3));
     v.window_shadow = eframe::egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if look == Look::Light { 40 } else { 120 }) };
     v.popup_shadow = eframe::egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if look == Look::Light { 35 } else { 110 }) };
-    v.menu_corner_radius = CornerRadius::same(8);
+    v.menu_corner_radius = CornerRadius::same(RADIUS_MENU);
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
-        w.corner_radius = CornerRadius::same(8);
+        w.corner_radius = CornerRadius::same(RADIUS);
+        w.expansion = 0.0;
     }
-    v.widgets.inactive.weak_bg_fill = p.section;
-    v.widgets.inactive.bg_fill = p.section;
-    v.widgets.hovered.weak_bg_fill = p.section_open;
-    v.widgets.hovered.bg_fill = p.section_open;
+    let t = tones(look);
+    // Buttons (weak_bg_fill): Gestalt's grey "secondary" button, a shade
+    // darker on hover and press, no border (see ButtonTheme).
+    v.widgets.inactive.weak_bg_fill = t.button;
+    v.widgets.hovered.weak_bg_fill = t.button_hover;
+    v.widgets.active.weak_bg_fill = t.button_press;
+    v.widgets.open.weak_bg_fill = t.button_hover;
+    // Boxes (bg_fill): check boxes, radio buttons, slider rails stay light
+    // with a fine edge, like text fields.
+    v.widgets.inactive.bg_fill = t.field;
+    v.widgets.hovered.bg_fill = t.field;
+    v.widgets.active.bg_fill = t.field;
+    v.widgets.open.bg_fill = t.field;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.muted.gamma_multiply(0.35));
-    // Visible edges on every button and field, so white controls never
-    // melt into the off-white panels; hover and press get the accent.
-    let edge = if look == Look::Light { hex(0xC7C6C1) } else { hex(0x4C4C4A) };
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, edge);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.5, p.accent);
-    v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent);
-    v.widgets.active.weak_bg_fill = p.accent.gamma_multiply(0.35);
-    v.widgets.open.bg_stroke = Stroke::new(1.5, p.accent);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, p.text);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.line);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, t.edge);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, t.edge_hover);
+    v.widgets.active.bg_stroke = Stroke::new(2.0, p.accent);
+    v.widgets.open.bg_stroke = Stroke::new(1.0, t.edge_hover);
     v.selection.bg_fill = p.accent;
     v.selection.stroke = Stroke::new(1.5, p.accent_text);
     v.text_cursor.stroke = Stroke::new(2.0, p.accent);
     ctx.set_visuals(v);
+    ctx.add_widget_theme::<egui::widget_style::ButtonStyle>(ButtonTheme);
+    ctx.add_widget_theme::<egui::widget_style::TextEditStyle>(FieldTheme { accent: p.accent });
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        s.spacing.button_padding = egui::vec2(10.0, 5.0);
-        s.spacing.interact_size.y = 26.0;
+        s.spacing.button_padding = egui::vec2(12.0, 5.0);
+        s.spacing.interact_size.y = 28.0;
         s.spacing.slider_width = 180.0;
         s.spacing.combo_height = 320.0;
         s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
@@ -176,4 +186,75 @@ pub fn apply(ctx: &egui::Context, look: Look) {
         s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
         s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
     });
+}
+
+/// Corner rounding (Gestalt's scale: 4, 8, 12, 16…): controls, menus, and
+/// cards and windows.
+pub const RADIUS: u8 = 10;
+pub const RADIUS_MENU: u8 = 12;
+pub const RADIUS_CARD: u8 = 16;
+
+/// The greys controls are built from.
+#[derive(Clone, Copy)]
+pub struct Tones {
+    pub button: Color32,
+    pub button_hover: Color32,
+    pub button_press: Color32,
+    /// Text fields, check boxes and the like.
+    pub field: Color32,
+    /// Their edge, and on hover.
+    pub edge: Color32,
+    pub edge_hover: Color32,
+    /// Separators and card outlines.
+    pub line: Color32,
+}
+
+pub fn tones(look: Look) -> Tones {
+    match look {
+        Look::Light => Tones {
+            button: hex(0xE8E7E1),
+            button_hover: hex(0xDAD9D2),
+            button_press: hex(0xC7C6C1),
+            field: Color32::WHITE,
+            edge: hex(0xA5A49E),
+            edge_hover: hex(0x636361),
+            line: hex(0xE8E7E1),
+        },
+        Look::Dark => Tones {
+            button: hex(0x3A3A38),
+            button_hover: hex(0x4C4C4A),
+            button_press: hex(0x5E5E5B),
+            field: hex(0x141413),
+            edge: hex(0x757570),
+            edge_hover: hex(0xC7C6C1),
+            line: hex(0x3A3A38),
+        },
+    }
+}
+
+/// Buttons: egui's own, without the border (Gestalt buttons are filled).
+struct ButtonTheme;
+
+impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for ButtonTheme {
+    fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::ButtonStyle {
+        let mut st = egui::theme::StyleProvider::<egui::widget_style::ButtonStyle>::style(&mut egui::theme::DefaultStyle, args);
+        // Keep the width, so nothing shifts, but don't draw it.
+        st.atom_layout.frame.stroke.color = Color32::TRANSPARENT;
+        st
+    }
+}
+
+/// Text fields: egui's own, outlined in the accent while typing.
+struct FieldTheme {
+    accent: Color32,
+}
+
+impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for FieldTheme {
+    fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::TextEditStyle {
+        let mut st = egui::theme::StyleProvider::<egui::widget_style::TextEditStyle>::style(&mut egui::theme::DefaultStyle, args);
+        if args.state == egui::widget_style::WidgetState::Active && st.atom_layout.frame.fill != Color32::TRANSPARENT {
+            st.atom_layout.frame.stroke = Stroke::new(st.atom_layout.frame.stroke.width.max(1.0), self.accent);
+        }
+        st
+    }
 }

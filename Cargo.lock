@@ -3501,6 +3501,7 @@ dependencies = [
  "cfb",
  "directories",
  "eframe",
+ "egui",
  "epaint_default_fonts",
  "flate2",
  "image",

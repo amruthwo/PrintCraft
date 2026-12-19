@@ -390,6 +390,7 @@ impl App {
                     app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
                     app.dialogs.push(Dialog::Settings);
                 }
+                Ok("components") => app.dialogs.push(Dialog::Components(Box::default())),
                 // a picture dropped onto a picture (the swap-or-add window)
                 #[cfg(not(target_arch = "wasm32"))]
                 Ok("drop-choice") => {
