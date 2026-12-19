@@ -222,7 +222,10 @@ fn listen(main: Window) -> bool {
     let _ = conn.change_property32(PropMode::REPLACE, proxy, atoms.XdndProxy, AtomEnum::WINDOW, &[proxy]);
     let _ = conn.change_property32(PropMode::REPLACE, main, atoms.XdndProxy, AtomEnum::WINDOW, &[proxy]);
     let _ = conn.change_property32(PropMode::REPLACE, main, atoms.XdndAware, AtomEnum::ATOM, &[5]);
-    if conn.flush().is_err() {
+    // Wait until the server has carried these out (a round trip), so the
+    // proxy is named before anyone else looks: requests from other
+    // connections aren't kept in order with ours.
+    if conn.flush().is_err() || conn.get_input_focus().ok().and_then(|c| c.reply().ok()).is_none() {
         return false;
     }
     let target = Target { conn, atoms, proxy, main, root };
