@@ -261,12 +261,12 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
             ui.add_space(8.0);
             ui.label(RichText::new("Include").strong());
             ui.horizontal(|ui| {
-                ui.add_enabled(st.shot.is_some(), egui::Checkbox::new(&mut st.include_shot, "A picture of the PrintCraft window"));
+                ui.add_enabled_ui(st.shot.is_some(), |ui| crate::widgets::check(ui, &mut st.include_shot, "A picture of the PrintCraft window"));
                 if let Some(t) = &st.shot_tex {
                     ui.add(egui::Image::new(t).max_size(vec2(160.0, 100.0)));
                 }
             });
-            ui.checkbox(&mut st.include_project, "The project I'm working on (.pcraft file)");
+            crate::widgets::check(ui, &mut st.include_project, "The project I'm working on (.pcraft file)");
             ui.label(RichText::new("These details are always included, to help find the problem:").weak().size(12.0));
             ui.label(RichText::new(&st.details).monospace().size(11.5));
             ui.add_space(8.0);

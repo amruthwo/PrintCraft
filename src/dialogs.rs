@@ -554,8 +554,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     crate::widgets::stepper(ui, sheets, 1, 20, "Sheets of paper:");
                     ui.horizontal(|ui| {
                         ui.label("Each sheet:");
-                        ui.radio_value(tall, false, "Sideways (banner 8½ in tall)");
-                        ui.radio_value(tall, true, "Upright (banner 11 in tall)");
+                        crate::widgets::radio_value(ui, tall, false, "Sideways (banner 8½ in tall)");
+                        crate::widgets::radio_value(ui, tall, true, "Upright (banner 11 in tall)");
                     });
                     let b = crate::model::BannerSetup { sheets: *sheets, tall: *tall };
                     let (seg, h) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
@@ -563,8 +563,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 }
                 ui.horizontal(|ui| {
                     ui.label("Orientation:");
-                    ui.radio_value(landscape, false, "Tall");
-                    ui.radio_value(landscape, true, "Wide");
+                    crate::widgets::radio_value(ui, landscape, false, "Tall");
+                    crate::widgets::radio_value(ui, landscape, true, "Wide");
                     let (w, h) = if kind.paper_use().is_some() {
                         let p = crate::kinds::PAPERS[(*option).min(crate::kinds::PAPERS.len() - 1)];
                         crate::kinds::page_for_paper(*kind, (p.1, p.2), *landscape)
@@ -778,8 +778,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             }
                         }
                     });
-                    ui.checkbox(&mut h.look.bold, "Bold");
-                    ui.checkbox(&mut h.look.italic, "Italic");
+                    crate::widgets::check(ui, &mut h.look.bold, "Bold");
+                    crate::widgets::check(ui, &mut h.look.italic, "Italic");
                 });
                 ui.horizontal(|ui| {
                     color_row(ui, &mut app.settings, &mut app.eyedropper, "Color", &mut h.look.color);
@@ -795,7 +795,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(h.warp != Warp::Straight, |ui| crate::widgets::slider(ui, &mut h.bend, -4.0..=4.0, |s| s.text("How much it bends")));
                     crate::widgets::slider(ui, &mut h.bulge, -2.0..=2.0, |s| s.text("Bulge (mixes with any shape)"));
-                    ui.checkbox(&mut h.stretch, "Stretch letters to fill the box");
+                    crate::widgets::check(ui, &mut h.stretch, "Stretch letters to fill the box");
                 });
                 ui.label("Effect:");
                 egui::Grid::new("flairs").spacing([4.0, 4.0]).show(ui, |ui| {
@@ -1013,7 +1013,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 }
                 // Finer or bigger stripes, dots, grids…
                 let mut sc = app.page().pattern_scale;
-                let r = crate::widgets::slider(ui, &mut sc, 0.25..=4.0, |s| s.text("Pattern size").logarithmic(true).suffix("×").fixed_decimals(2));
+                let r = crate::widgets::slider_log(ui, &mut sc, 0.25..=4.0, |s| s.text("Pattern size").suffix("×").fixed_decimals(2));
                 if r.drag_started() || (r.changed() && !r.dragged()) {
                     app.checkpoint();
                 }
@@ -1346,7 +1346,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if g.tab != 2 {
-                    ui.checkbox(&mut g.keep, "Also keep a copy in My Art");
+                    crate::widgets::check(ui, &mut g.keep, "Also keep a copy in My Art");
                 }
             });
         });
@@ -1398,13 +1398,13 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                 }
             } else {
                 ui.add_space(6.0);
-                ui.radio_value(&mut g.web_kind, 0, "Any kind of picture");
-                ui.radio_value(&mut g.web_kind, 1, "Clip art");
-                ui.radio_value(&mut g.web_kind, 2, "Photos");
-                ui.radio_value(&mut g.web_kind, 3, "Line drawings");
+                crate::widgets::radio_value(ui, &mut g.web_kind, 0, "Any kind of picture");
+                crate::widgets::radio_value(ui, &mut g.web_kind, 1, "Clip art");
+                crate::widgets::radio_value(ui, &mut g.web_kind, 2, "Photos");
+                crate::widgets::radio_value(ui, &mut g.web_kind, 3, "Line drawings");
                 ui.add_space(4.0);
-                ui.checkbox(&mut g.web_clear, "See-through background");
-                ui.checkbox(&mut g.web_free, "Free to reuse (open licenses)");
+                crate::widgets::check(ui, &mut g.web_clear, "See-through background");
+                crate::widgets::check(ui, &mut g.web_free, "Free to reuse (open licenses)");
                 ui.add_space(8.0);
                 let search = ui.add(egui::Button::new(RichText::new("🔍  Search Google Images").size(15.0)).min_size(egui::vec2(200.0, 34.0))).on_hover_text("Opens Google Images; pictures you pick go straight onto your page");
                 let url = google_images_url(&g.words, g.web_kind, g.web_free, g.web_clear);
@@ -1722,8 +1722,8 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
         ui.end_row();
         ui.label("Weeks start on:");
         ui.horizontal(|ui| {
-            ui.radio_value(&mut cal.monday_first, false, "Sunday");
-            ui.radio_value(&mut cal.monday_first, true, "Monday");
+            crate::widgets::radio_value(ui, &mut cal.monday_first, false, "Sunday");
+            crate::widgets::radio_value(ui, &mut cal.monday_first, true, "Monday");
         });
         ui.end_row();
         ui.label("Colors:");
@@ -1739,10 +1739,10 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
         });
         ui.end_row();
     });
-    ui.checkbox(&mut cal.holidays, "Show holidays (US)");
-    ui.checkbox(&mut cal.birthdays, "Show birthdays from my address book");
+    crate::widgets::check(ui, &mut cal.holidays, "Show holidays (US)");
+    crate::widgets::check(ui, &mut cal.birthdays, "Show birthdays from my address book");
     if !landscape {
-        ui.checkbox(&mut cal.picture_space, "Leave room for a photo above each month");
+        crate::widgets::check(ui, &mut cal.picture_space, "Leave room for a photo above each month");
     } else {
         ui.label(RichText::new("Tip: choose Tall for room for a photo above each month.").weak().size(12.0));
     }
@@ -1819,8 +1819,8 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 }
                 ui.label("Direction:");
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut s.landscape, false, "Tall");
-                    ui.radio_value(&mut s.landscape, true, "Wide");
+                    crate::widgets::radio_value(ui, &mut s.landscape, false, "Tall");
+                    crate::widgets::radio_value(ui, &mut s.landscape, true, "Wide");
                 });
                 ui.end_row();
             });
@@ -1838,8 +1838,8 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 }
             });
             ui.horizontal(|ui| {
-                ui.radio_value(&mut s.landscape, true, "Wide (address side)");
-                ui.radio_value(&mut s.landscape, false, "Tall");
+                crate::widgets::radio_value(ui, &mut s.landscape, true, "Wide (address side)");
+                crate::widgets::radio_value(ui, &mut s.landscape, false, "Tall");
             });
             let (_, w, h) = list[s.option];
             page = if s.landscape { (w.max(h), w.min(h)) } else { (w.min(h), w.max(h)) };
@@ -1847,8 +1847,8 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
             crate::widgets::stepper(ui, &mut s.sheets, 1, 20, "Sheets of paper:");
             ui.horizontal(|ui| {
                 ui.label("Each sheet:");
-                ui.radio_value(&mut s.tall, false, "Sideways (banner 8½ in tall)");
-                ui.radio_value(&mut s.tall, true, "Upright (banner 11 in tall)");
+                crate::widgets::radio_value(ui, &mut s.tall, false, "Sideways (banner 8½ in tall)");
+                crate::widgets::radio_value(ui, &mut s.tall, true, "Upright (banner 11 in tall)");
             });
             let b = crate::model::BannerSetup { sheets: s.sheets, tall: s.tall };
             let (seg, h) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
@@ -1880,7 +1880,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
         ui.painter().rect_stroke(new, 2.0, egui::Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
         ui.painter().text(new.center_bottom() + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP, format!("New: {:.2} × {:.2} in", page.0, page.1), egui::FontId::proportional(12.0), v.strong_text_color());
         ui.add_space(4.0);
-        ui.checkbox(&mut s.fit, "Fit what's on the page to the new size");
+        crate::widgets::check(ui, &mut s.fit, "Fit what's on the page to the new size");
         ui.label(RichText::new("Everything is made larger or smaller together and centered; borders follow the edge of the page.").weak().size(12.0));
         ui.add_space(8.0);
         ui.horizontal(|ui| {

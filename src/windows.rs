@@ -124,7 +124,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                     }
                 });
                 ui.add_space(8.0);
-                ui.checkbox(remember, "Do this every time in this design");
+                crate::widgets::check(ui, remember, "Do this every time in this design");
                 hint(ui, "You can change this later in Settings, under Pictures.");
             });
             if let Some(c) = choice {
@@ -421,13 +421,13 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                 match section {
                     "Look" => {
                         card(ui, "Light or dark", "How PrintCraft's own windows look. Your projects always print in their real colors.", |ui| {
-                            changed |= ui.checkbox(&mut s.follow_system, "Same as my computer").changed();
+                            changed |= crate::widgets::check(ui, &mut s.follow_system, "Same as my computer").changed();
                             ui.add_enabled_ui(!s.follow_system, |ui| {
                                 ui.horizontal(|ui| {
                                     let mut look = s.look;
-                                    changed |= ui.radio_value(&mut look, crate::theme::Look::Light, "Light").changed();
+                                    changed |= crate::widgets::radio_value(ui, &mut look, crate::theme::Look::Light, "Light").changed();
                                     ui.add_space(12.0);
-                                    changed |= ui.radio_value(&mut look, crate::theme::Look::Dark, "Dark").changed();
+                                    changed |= crate::widgets::radio_value(ui, &mut look, crate::theme::Look::Dark, "Dark").changed();
                                     if look != s.look {
                                         s.look = look;
                                         crate::theme::apply(ctx, look);
@@ -462,29 +462,29 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             });
                         });
                         card(ui, "Layout", "Where the tools are.", |ui| {
-                            changed |= ui.radio_value(&mut s.modern, false, "Classic: a tool panel on the left and toolbars along the top").changed();
+                            changed |= crate::widgets::radio_value(ui, &mut s.modern, false, "Classic: a tool panel on the left and toolbars along the top").changed();
                             ui.add_space(4.0);
-                            changed |= ui.radio_value(&mut s.modern, true, "Modern: a side bar with big buttons").changed();
+                            changed |= crate::widgets::radio_value(ui, &mut s.modern, true, "Modern: a side bar with big buttons").changed();
                         });
                         card(ui, "Rulers", "Inch marks along the top and left of the page.", |ui| {
-                            changed |= ui.checkbox(&mut s.show_rulers, "Show rulers").changed();
+                            changed |= crate::widgets::check(ui, &mut s.show_rulers, "Show rulers").changed();
                         });
                     }
                     "Pages" => {
                         card(ui, "Showing pages", "For projects with more than one page, like cards and calendars.", |ui| {
                             let was = (s.legacy_pages, s.tile_pages);
                             let mut how = if s.legacy_pages { 2 } else if s.tile_pages { 1 } else { 0 };
-                            changed |= ui.radio_value(&mut how, 0, "Every page, one above the other").changed();
+                            changed |= crate::widgets::radio_value(ui, &mut how, 0, "Every page, one above the other").changed();
                             ui.add_space(4.0);
-                            changed |= ui.radio_value(&mut how, 1, "Every page, side by side").changed();
+                            changed |= crate::widgets::radio_value(ui, &mut how, 1, "Every page, side by side").changed();
                             ui.add_space(4.0);
-                            changed |= ui.radio_value(&mut how, 2, "One page at a time, with page buttons along the bottom").changed();
+                            changed |= crate::widgets::radio_value(ui, &mut how, 2, "One page at a time, with page buttons along the bottom").changed();
                             s.legacy_pages = how == 2;
                             s.tile_pages = how == 1;
                             refit |= was != (s.legacy_pages, s.tile_pages);
                         });
                         card(ui, "Printable area", "Most home printers can't print right up to the edge of the paper. A dotted line shows where printing stops.", |ui| {
-                            changed |= ui.checkbox(&mut s.show_printable, "Show the dotted line").changed();
+                            changed |= crate::widgets::check(ui, &mut s.show_printable, "Show the dotted line").changed();
                             ui.horizontal(|ui| {
                                 ui.label("My printer leaves");
                                 changed |= crate::widgets::number(ui, &mut s.printable_margin, 0.0..=1.0, 0.01, |d| d.speed(0.01).suffix(" in")).changed();
@@ -497,11 +497,11 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                         card(ui, "Snapping", "While you drag, things pull toward the page edges, the middle and each other, so they line up neatly.", |ui| {
                             changed |= crate::widgets::slider(ui, &mut s.snap_strength, 0.0..=20.0, |s| s.text("Strength (0 = off)")).changed();
                             ui.add_space(4.0);
-                            changed |= ui.checkbox(&mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
+                            changed |= crate::widgets::check(ui, &mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
                             hint(ui, "Hold Alt while dragging to move freely.");
                         });
                         card(ui, "Guidelines", "Click a ruler to add a line you can line things up against. Guidelines never print.", |ui| {
-                            changed |= ui.checkbox(&mut s.show_guides, "Show guidelines").changed();
+                            changed |= crate::widgets::check(ui, &mut s.show_guides, "Show guidelines").changed();
                         });
                     }
                     "Safety" => {
@@ -533,11 +533,11 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             card(ui, "Dropping a picture onto a picture", "When you drag a picture onto one already on the page. This choice is saved with the design that's open now.", |ui| {
                                 use crate::model::DropOnPicture;
                                 let mut c = app.doc.drop_on_picture;
-                                ui.radio_value(&mut c, None, "Ask each time");
+                                crate::widgets::radio_value(ui, &mut c, None, "Ask each time");
                                 ui.add_space(4.0);
-                                ui.radio_value(&mut c, Some(DropOnPicture::Swap), "Swap pictures: the new one takes the old one's place");
+                                crate::widgets::radio_value(ui, &mut c, Some(DropOnPicture::Swap), "Swap pictures: the new one takes the old one's place");
                                 ui.add_space(4.0);
-                                ui.radio_value(&mut c, Some(DropOnPicture::Add), "Add it separately, where I let go");
+                                crate::widgets::radio_value(ui, &mut c, Some(DropOnPicture::Add), "Add it separately, where I let go");
                                 if c != app.doc.drop_on_picture {
                                     app.doc.drop_on_picture = c;
                                     app.dirty = true;
@@ -546,9 +546,9 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                         }
                         card(ui, "AI pictures", "Tools > AI Pictures draws a picture from a description. It needs a key from one of these services.", |ui| {
                             ui.horizontal(|ui| {
-                                changed |= ui.radio_value(&mut s.ai_provider, String::new(), "Google Gemini").changed();
+                                changed |= crate::widgets::radio_value(ui, &mut s.ai_provider, String::new(), "Google Gemini").changed();
                                 ui.add_space(12.0);
-                                changed |= ui.radio_value(&mut s.ai_provider, "openai".to_string(), "OpenAI").changed();
+                                changed |= crate::widgets::radio_value(ui, &mut s.ai_provider, "openai".to_string(), "OpenAI").changed();
                             });
                             ui.horizontal(|ui| {
                                 ui.label("Key:");
@@ -563,7 +563,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                     }
                     "Updates" => {
                         card(ui, "New versions", &format!("You have PrintCraft {}.", crate::update::current_version()), |ui| {
-                            changed |= ui.checkbox(&mut s.check_updates, "Look for a new version once a day").changed();
+                            changed |= crate::widgets::check(ui, &mut s.check_updates, "Look for a new version once a day").changed();
                             ui.add_space(4.0);
                             if ui.button("Check Now").clicked() {
                                 check_now = true;
@@ -595,9 +595,9 @@ fn troubleshooting(ui: &mut egui::Ui) {
     card(ui, "Drawing the window", "If PrintCraft's window flickers, shows scrambled pictures, or closes as it starts, try safe drawing. It doesn't use the graphics chip, so it's a little slower.", |ui| {
         let mut mode = crate::gfx::saved();
         let was = mode;
-        ui.radio_value(&mut mode, Mode::Auto, "Automatic (recommended)");
+        crate::widgets::radio_value(ui, &mut mode, Mode::Auto, "Automatic (recommended)");
         ui.add_space(4.0);
-        ui.radio_value(&mut mode, Mode::Software, "Safe drawing");
+        crate::widgets::radio_value(ui, &mut mode, Mode::Software, "Safe drawing");
         if mode != was {
             crate::gfx::save(mode);
         }
@@ -719,8 +719,8 @@ fn ai_window(ctx: &egui::Context, app: &mut App, a: &mut AiState, open: &mut boo
         ui.label("Describe the picture you'd like, and it will be drawn for you.");
         ui.horizontal(|ui| {
             ui.label("Service:");
-            ui.radio_value(&mut a.provider, "gemini".to_string(), "Google Gemini");
-            ui.radio_value(&mut a.provider, "openai".to_string(), "OpenAI (paid)");
+            crate::widgets::radio_value(ui, &mut a.provider, "gemini".to_string(), "Google Gemini");
+            crate::widgets::radio_value(ui, &mut a.provider, "openai".to_string(), "OpenAI (paid)");
         });
         let needs_key = true;
         if needs_key && a.key.trim().is_empty() {
@@ -834,10 +834,10 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
             crate::widgets::stepper(ui, &mut p.opts.copies, 1, 99, "Copies:");
             ui.add_space(6.0);
             ui.label(RichText::new("What to print").strong());
-            ui.radio_value(&mut p.which, 0, "Everything");
-            ui.radio_value(&mut p.which, 1, "Just the page I'm on");
+            crate::widgets::radio_value(ui, &mut p.which, 0, "Everything");
+            crate::widgets::radio_value(ui, &mut p.which, 1, "Just the page I'm on");
             ui.horizontal(|ui| {
-                ui.radio_value(&mut p.which, 2, "Sheets:");
+                crate::widgets::radio_value(ui, &mut p.which, 2, "Sheets:");
                 ui.add_enabled(p.which == 2, egui::TextEdit::singleline(&mut p.range).hint_text("e.g. 1-2, 4").desired_width(100.0));
             });
             if crate::merge::has_fields(&app.doc) {
@@ -859,7 +859,7 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
                         for c in &app.settings.contacts {
                             let mut on = p.opts.merge.contains(c);
                             let name = if c.name.is_empty() { "(no name)" } else { c.name.as_str() };
-                            if ui.checkbox(&mut on, name).changed() {
+                            if crate::widgets::check(ui, &mut on, name).changed() {
                                 if on {
                                     p.opts.merge.push(c.clone());
                                 } else {
@@ -876,24 +876,24 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
             ui.add_space(6.0);
             ui.label(RichText::new("Quality").strong());
             ui.horizontal(|ui| {
-                ui.radio_value(&mut p.quality, 0, "Draft");
-                ui.radio_value(&mut p.quality, 1, "Normal");
-                ui.radio_value(&mut p.quality, 2, "Best");
+                crate::widgets::radio_value(ui, &mut p.quality, 0, "Draft");
+                crate::widgets::radio_value(ui, &mut p.quality, 1, "Normal");
+                crate::widgets::radio_value(ui, &mut p.quality, 2, "Best");
             });
-            ui.checkbox(&mut p.opts.gray, "Black and white (saves color ink)");
+            crate::widgets::check(ui, &mut p.opts.gray, "Black and white (saves color ink)");
             let mut fit = p.opts.fit_margin.is_some();
-            if ui.checkbox(&mut fit, "Shrink to fit the printable area").on_hover_text("Use if edges get cut off").changed() {
+            if crate::widgets::check(ui, &mut fit, "Shrink to fit the printable area").on_hover_text("Use if edges get cut off").changed() {
                 p.opts.fit_margin = fit.then_some(app.settings.printable_margin);
             }
             if matches!(app.doc.kind, crate::kinds::Kind::Label | crate::kinds::Kind::BusinessCard | crate::kinds::Kind::CardQuarter | crate::kinds::Kind::CardHalf | crate::kinds::Kind::NoteCard) {
-                ui.checkbox(&mut p.opts.cut_marks, "Add cut marks");
+                crate::widgets::check(ui, &mut p.opts.cut_marks, "Add cut marks");
             }
-            ui.checkbox(&mut p.opts.two_sided, "Print on both sides (if your printer can)");
+            crate::widgets::check(ui, &mut p.opts.two_sided, "Print on both sides (if your printer can)");
             if p.opts.two_sided {
                 ui.horizontal(|ui| {
                     ui.add_space(20.0);
-                    ui.radio_value(&mut p.opts.short_edge, false, "Flip on long edge");
-                    ui.radio_value(&mut p.opts.short_edge, true, "Flip on short edge");
+                    crate::widgets::radio_value(ui, &mut p.opts.short_edge, false, "Flip on long edge");
+                    crate::widgets::radio_value(ui, &mut p.opts.short_edge, true, "Flip on short edge");
                 });
                 ui.label(RichText::new("Long edge: turn pages like a book. Short edge: flip up like a notepad (used for folded cards).").weak().size(12.0));
             }
@@ -902,8 +902,8 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
                 ui.label(RichText::new("Use the rest of a partly used sheet: count across, then down.").weak().size(12.0));
             }
             egui::CollapsingHeader::new("More printing choices").show(ui, |ui| {
-                ui.checkbox(&mut p.opts.mirror, "Mirror (for iron-on transfers)");
-                ui.checkbox(&mut p.opts.reverse, "Print the last sheet first");
+                crate::widgets::check(ui, &mut p.opts.mirror, "Mirror (for iron-on transfers)");
+                crate::widgets::check(ui, &mut p.opts.reverse, "Print the last sheet first");
                 ui.label("Line-up adjustment (if prints come out shifted):");
                 ui.horizontal(|ui| {
                     crate::widgets::number(ui, &mut p.opts.nudge.0, -0.5..=0.5, 0.01, |d| d.speed(0.01).prefix("Right ").suffix(" in"));
@@ -1121,9 +1121,9 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
             w::stepper(ui, &mut st.copies, 1, 99, "Copies");
             w::slider(ui, &mut st.size, 6.0..=96.0, |s| s.text("Size").suffix(" pt"));
             heading(ui, "CHOICES");
-            ui.checkbox(&mut st.check, "Show the dotted line");
-            ui.radio_value(&mut st.radio, 0, "Every page, one above the other");
-            ui.radio_value(&mut st.radio, 1, "Every page, side by side");
+            crate::widgets::check(ui, &mut st.check, "Show the dotted line");
+            crate::widgets::radio_value(ui, &mut st.radio, 0, "Every page, one above the other");
+            crate::widgets::radio_value(ui, &mut st.radio, 1, "Every page, side by side");
             w::switch(ui, &mut st.switch_on, "Snap to the ruler marks");
             w::switch(ui, &mut st.switch_off, "Show guidelines");
             heading(ui, "COLOURS");

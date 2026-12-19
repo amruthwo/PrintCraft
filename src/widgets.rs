@@ -25,6 +25,15 @@ pub fn stepper(ui: &mut egui::Ui, value: &mut u32, min: u32, max: u32, label: &s
 /// is over it, and the arrow keys once it has been clicked.
 /// `style` adds the usual touches: `|s| s.text("Size").suffix(" pt")`.
 pub fn slider<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: std::ops::RangeInclusive<N>, style: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>) -> egui::Response {
+    slider_on(ui, value, range, false, style)
+}
+
+/// The same, for a range where each step multiplies (sizes from ¼× to 4×).
+pub fn slider_log<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: std::ops::RangeInclusive<N>, style: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>) -> egui::Response {
+    slider_on(ui, value, range, true, style)
+}
+
+fn slider_on<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: std::ops::RangeInclusive<N>, log: bool, style: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>) -> egui::Response {
     let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
     // A grey track (egui uses the box colour, white, which vanishes on
     // white), filled with the accent up to the handle.
@@ -32,7 +41,7 @@ pub fn slider<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: 
         .scope(|ui| {
             let t = theme::tones(look(ui));
             ui.visuals_mut().widgets.inactive.bg_fill = t.button_press;
-            ui.add(style(egui::Slider::new(value, range).trailing_fill(true).handle_shape(egui::style::HandleShape::Circle)))
+            ui.add(style(egui::Slider::new(value, range).trailing_fill(true).logarithmic(log).handle_shape(egui::style::HandleShape::Circle)))
         })
         .inner;
     if resp.clicked() || resp.drag_started() {
@@ -46,6 +55,59 @@ pub fn slider<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: 
             *value = N::from_f64(v);
             resp.mark_changed();
         }
+    }
+    // Gestalt's handle: white with a soft shadow, over egui's where it sits.
+    let thickness = ui.text_style_height(&egui::TextStyle::Body).max(ui.spacing().interact_size.y);
+    let rail = egui::Rect::from_min_size(resp.rect.left_top(), vec2(ui.spacing().slider_width, thickness));
+    let radius = thickness / 2.5;
+    let v = value.to_f64().clamp(lo, hi);
+    let k = if hi <= lo {
+        0.0
+    } else if log && lo > 0.0 {
+        ((v / lo).ln() / (hi / lo).ln()) as f32
+    } else {
+        ((v - lo) / (hi - lo)) as f32
+    };
+    let x = egui::lerp(rail.left() + radius..=rail.right() - radius, k);
+    let c = egui::pos2(x, rail.center().y);
+    let t = theme::tones(look(ui));
+    let p = ui.painter();
+    p.circle_filled(c + vec2(0.0, 1.5), radius + 1.0, egui::Color32::from_black_alpha(if look(ui) == Look::Light { 45 } else { 110 }));
+    p.circle_filled(c, radius, egui::Color32::WHITE);
+    p.circle_stroke(c, radius, egui::Stroke::new(1.0, if resp.hovered() || resp.dragged() { t.edge_hover } else { t.edge }));
+    resp
+}
+
+/// One choice of several: egui's radio button, with Gestalt's chosen look
+/// (a thick accent ring round a white middle).
+pub fn radio_value<V: PartialEq>(ui: &mut egui::Ui, current: &mut V, value: V, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let chosen = *current == value;
+    let resp = ui.radio_value(current, value, text.into());
+    if chosen || resp.clicked() {
+        let pal = theme::palette(look(ui));
+        let size = ui.spacing().icon_width;
+        let c = egui::pos2(resp.rect.left() + size / 2.0, resp.rect.center().y);
+        let r = size / 2.0 + 1.0;
+        let p = ui.painter();
+        p.circle_filled(c, r, if resp.enabled() { pal.accent } else { pal.muted });
+        p.circle_filled(c, r * 0.42, egui::Color32::WHITE);
+    }
+    resp
+}
+
+/// A check box, filled with the accent and a white tick when ticked
+/// (egui's own underneath, so keys and screen readers work as usual).
+pub fn check(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let resp = ui.checkbox(&mut *checked, text.into());
+    if *checked {
+        let pal = theme::palette(look(ui));
+        let size = ui.spacing().icon_width;
+        let bx = egui::Rect::from_center_size(egui::pos2(resp.rect.left() + size / 2.0, resp.rect.center().y), vec2(size, size)).expand(1.0);
+        let fill = if resp.enabled() { pal.accent } else { pal.muted };
+        let p = ui.painter();
+        p.rect_filled(bx, egui::CornerRadius::same(4), fill);
+        let tick = [egui::pos2(bx.left() + bx.width() * 0.24, bx.center().y + bx.height() * 0.02), egui::pos2(bx.left() + bx.width() * 0.43, bx.bottom() - bx.height() * 0.27), egui::pos2(bx.right() - bx.width() * 0.22, bx.top() + bx.height() * 0.27)];
+        p.add(egui::Shape::line(tick.to_vec(), egui::Stroke::new(2.0, pal.accent_text)));
     }
     resp
 }
