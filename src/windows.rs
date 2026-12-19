@@ -436,7 +436,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                 match section {
                     "Look" => {
                         card(ui, "Light or dark", "How PrintCraft's own windows look. Your projects always print in their real colors.", |ui| {
-                            changed |= crate::widgets::check(ui, &mut s.follow_system, "Same as my computer").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.follow_system, "Same as my computer").changed();
                             ui.add_enabled_ui(!s.follow_system, |ui| {
                                 ui.horizontal(|ui| {
                                     let mut look = s.look;
@@ -482,7 +482,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             changed |= crate::widgets::radio_value(ui, &mut s.modern, true, "Modern: a side bar with big buttons").changed();
                         });
                         card(ui, "Rulers", "Inch marks along the top and left of the page.", |ui| {
-                            changed |= crate::widgets::check(ui, &mut s.show_rulers, "Show rulers").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.show_rulers, "Show rulers").changed();
                         });
                     }
                     "Pages" => {
@@ -499,7 +499,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             refit |= was != (s.legacy_pages, s.tile_pages);
                         });
                         card(ui, "Printable area", "Most home printers can't print right up to the edge of the paper. A dotted line shows where printing stops.", |ui| {
-                            changed |= crate::widgets::check(ui, &mut s.show_printable, "Show the dotted line").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.show_printable, "Show the dotted line").changed();
                             ui.horizontal(|ui| {
                                 ui.label("My printer leaves");
                                 changed |= crate::widgets::number(ui, &mut s.printable_margin, 0.0..=1.0, 0.01, |d| d.speed(0.01).suffix(" in")).changed();
@@ -512,11 +512,11 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                         card(ui, "Snapping", "While you drag, things pull toward the page edges, the middle and each other, so they line up neatly.", |ui| {
                             changed |= crate::widgets::slider(ui, &mut s.snap_strength, 0.0..=20.0, |s| s.text("Strength (0 = off)")).changed();
                             ui.add_space(4.0);
-                            changed |= crate::widgets::check(ui, &mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
                             hint(ui, "Hold Alt while dragging to move freely.");
                         });
                         card(ui, "Guidelines", "Click a ruler to add a line you can line things up against. Guidelines never print.", |ui| {
-                            changed |= crate::widgets::check(ui, &mut s.show_guides, "Show guidelines").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.show_guides, "Show guidelines").changed();
                         });
                     }
                     "Safety" => {
@@ -578,7 +578,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                     }
                     "Updates" => {
                         card(ui, "New versions", &format!("You have PrintCraft {}.", crate::update::current_version()), |ui| {
-                            changed |= crate::widgets::check(ui, &mut s.check_updates, "Look for a new version once a day").changed();
+                            changed |= crate::widgets::switch(ui, &mut s.check_updates, "Look for a new version once a day").changed();
                             ui.add_space(4.0);
                             if ui.button("Check Now").clicked() {
                                 check_now = true;

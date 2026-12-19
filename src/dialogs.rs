@@ -608,6 +608,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         for k in Kind::ALL.iter() {
                             let on = *kind == *k;
                             let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 104.0), egui::Sense::click());
+                            crate::widgets::named(&resp, egui::WidgetType::RadioButton, Some(on), crate::kind_icons::short(*k));
                             let v = ui.visuals();
                             crate::widgets::chosen_tile(ui, rect, 14.0, on, resp.hovered());
                             let pic = egui::Rect::from_min_max(rect.min + egui::vec2(10.0, 10.0), egui::pos2(rect.right() - 10.0, rect.bottom() - 32.0));
@@ -1885,6 +1886,7 @@ fn thumb(bytes: &[u8]) -> Option<egui::ColorImage> {
 
 fn tile(ui: &mut egui::Ui, tex: Option<&TextureHandle>, title: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 150.0), egui::Sense::click());
+    crate::widgets::named(&resp, egui::WidgetType::Button, None, title);
     let v = ui.visuals();
     ui.painter().rect_filled(rect, 8.0, if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
     let img_r = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(112.0, 108.0));
@@ -1936,6 +1938,7 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
             let w = ui.fonts_mut(|f| f.layout_no_wrap(s.0.to_string(), font.clone(), ink).size().x) + 30.0;
             let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 34.0), egui::Sense::click());
             let on = cal.scheme == i;
+            crate::widgets::named(&resp, egui::WidgetType::RadioButton, Some(on), &format!("{} colors", s.0));
             ui.painter().rect_filled(r.shrink(if on { 4.0 } else { 2.0 }), 15.0, if resp.hovered() { crate::theme::mix(fill, ink, 0.12) } else { fill });
             if on {
                 ui.painter().rect_stroke(r, 17.0, egui::Stroke::new(2.0, ui.visuals().text_color()), egui::StrokeKind::Inside);
@@ -1959,6 +1962,7 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
 /// A ready-made design (or Blank) as a little picture to click.
 fn design_tile(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context, on: bool, name: &str, d: Option<&crate::templates::Design>) -> bool {
     let (r, resp) = ui.allocate_exact_size(egui::vec2(150.0, 168.0), egui::Sense::click());
+    crate::widgets::named(&resp, egui::WidgetType::RadioButton, Some(on), &format!("Start with: {name}"));
     let v = ui.visuals().clone();
     crate::widgets::chosen_tile(ui, r, 10.0, on, resp.hovered());
     let pic = egui::Rect::from_min_max(r.min + egui::vec2(8.0, 8.0), egui::pos2(r.right() - 8.0, r.bottom() - 36.0));
