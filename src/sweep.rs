@@ -490,6 +490,8 @@ fn sweep_touch_up_and_zoom() {
     assert_eq!(n, 1, "a drag on the photo should paint one touch-up");
     assert!(pts.len() >= 3, "the touch-up should follow the drag ({} points)", pts.len());
     assert!(pts.iter().all(|p| (0.0..=1.0).contains(&p.0) && (0.0..=1.0).contains(&p.1)));
+    let current = |h: &Harness| h.shell.app.dialogs.iter().any(|d| matches!(d, Dialog::Photo(p) if p.preview_is_current()));
+    assert!(current(&h), "the preview should show the touch-up right away, not only after Apply");
 
     // Ctrl + scroll zooms in.
     h.frame(vec![Event::PointerMoved(at)]);

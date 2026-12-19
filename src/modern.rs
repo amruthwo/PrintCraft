@@ -98,28 +98,47 @@ pub fn top_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHand
 }
 
 pub fn rail(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
-    let pal = theme::palette(app.settings.look);
-    let t = theme::tones(app.settings.look);
+    // In a short window the entries move closer together, so Settings
+    // still fits at the foot.
+    let room = ui.available_height() - 16.0;
+    let h = (room / (RAIL.len() + 1) as f32 - 4.0).clamp(54.0, 66.0);
     ui.add_space(6.0);
     for (i, (label, icon)) in RAIL.iter().enumerate() {
         let on = app.modern_drawer == Some(i);
-        let (r, resp) = ui.allocate_exact_size(vec2(72.0, 66.0), Sense::click());
-        // the chosen one: a pill in the text color behind its icon
-        let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 20.0), vec2(56.0, 34.0));
-        if on {
-            ui.painter().rect_filled(pill, 17.0, pal.text);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(pill, 17.0, t.button);
-        }
-        icons::paint(ui.painter(), egui::Rect::from_center_size(pill.center(), vec2(22.0, 22.0)), *icon, if on { pal.panel } else { pal.text });
-        let font = if on { egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(13.0) };
-        ui.painter().text(r.center_bottom() - vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, *label, font, pal.text);
-        if resp.clicked() {
+        if rail_item(ui, app, label, *icon, on, "", h) {
             app.modern_drawer = if on { None } else { Some(i) };
         }
         ui.add_space(4.0);
     }
-    None
+    // Settings, at the foot of the rail; lit while its window is open.
+    let mut out = None;
+    ui.add_space((ui.available_height() - h - 10.0).max(0.0));
+    let open = app.dialogs.iter().any(|d| matches!(d, crate::dialogs::Dialog::Settings));
+    if rail_item(ui, app, "Settings", Icon::Settings, open, "Look, layout, saving and more", h) && !open {
+        out = Some(Act::Settings);
+    }
+    out
+}
+
+/// One entry in the rail: its icon on a pill (filled when it's the one
+/// chosen), its name below. Returns whether it was clicked.
+fn rail_item(ui: &mut egui::Ui, app: &App, label: &str, icon: Icon, on: bool, tip: &str, height: f32) -> bool {
+    let pal = theme::palette(app.settings.look);
+    let t = theme::tones(app.settings.look);
+    let (r, resp) = ui.allocate_exact_size(vec2(72.0, height), Sense::click());
+    // the chosen one: a pill in the text color behind its icon
+    let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 20.0), vec2(56.0, 34.0));
+    if on {
+        ui.painter().rect_filled(pill, 17.0, pal.text);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(pill, 17.0, t.button);
+    }
+    icons::paint(ui.painter(), egui::Rect::from_center_size(pill.center(), vec2(22.0, 22.0)), icon, if on { pal.panel } else { pal.text });
+    let font = if on { egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(13.0) };
+    ui.painter().text(r.center_bottom() - vec2(0.0, (height - 54.0).clamp(1.0, 6.0)), egui::Align2::CENTER_BOTTOM, label, font, pal.text);
+    crate::widgets::named(&resp, egui::WidgetType::Button, Some(on), label);
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    resp.clicked()
 }
 
 /// One choice in a drawer: a tinted square with its icon, then its name

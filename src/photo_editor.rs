@@ -62,7 +62,9 @@ pub struct PhotoState {
     small: Option<DynamicImage>,
     /// The turned and cropped picture the selection tools work on.
     work: Option<(([f32; 4], u8), image::RgbaImage)>,
-    shown: Option<(Adjust, TextureHandle)>,
+    /// The preview: the changes it shows (touch-ups included, which `view`
+    /// leaves out because `src` already has them), and its picture.
+    shown: Option<(Adjust, Vec<crate::heal::Stroke>, TextureHandle)>,
     original: Option<TextureHandle>,
     overlay: Option<(OverlayKey, TextureHandle)>,
     effect_tiles: Option<(Adjust, Vec<TextureHandle>)>,
@@ -123,6 +125,12 @@ impl PhotoState {
     #[cfg(test)]
     pub fn zoom(&self) -> f32 {
         self.zoom
+    }
+
+    /// Whether the preview shows the latest touch-ups, for tests.
+    #[cfg(test)]
+    pub fn preview_is_current(&self) -> bool {
+        self.shown.as_ref().is_some_and(|(_, t, _)| *t == self.adjust.touchups)
     }
 
     /// For checking the look (PRINTCRAFT_OPEN=photo:5:<tool>): start with a
@@ -511,11 +519,11 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
             }
             // `src` already has the touch-ups filled in.
             view.touchups.clear();
-            if p.shown.as_ref().is_none_or(|(a, _)| *a != view) {
+            if p.shown.as_ref().is_none_or(|(a, t, _)| *a != view || *t != p.adjust.touchups) {
                 let img = crate::photo::apply_to(&src, &view);
-                p.shown = Some((view, texture(ctx, "photo-view", &img)));
+                p.shown = Some((view, p.adjust.touchups.clone(), texture(ctx, "photo-view", &img)));
             }
-            let tex = if comparing { p.original.clone() } else { p.shown.as_ref().map(|(_, t)| t.clone()) };
+            let tex = if comparing { p.original.clone() } else { p.shown.as_ref().map(|(_, _, t)| t.clone()) };
             let Some(tex) = tex else { return };
             let fitted = fit(area, tex.size_vec2());
             if !zoomable(p.tab) {
