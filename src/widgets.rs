@@ -446,8 +446,11 @@ pub fn pill_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) ->
         .corner_radius(CornerRadius::same(18))
         .inner_margin(egui::Margin::same(2))
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            add(ui)
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                add(ui)
+            })
+            .inner
         })
         .inner
 }
@@ -568,21 +571,69 @@ pub fn heading(ui: &mut egui::Ui, text: &str) {
 }
 
 /// A window's bottom bar: a fine line, then `left` (quiet extras such as
-/// Save as PDF), and at the right Cancel and the main button. Call it
-/// before the window's other panels so it keeps its place at the bottom.
-/// Returns (main clicked, cancel clicked).
+/// Save as PDF), and at the right Cancel and the main button. For windows
+/// that can be resized: call it before the window's other panels so it
+/// keeps its place at the bottom. (Windows that size themselves to what's
+/// in them use `footer_end` instead.) Returns (main clicked, cancel clicked).
 pub fn footer(ui: &mut egui::Ui, id: &str, main: &str, main_enabled: bool, cancel: Option<&str>, left: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    egui::Panel::bottom(egui::Id::new(("footer", id)))
+        .resizable(false)
+        .show_separator_line(true)
+        .frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 }))
+        .show(ui, |ui| footer_row(ui, main, main_enabled, cancel, left))
+        .inner
+}
+
+/// The same bar as `footer`, drawn where it's called: last thing in a
+/// window that sizes itself to what's in it.
+pub fn footer_end(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Option<&str>, left: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    ui.add_space(10.0);
+    ui.separator();
+    ui.add_space(6.0);
+    footer_row(ui, main, main_enabled, cancel, left)
+}
+
+fn footer_row(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Option<&str>, left: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
     let mut out = (false, false);
-    egui::Panel::bottom(egui::Id::new(("footer", id))).resizable(false).show_separator_line(true).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 })).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            left(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                out.0 = ui.add_enabled_ui(main_enabled, |ui| primary(ui, main)).inner.clicked();
-                if let Some(c) = cancel {
-                    out.1 = tertiary(ui, c).clicked();
-                }
-            });
+    ui.horizontal(|ui| {
+        left(ui);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            out.0 = ui.add_enabled_ui(main_enabled, |ui| primary(ui, main)).inner.clicked();
+            if let Some(c) = cancel {
+                out.1 = tertiary(ui, c).clicked();
+            }
         });
     });
     out
+}
+
+/// A big choice in a short question (what to do with a dropped picture,
+/// how to start): an icon in a soft circle, a bold title and a line under
+/// it, on a grey card that darkens on hover.
+pub fn choice_card(ui: &mut egui::Ui, icon: crate::icons::Icon, title: &str, sub: &str) -> Response {
+    let pal = theme::palette(look(ui));
+    let t = theme::tones(look(ui));
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
+    let fill = if resp.is_pointer_button_down_on() { t.button_press } else if resp.hovered() { t.button_hover } else { t.button };
+    ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS_CARD), fill);
+    let c = r.left_center() + vec2(34.0, 0.0);
+    ui.painter().circle_filled(c, 20.0, pal.panel);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(c, vec2(22.0, 22.0)), icon, pal.text);
+    let bold = egui::FontId::new(15.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
+    ui.painter().text(r.left_center() + vec2(66.0, -10.0), egui::Align2::LEFT_CENTER, title, bold, pal.text);
+    ui.painter().text(r.left_center() + vec2(66.0, 11.0), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(13.0), pal.muted);
+    crate::icons::paint(ui.painter(), Rect::from_center_size(r.right_center() - vec2(22.0, 0.0), vec2(18.0, 18.0)), crate::icons::Icon::ChevronRight, pal.muted);
+    ui.add_space(4.0);
+    resp
+}
+
+/// A button that destroys something (Delete): red with white words.
+pub fn danger(ui: &mut egui::Ui, text: &str) -> Response {
+    let red = Color32::from_rgb(0xC4, 0x2B, 0x1C);
+    let b = egui::Button::new(RichText::new(text).bold().color(Color32::WHITE)).fill(red).corner_radius(CornerRadius::same(18)).min_size(vec2(96.0, 36.0));
+    let r = ui.add(b);
+    if r.hovered() && r.enabled() {
+        ui.painter().rect_filled(r.rect, CornerRadius::same(18), Color32::from_black_alpha(28));
+    }
+    r
 }

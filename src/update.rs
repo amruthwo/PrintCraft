@@ -409,7 +409,8 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
         st.slot = None;
     }
     let mut next: Option<Stage> = None;
-    crate::dialogs::window("PrintCraft Updates").open(open).default_size([520.0, 420.0]).show(ctx, |ui| {
+    crate::dialogs::window("PrintCraft Updates").open(open).resizable(false).show(ctx, |ui| {
+        ui.set_width(460.0);
         match &st.stage {
             Stage::Checking => {
                 ui.horizontal(|ui| {
@@ -418,66 +419,66 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                 });
             }
             Stage::UpToDate => {
-                ui.label(RichText::new(format!("You have the newest version of PrintCraft ({}).", current_version())).size(15.0));
-                if ui.button("OK").clicked() {
+                ui.label(RichText::new("You're up to date").size(18.0).bold());
+                ui.label(format!("You have the newest version of PrintCraft ({}).", current_version()));
+                if crate::widgets::footer_end(ui, "OK", true, None, |_| {}).0 {
                     *close = true;
                 }
             }
             Stage::Available(r) => {
                 ui.label(RichText::new(format!("PrintCraft {} is ready", r.version)).size(18.0).bold());
-                ui.label(format!("You have version {}.", current_version()));
-                ui.add_space(6.0);
+                ui.label(RichText::new(format!("You have version {}.", current_version())).color(ui.visuals().weak_text_color()));
+                ui.add_space(10.0);
                 if !r.notes.trim().is_empty() {
-                    ui.label(RichText::new("What's new").bold());
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                        ui.label(plain_notes(&r.notes));
-                    });
-                    ui.add_space(6.0);
-                }
-                match r.asset_for(st.install) {
-                    Some(asset) => {
-                        let mb = asset.size as f64 / 1_000_000.0;
-                        ui.horizontal(|ui| {
-                            if ui.add(egui::Button::new(RichText::new("Download and Install").size(15.0)).min_size(egui::vec2(180.0, 32.0))).on_hover_text(asset.name.clone()).clicked() {
-                                let got = Arc::new(AtomicU64::new(0));
-                                st.slot = Some(download(asset.clone(), got.clone(), ctx));
-                                next = Some(Stage::Downloading { got, total: asset.size });
-                            }
-                            ui.label(RichText::new(format!("{mb:.0} MB")).weak());
+                    crate::widgets::card(ui, "What's new", "", |ui| {
+                        egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                            ui.label(plain_notes(&r.notes));
                         });
-                    }
-                    None => {
-                        ui.label("Get the new version from the download page:");
-                        if ui.button("Open the Download Page").clicked() {
-                            crate::platform::open_url(&r.page);
-                        }
-                    }
+                    });
                 }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Remind Me Later").clicked() {
-                        *close = true;
-                    }
-                    if ui.button("Skip This Version").on_hover_text("Don't remind me about this version again").clicked() {
-                        app.settings.skip_version = r.version.clone();
-                        app.settings.save();
-                        *close = true;
+                let asset = r.asset_for(st.install);
+                let main = if asset.is_some() { "Download and Install" } else { "Open the Download Page" };
+                let mut skip = false;
+                let (go, later) = crate::widgets::footer_end(ui, main, true, Some("Remind Me Later"), |ui| {
+                    skip = crate::widgets::tertiary(ui, "Skip This Version").on_hover_text("Don't remind me about this version again").clicked();
+                    if let Some(a) = &asset {
+                        ui.label(RichText::new(format!("{:.0} MB", a.size as f64 / 1_000_000.0)).color(ui.visuals().weak_text_color()));
                     }
                 });
+                if go {
+                    match &asset {
+                        Some(asset) => {
+                            let got = Arc::new(AtomicU64::new(0));
+                            st.slot = Some(download(asset.clone(), got.clone(), ctx));
+                            next = Some(Stage::Downloading { got, total: asset.size });
+                        }
+                        None => crate::platform::open_url(&r.page),
+                    }
+                }
+                if skip {
+                    app.settings.skip_version = r.version.clone();
+                    app.settings.save();
+                    *close = true;
+                }
+                *close |= later;
             }
             Stage::Downloading { got, total } => {
                 let n = got.load(Ordering::Relaxed);
                 let k = if *total > 0 { n as f32 / *total as f32 } else { 0.0 };
-                ui.label("Downloading the new version…");
-                ui.add(egui::ProgressBar::new(k).show_percentage());
+                ui.label(RichText::new("Downloading the new version…").size(16.0).bold());
+                ui.add_space(8.0);
+                ui.add(egui::ProgressBar::new(k).show_percentage().corner_radius(8.0));
             }
             Stage::Ready(path) => {
-                ui.label(RichText::new("The new version is downloaded and checked.").size(15.0));
+                ui.label(RichText::new("Ready to install").size(18.0).bold());
+                ui.label("The new version is downloaded and checked.");
                 if st.save_first {
                     ui.colored_label(ui.visuals().warn_fg_color, "Please save your projects first (File > Save), then click Install Now.");
                 }
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Install Now").size(15.0)).min_size(egui::vec2(140.0, 32.0))).clicked() {
+                let (now, later) = crate::widgets::footer_end(ui, "Install Now", true, Some("Later"), |_| {});
+                *close |= later;
+                {
+                    if now {
                         let closes = matches!(st.install, Install::WindowsSetup | Install::WindowsMsi | Install::MacApp);
                         if closes && !app.unsaved().is_empty() {
                             st.save_first = true;
@@ -493,28 +494,28 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                             });
                         }
                     }
-                    if ui.button("Later").clicked() {
-                        *close = true;
-                    }
-                });
+                }
             }
             Stage::Done(msg) => {
                 ui.label(RichText::new(msg).size(15.0));
-                if ui.button("OK").clicked() {
+                if crate::widgets::footer_end(ui, "OK", true, None, |_| {}).0 {
                     *close = true;
                 }
             }
             Stage::Failed(e) => {
+                ui.label(RichText::new("That didn't work").size(18.0).bold());
                 ui.label(RichText::new(e).size(15.0));
-                ui.horizontal(|ui| {
-                    if ui.button("Try Again").clicked() {
-                        st.slot = Some(check(ctx));
-                        next = Some(Stage::Checking);
-                    }
-                    if ui.button("Open the Download Page").clicked() {
-                        crate::platform::open_url(RELEASES_PAGE);
-                    }
+                let mut page = false;
+                let (again, _) = crate::widgets::footer_end(ui, "Try Again", true, None, |ui| {
+                    page = crate::widgets::tertiary(ui, "Open the Download Page").clicked();
                 });
+                if again {
+                    st.slot = Some(check(ctx));
+                    next = Some(Stage::Checking);
+                }
+                if page {
+                    crate::platform::open_url(RELEASES_PAGE);
+                }
             }
         }
     });

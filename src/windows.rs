@@ -83,11 +83,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
     match d {
         Dialog::Help { query } => {
             window("Help Topics").open(&mut open).default_size([560.0, 520.0]).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("🔍");
-                    ui.add(egui::TextEdit::singleline(query).hint_text("What do you need help with?").desired_width(f32::INFINITY));
-                });
-                ui.separator();
+                crate::widgets::search(ui, query, "What do you need help with?", ui.available_width());
+                ui.add_space(10.0);
                 let q = query.to_lowercase();
                 let words: Vec<&str> = q.split_whitespace().collect();
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -102,7 +99,11 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         }
                     }
                     if !any {
-                        ui.label("No help topic matches. Try fewer or different words.");
+                        ui.add_space(20.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new("No help topic matches").size(16.0).bold());
+                            ui.label(RichText::new("Try fewer or different words.").color(ui.visuals().weak_text_color()));
+                        });
                     }
                 });
             });
@@ -113,18 +114,16 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
         Dialog::DropOnPicture { drop, target, at, remember } => {
             let mut choice = None;
             window("Picture dropped on a picture").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+                ui.set_width(420.0);
                 ui.label("You let go of a picture on top of one that's already on the page.");
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let big = egui::vec2(170.0, 34.0);
-                    if ui.add(egui::Button::new(RichText::new("Swap pictures").bold()).min_size(big)).on_hover_text("The new picture takes the old one's place and size, keeping its frame, shadow and turn.").clicked() {
-                        choice = Some(crate::model::DropOnPicture::Swap);
-                    }
-                    if ui.add(egui::Button::new("Add it separately").min_size(big)).on_hover_text("Both pictures stay; the new one goes on top, where you let go.").clicked() {
-                        choice = Some(crate::model::DropOnPicture::Add);
-                    }
-                });
-                ui.add_space(8.0);
+                ui.add_space(12.0);
+                if crate::widgets::choice_card(ui, crate::icons::Icon::Replace, "Swap the pictures", "The new one takes the old one's place, size and frame").clicked() {
+                    choice = Some(crate::model::DropOnPicture::Swap);
+                }
+                if crate::widgets::choice_card(ui, crate::icons::Icon::Plus, "Add it separately", "Both stay; the new one goes on top, where you let go").clicked() {
+                    choice = Some(crate::model::DropOnPicture::Add);
+                }
+                ui.add_space(10.0);
                 crate::widgets::check(ui, remember, "Do this every time in this design");
                 hint(ui, "You can change this later in Settings, under Pictures.");
             });
@@ -147,15 +146,12 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             };
             let mut ok = false;
             window(if page { "Rename Page" } else { "Rename Tab" }).open(&mut open).resizable(false).show(ctx, |ui| {
-                let r = ui.text_edit_singleline(name);
+                let r = ui.add(egui::TextEdit::singleline(name).desired_width(340.0));
                 r.request_focus();
                 ok = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.horizontal(|ui| {
-                    ok |= ui.button("OK").clicked();
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
-                    }
-                });
+                let (yes, no) = crate::widgets::footer_end(ui, "Rename", !name.trim().is_empty(), Some("Cancel"), |_| {});
+                ok |= yes;
+                close |= no;
             });
             if ok {
                 if page {
@@ -174,23 +170,23 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             let name = app.tab_views().get(i).map(|t| t.0.clone()).unwrap_or_default();
             window("Save changes?").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
                 ui.label(format!("“{name}” has changes that aren't saved yet."));
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Save").bold()).min_size(egui::vec2(90.0, 28.0))).clicked() {
-                        app.switch_tab(i);
-                        app.save(ctx, false);
-                        if !app.dirty {
-                            app.close_tab(app.active);
-                        }
-                        close = true;
-                    }
-                    if ui.button("Don't Save").clicked() {
-                        app.close_tab(i);
-                        close = true;
-                    }
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
-                    }
+                let mut dont = false;
+                let (save, cancel) = crate::widgets::footer_end(ui, "Save", true, Some("Cancel"), |ui| {
+                    dont = crate::widgets::tertiary(ui, "Don't Save").clicked();
                 });
+                if save {
+                    app.switch_tab(i);
+                    app.save(ctx, false);
+                    if !app.dirty {
+                        app.close_tab(app.active);
+                    }
+                    close = true;
+                }
+                if dont {
+                    app.close_tab(i);
+                    close = true;
+                }
+                close |= cancel;
             });
         }
         Dialog::ConfirmQuit => {
@@ -198,11 +194,16 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             window("Save before closing?").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
                 ui.label("These projects have changes that aren't saved yet:");
                 for n in &unsaved {
-                    ui.label(format!("  • {n}"));
+                    ui.label(RichText::new(format!("  •  {n}")).bold());
                 }
-                ui.label(RichText::new("PrintCraft also keeps a safety copy, offered back next time if you don't save.").weak());
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Save All").bold()).min_size(egui::vec2(100.0, 28.0))).clicked() {
+                hint(ui, "PrintCraft also keeps a safety copy, offered back next time if you don't save.");
+                let mut without = false;
+                let (save_all, cancel) = crate::widgets::footer_end(ui, "Save All", true, Some("Cancel"), |ui| {
+                    without = crate::widgets::tertiary(ui, "Close Without Saving").clicked();
+                });
+                close |= cancel;
+                {
+                    if save_all {
                         for i in 0..app.tabs.len() {
                             app.switch_tab(i);
                             if app.dirty {
@@ -214,7 +215,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         }
                         close = true;
                     }
-                    if ui.button("Close Without Saving").clicked() {
+                    if without {
                         for t in &app.tabs {
                             crate::recovery::forget(t.recovery_id);
                         }
@@ -222,10 +223,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         app.quit = true;
                         close = true;
                     }
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
-                    }
-                });
+                }
             });
         }
         Dialog::Recover(list) => {
@@ -234,16 +232,27 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                 ui.label("PrintCraft didn't close normally last time. These projects were saved for you:");
                 let mut restore = None;
                 let mut discard = None;
+                ui.add_space(8.0);
                 for (k, (id, name, doc)) in list.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("• {name} ({})", doc.kind.label()));
-                        if ui.button("Bring Back").clicked() {
-                            restore = Some(k);
-                        }
-                        if ui.button("Throw Away").clicked() {
-                            discard = Some((k, *id));
-                        }
+                    let t = crate::theme::tones(app.settings.look);
+                    egui::Frame::new().fill(t.button).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
+                        ui.set_width(440.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(name).bold());
+                                ui.label(RichText::new(doc.kind.label()).color(ui.visuals().weak_text_color()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("Bring Back").clicked() {
+                                    restore = Some(k);
+                                }
+                                if crate::widgets::tertiary(ui, "Throw Away").clicked() {
+                                    discard = Some((k, *id));
+                                }
+                            });
+                        });
                     });
+                    ui.add_space(6.0);
                 }
                 if let Some(k) = restore {
                     let (id, name, doc) = list.remove(k);
@@ -255,8 +264,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                     list.remove(k);
                     crate::recovery::forget(id);
                 }
-                ui.add_space(6.0);
-                if ui.button("Bring Back All").clicked() {
+                if crate::widgets::footer_end(ui, "Bring Back All", true, None, |_| {}).0 {
                     for (id, name, doc) in list.drain(..) {
                         app.open_tab(doc, None, true);
                         app.rename_tab(app.active, format!("{name} (recovered)"));
@@ -271,7 +279,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             let mut pick = None;
             window("Shapes").open(&mut open).default_size([520.0, 520.0]).show(ctx, |ui| {
                 let is_text = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { .. }));
-                ui.label(if is_text { "Pick a shape for the selected text; the words will follow it." } else { "Click a shape to put it on the page." });
+                hint(ui, if is_text { "Pick a shape for the selected text; the words will follow it." } else { "Click a shape to put it on the page." });
+                ui.add_space(8.0);
                 let fill = app.fill_color;
                 let line = app.line_color;
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -291,7 +300,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                             });
                             let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 104.0), egui::Sense::click());
                             let v = ui.visuals();
-                            ui.painter().rect_filled(r, 8.0, if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
+                            crate::widgets::chosen_tile(ui, r, 14.0, false, resp.hovered());
                             if let Some(t) = tex {
                                 ui.painter().image(t.id(), egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 42.0), egui::vec2(70.0, 70.0)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                             }
@@ -324,11 +333,32 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
         Dialog::Signature(s) => {
             let mut add = false;
             window("Signature").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label("Type the name to write:");
-                ui.text_edit_singleline(&mut s.name);
-                ui.horizontal(|ui| {
-                    ui.label("Handwriting:");
-                    egui::ComboBox::from_id_salt("sigfont").selected_text(s.family.clone()).width(200.0).show_ui(ui, |ui| {
+                ui.set_width(440.0);
+                let look = TextLook { family: s.family.clone(), size: s.size, color: s.color, ..Default::default() };
+                let it = Item::new(0, Frame::new(0.0, 0.0, 4.0, s.size / 72.0 * 1.6 + 0.1), Content::Text { text: s.name.clone(), look, shape: None, fit: false, runs: Vec::new() });
+                let t = crate::theme::tones(app.settings.look);
+                egui::Frame::new().fill(t.button).corner_radius(16.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical_centered(|ui| {
+                        egui::Frame::new().fill(Color32::WHITE).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+                            match preview_of(app, ctx, &it, 90.0, "sig-preview".into()) {
+                                Some(t) => {
+                                    ui.add(egui::Image::new(&t).max_width(380.0).max_height(110.0));
+                                }
+                                None => {
+                                    ui.allocate_space(egui::vec2(380.0, 60.0));
+                                }
+                            }
+                        });
+                    });
+                });
+                ui.add_space(14.0);
+                egui::Grid::new("signature-rows").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                    ui.label("Name");
+                    ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(300.0));
+                    ui.end_row();
+                    ui.label("Handwriting");
+                    egui::ComboBox::from_id_salt("sigfont").selected_text(s.family.clone()).width(300.0).show_ui(ui, |ui| {
                         let script_like = ["script", "hand", "brush", "signature", "pacifico", "satisfy", "allura", "vibes", "cursive", "caveat", "kalam", "sacramento", "parisienne", "tangerine", "z003", "chancery"];
                         for f in app.fonts.families() {
                             let l = f.to_lowercase();
@@ -339,20 +369,16 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                             }
                         }
                     });
+                    ui.end_row();
+                    ui.label("Size");
+                    crate::widgets::slider(ui, &mut s.size, 14.0..=72.0, |s| s.suffix(" pt"));
+                    ui.end_row();
+                    ui.label("Ink");
+                    crate::dialogs::color_only(ui, &mut app.settings, &mut app.eyedropper, "Ink", &mut s.color);
+                    ui.end_row();
                 });
-                ui.horizontal(|ui| {
-                    crate::widgets::slider(ui, &mut s.size, 14.0..=72.0, |s| s.text("Size"));
-                    crate::dialogs::color_row(ui, &mut app.settings, &mut app.eyedropper, "Ink", &mut s.color);
-                });
-                ui.label(RichText::new("More handwriting fonts: Online > Online Fonts (try Great Vibes, Pacifico, Satisfy or Allura).").weak().size(12.0));
-                let look = TextLook { family: s.family.clone(), size: s.size, color: s.color, ..Default::default() };
-                let it = Item::new(0, Frame::new(0.0, 0.0, 4.0, s.size / 72.0 * 1.6 + 0.1), Content::Text { text: s.name.clone(), look, shape: None, fit: false, runs: Vec::new() });
-                if let Some(t) = preview_of(app, ctx, &it, 90.0, "sig-preview".into()) {
-                    egui::Frame::new().fill(Color32::WHITE).corner_radius(8.0).inner_margin(8.0).show(ui, |ui| {
-                        ui.add(egui::Image::new(&t).max_width(380.0));
-                    });
-                }
-                add = ui.add(egui::Button::new("Add to Page").min_size(egui::vec2(110.0, 28.0))).clicked();
+                hint(ui, "More handwriting: Online › Online Fonts (try Great Vibes, Pacifico, Satisfy or Allura).");
+                add = crate::widgets::footer_end(ui, "Add to Page", !s.name.trim().is_empty(), None, |_| {}).0;
             });
             if add {
                 let look = TextLook { family: s.family.clone(), size: s.size, color: s.color, ..Default::default() };
@@ -362,6 +388,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             }
         }
         Dialog::Ai(a) => ai_window(ctx, app, a, &mut open),
+        Dialog::Shortcuts => shortcuts(ctx, app, &mut open, &mut close),
         Dialog::PrintPro(p) => print_window(ctx, app, p, &mut open, &mut close),
         _ => return None,
     }
@@ -605,15 +632,50 @@ fn troubleshooting(_ui: &mut egui::Ui) {}
 
 fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut bool) {
     let mut add = false;
-    window("Borders").open(open).default_size([620.0, 600.0]).show(ctx, |ui| {
-        ui.label("Pick a border, then adjust its colors and thickness.");
-        let mut redo = b.previews.len() != crate::raster::BORDER_NAMES.len();
-        ui.horizontal(|ui| {
-            redo |= crate::dialogs::color_row(ui, &mut app.settings, &mut app.eyedropper, "Main color", &mut b.line);
-            redo |= crate::dialogs::color_row(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut b.fill);
+    window("Borders").open(open).default_size([820.0, 600.0]).min_size([600.0, 420.0]).show(ctx, |ui| {
+        let has = app.first_selected().is_some_and(|i| matches!(i.content, Content::Border { .. }));
+        let mut change = false;
+        let (main, _) = crate::widgets::footer(ui, "borders", if has { "Change Border" } else { "Add Border" }, true, None, |ui| {
+            if has && crate::widgets::tertiary(ui, "Add Another").clicked() {
+                add = true;
+            }
         });
-        redo |= crate::widgets::slider(ui, &mut b.thickness, 6.0..=60.0, |s| s.text("Thickness (points)")).changed();
-        crate::widgets::slider(ui, &mut b.inset, 0.0..=1.0, |s| s.text("Distance from the paper edge (in)"));
+        if main {
+            if has { change = true } else { add = true }
+        }
+        if change {
+            app.checkpoint();
+            let ids = app.selected.clone();
+            let (st, line, fill, th) = (b.style, b.line, b.fill, b.thickness);
+            for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
+                if let Content::Border { style } = &mut it.content {
+                    *style = st;
+                    it.stroke = line;
+                    it.fill = fill;
+                    it.stroke_pt = th;
+                }
+            }
+        }
+        let mut redo = b.previews.len() != crate::raster::BORDER_NAMES.len();
+        egui::Panel::right("border-options").exact_size(270.0).resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+            ui.spacing_mut().slider_width = 120.0;
+            crate::widgets::heading(ui, "Colors");
+            egui::Grid::new("border-colors").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                ui.label("Main");
+                redo |= crate::dialogs::color_only(ui, &mut app.settings, &mut app.eyedropper, "Main color", &mut b.line);
+                ui.end_row();
+                ui.label("Second");
+                redo |= crate::dialogs::color_only(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut b.fill);
+                ui.end_row();
+            });
+            ui.add_space(16.0);
+            crate::widgets::heading(ui, "Thickness");
+            redo |= crate::widgets::slider(ui, &mut b.thickness, 6.0..=60.0, |s| s.suffix(" pt")).changed();
+            ui.add_space(16.0);
+            crate::widgets::heading(ui, "Distance from the edge");
+            crate::widgets::slider(ui, &mut b.inset, 0.0..=1.0, |s| s.suffix(" in"));
+            crate::widgets::hint(ui, "Most printers leave about ¼ inch blank at the edges.");
+        });
         if redo {
             b.previews = crate::raster::BORDER_NAMES
                 .iter()
@@ -627,44 +689,30 @@ fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut b
                 })
                 .collect();
         }
-        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (k, n) in crate::raster::BORDER_NAMES.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(egui::vec2(120.0, 160.0), egui::Sense::click());
-                    let v = ui.visuals();
-                    let on = b.style as usize == k;
-                    crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
-                    if let Some(Some(t)) = b.previews.get(k) {
-                        let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 68.0), egui::vec2(98.0, 124.0));
-                        ui.painter().rect_filled(img, 2.0, Color32::WHITE);
-                        ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                    for (k, n) in crate::raster::BORDER_NAMES.iter().enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(120.0, 164.0), egui::Sense::click());
+                        let v = ui.visuals();
+                        let on = b.style as usize == k;
+                        crate::widgets::chosen_tile(ui, r, 14.0, on, resp.hovered());
+                        if let Some(Some(t)) = b.previews.get(k) {
+                            let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 70.0), egui::vec2(96.0, 122.0));
+                            ui.painter().rect_filled(img, 2.0, Color32::WHITE);
+                            ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                        }
+                        ui.painter().text(r.center_bottom() - egui::vec2(0.0, 7.0), egui::Align2::CENTER_BOTTOM, *n, egui::FontId::proportional(12.5), v.text_color());
+                        if resp.clicked() {
+                            b.style = k as u8;
+                        }
+                        if resp.double_clicked() {
+                            add = true;
+                        }
                     }
-                    ui.painter().text(r.center_bottom() - egui::vec2(0.0, 5.0), egui::Align2::CENTER_BOTTOM, *n, egui::FontId::proportional(11.5), v.text_color());
-                    if resp.clicked() {
-                        b.style = k as u8;
-                    }
-                    if resp.double_clicked() {
-                        add = true;
-                    }
-                }
+                });
             });
-        });
-        ui.horizontal(|ui| {
-            add |= ui.add(egui::Button::new("Add Border").min_size(egui::vec2(110.0, 28.0))).clicked();
-            let has = app.first_selected().is_some_and(|i| matches!(i.content, Content::Border { .. }));
-            if ui.add_enabled(has, egui::Button::new("Change Selected Border")).clicked() {
-                app.checkpoint();
-                let ids = app.selected.clone();
-                let (st, line, fill, th) = (b.style, b.line, b.fill, b.thickness);
-                for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
-                    if let Content::Border { style } = &mut it.content {
-                        *style = st;
-                        it.stroke = line;
-                        it.fill = fill;
-                        it.stroke_pt = th;
-                    }
-                }
-            }
         });
     });
     if add {
@@ -703,58 +751,76 @@ fn ai_window(ctx: &egui::Context, app: &mut App, a: &mut AiState, open: &mut boo
             Err(e) => a.error = Some(e),
         }
     }
-    window("AI Pictures").open(open).default_size([520.0, 420.0]).show(ctx, |ui| {
-        ui.label("Describe the picture you'd like, and it will be drawn for you.");
-        ui.horizontal(|ui| {
-            ui.label("Service:");
-            crate::widgets::radio_value(ui, &mut a.provider, "gemini".to_string(), "Google Gemini");
-            crate::widgets::radio_value(ui, &mut a.provider, "openai".to_string(), "OpenAI (paid)");
-        });
+    window("AI Pictures").open(open).default_size([600.0, 540.0]).show(ctx, |ui| {
         let needs_key = true;
-        if needs_key && a.key.trim().is_empty() {
-            egui::Frame::new().fill(ui.visuals().widgets.inactive.weak_bg_fill).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
-                ui.label(RichText::new("One-time setup").bold());
-                if a.provider == "openai" {
-                    ui.label("1. Click the button to open OpenAI in your browser and sign in.\n2. Create a key and copy it.\n3. Paste it below. (OpenAI charges a few cents per picture.)");
-                } else {
-                    ui.label("1. Click the button to open Google AI Studio in your browser and sign in with your Google account.\n2. Click \"Create API key\" and copy it.\n3. Paste it below. It's free to start with.");
-                }
-                if ui.button("Open the sign-in page").clicked() {
-                    crate::ai::open_in_browser(if a.provider == "openai" { crate::ai::OPENAI_KEY_PAGE } else { crate::ai::GEMINI_KEY_PAGE });
-                }
-            });
-        }
-        if needs_key {
-            ui.horizontal(|ui| {
-                ui.label("Key:");
-                ui.add(egui::TextEdit::singleline(&mut a.key).password(true).desired_width(280.0));
-                if ui.button("Paste").clicked()
-                    && let Some(t) = crate::platform::clipboard_text()
-                {
-                    a.key = t.trim().to_string();
-                }
-            });
-        }
-        ui.add_space(6.0);
-        ui.label("Your picture:");
-        ui.add(egui::TextEdit::multiline(&mut a.prompt).hint_text("e.g. a watercolor of a red barn with sunflowers, white background").desired_rows(3).desired_width(f32::INFINITY));
-        if let Some(e) = &a.error {
-            ui.colored_label(Color32::from_rgb(200, 60, 60), e.as_str());
-        }
-        ui.horizontal(|ui| {
-            let busy = a.job.is_some();
+        let busy = a.job.is_some();
+        let can = !busy && !a.prompt.trim().is_empty() && (!needs_key || !a.key.trim().is_empty());
+        let (go, _) = crate::widgets::footer(ui, "ai", "Create Picture", can, None, |ui| {
             if busy {
                 ui.spinner();
                 ui.label("Drawing… this can take up to a minute.");
-            } else if ui.add_enabled(!a.prompt.trim().is_empty() && (!needs_key || !a.key.trim().is_empty()), egui::Button::new("Create Picture").min_size(egui::vec2(130.0, 28.0))).clicked() {
-                app.settings.ai_provider = a.provider.clone();
-                app.settings.ai_key = a.key.trim().to_string();
-                app.settings.save();
-                a.error = None;
-                a.job = Some(crate::ai::generate(&a.provider, &a.key, &a.prompt, ctx));
             }
         });
-        ui.label(RichText::new("Pictures are also saved to My Art. Your key stays on this computer and is only sent to the service you chose.").weak().size(12.0));
+        if go {
+            app.settings.ai_provider = a.provider.clone();
+            app.settings.ai_key = a.key.trim().to_string();
+            app.settings.save();
+            a.error = None;
+            a.job = Some(crate::ai::generate(&a.provider, &a.key, &a.prompt, ctx));
+        }
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            crate::widgets::heading(ui, "Describe your picture");
+            ui.add(egui::TextEdit::multiline(&mut a.prompt).hint_text("e.g. a watercolor of a red barn with sunflowers, white background").desired_rows(3).desired_width(f32::INFINITY));
+            if let Some(e) = &a.error {
+                ui.add_space(4.0);
+                ui.colored_label(Color32::from_rgb(0xC4, 0x2B, 0x1C), e.as_str());
+            }
+            crate::widgets::hint(ui, "Pictures are also saved to My Art.");
+            ui.add_space(16.0);
+            crate::widgets::heading(ui, "Drawing service");
+            let mut which = usize::from(a.provider == "openai");
+            if crate::widgets::segmented(ui, &mut which, &["Google Gemini (free to start)", "OpenAI (paid)"]) {
+                a.provider = if which == 1 { "openai".into() } else { "gemini".into() };
+            }
+            ui.add_space(10.0);
+            if needs_key && a.key.trim().is_empty() {
+                let steps: [&str; 3] = if a.provider == "openai" {
+                    ["Open OpenAI in your web browser and sign in.", "Create a key and copy it.", "Paste it below. OpenAI charges a few cents per picture."]
+                } else {
+                    ["Open Google AI Studio in your web browser and sign in with your Google account.", "Click \"Create API key\" and copy it.", "Paste it below. It's free to start with."]
+                };
+                crate::widgets::card(ui, "One-time setup", "", |ui| {
+                    let pal = crate::theme::palette(app.settings.look);
+                    for (n, step) in steps.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+                            ui.painter().circle_filled(r.center(), 12.0, pal.text);
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{}", n + 1), egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.panel);
+                            ui.add_space(4.0);
+                            ui.add(egui::Label::new(*step).wrap());
+                        });
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(4.0);
+                    if crate::widgets::icon_text_button(ui, crate::icons::Icon::NewTab, "Open the Sign-in Page").clicked() {
+                        crate::ai::open_in_browser(if a.provider == "openai" { crate::ai::OPENAI_KEY_PAGE } else { crate::ai::GEMINI_KEY_PAGE });
+                    }
+                });
+            }
+            if needs_key {
+                ui.horizontal(|ui| {
+                    ui.label("Key");
+                    ui.add_space(8.0);
+                    ui.add(egui::TextEdit::singleline(&mut a.key).password(true).desired_width(300.0));
+                    if ui.button("Paste").clicked()
+                        && let Some(t) = crate::platform::clipboard_text()
+                    {
+                        a.key = t.trim().to_string();
+                    }
+                });
+                crate::widgets::hint(ui, "Your key stays on this computer and is only sent to the service you chose.");
+            }
+        });
     });
 }
 
@@ -1218,6 +1284,89 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
             ui.label("Everyday text, for labels and descriptions.");
             ui.label(RichText::new("Quieter text, for what a setting does.").color(pal.muted));
             ui.hyperlink_to("A link", "https://amruthwo.github.io/PrintCraft/");
+        });
+    });
+}
+
+/// Getting around: a few tips, then the keyboard shortcuts with the keys
+/// drawn as key caps.
+fn shortcuts(ctx: &egui::Context, app: &mut App, open: &mut bool, close: &mut bool) {
+    let mac = cfg!(target_os = "macos");
+    let cmd = if mac { "⌘" } else { "Ctrl" };
+    let tips: [(crate::icons::Icon, &str); 4] = [
+        (crate::icons::Icon::Menu, "Open a tool group on the left, then click a tool."),
+        (crate::icons::Icon::Arrow, "Click something on the page to pick it. Drag it to move it, drag the small circles to resize it, and the round handle at the top to turn it."),
+        (crate::icons::Icon::Letter, "Double-click words to change them. The bar above the page sets the font, size and style."),
+        (crate::icons::Icon::Elements, "Right-click anything for more choices."),
+    ];
+    let keys: Vec<(Vec<String>, &str)> = vec![
+        (vec![cmd.into(), "Z".into()], "Undo"),
+        (vec![cmd.into(), "Y".into()], "Redo"),
+        (vec![cmd.into(), "C".into()], "Copy"),
+        (vec![cmd.into(), "V".into()], "Paste"),
+        (vec![cmd.into(), "D".into()], "Duplicate"),
+        (vec!["Delete".into()], "Delete what's picked"),
+        (vec!["←".into(), "→".into(), "↑".into(), "↓".into()], "Nudge what's picked"),
+        (vec![cmd.into(), "A".into()], "Pick everything"),
+        (vec![cmd.into(), "G".into()], "Group"),
+        (vec![cmd.into(), "B".into()], "Bold"),
+        (vec![cmd.into(), "I".into()], "Italic"),
+        (vec![cmd.into(), "U".into()], "Underline"),
+        (vec![cmd.into(), "+".into()], "Zoom in"),
+        (vec![cmd.into(), "−".into()], "Zoom out"),
+        (vec![cmd.into(), "0".into()], "Fit the page"),
+        (vec![cmd.into(), "K".into()], "Search"),
+        (vec![cmd.into(), "N".into()], "New project"),
+        (vec![cmd.into(), "O".into()], "Open"),
+        (vec![cmd.into(), "S".into()], "Save"),
+        (vec![cmd.into(), "P".into()], "Print"),
+        (vec![cmd.into(), "T".into()], "New tab"),
+        (vec!["F1".into()], "Help topics"),
+    ];
+    window("Getting Around").open(open).default_size([640.0, 600.0]).show(ctx, |ui| {
+        let (ok, _) = crate::widgets::footer(ui, "shortcuts", "OK", true, None, |ui| {
+            if crate::widgets::tertiary(ui, "Help Topics").clicked() {
+                app.dialogs.push(Dialog::Help { query: String::new() });
+            }
+        });
+        *close |= ok;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let pal = crate::theme::palette(app.settings.look);
+            let t = crate::theme::tones(app.settings.look);
+            for (icon, tip) in tips {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 18.0, t.button);
+                    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(20.0, 20.0)), icon, pal.text);
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(tip).wrap());
+                });
+                ui.add_space(8.0);
+            }
+            ui.add_space(8.0);
+            crate::widgets::heading(ui, "Keyboard shortcuts");
+            ui.add_space(4.0);
+            ui.columns(2, |cols| {
+                let half = keys.len().div_ceil(2);
+                for (c, chunk) in keys.chunks(half).enumerate() {
+                    let ui = &mut cols[c];
+                    for (caps, what) in chunk {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(32.0);
+                            for cap in caps {
+                                let font = egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
+                                let w = ui.fonts_mut(|f| f.layout_no_wrap(cap.clone(), font.clone(), pal.text).size().x) + 16.0;
+                                let (r, _) = ui.allocate_exact_size(egui::vec2(w.max(28.0), 26.0), egui::Sense::hover());
+                                ui.painter().rect_filled(r.translate(egui::vec2(0.0, 2.0)), 6.0, t.edge);
+                                ui.painter().rect_filled(r, 6.0, t.button);
+                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, cap, font, pal.text);
+                            }
+                            ui.add_space(6.0);
+                            ui.label(*what);
+                        });
+                    }
+                }
+            });
         });
     });
 }

@@ -232,73 +232,82 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
             sent_page(ui, st, folder.clone(), close);
             return;
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(RichText::new("What would you like to tell us?").size(17.0));
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for (k, (icon, name)) in [("🐞", "Something isn't working"), ("💡", "I have an idea"), ("❓", "A question")].iter().enumerate() {
-                    let b = egui::Button::new(RichText::new(format!("{icon}  {name}")).size(14.0)).min_size(vec2(180.0, 36.0)).selected(st.kind == k as u8);
-                    if ui.add(b).clicked() {
-                        st.kind = k as u8;
-                    }
+        let ready = !st.what.trim().is_empty() || !st.title.trim().is_empty();
+        let mut copy = false;
+        let (go, cancel) = crate::widgets::footer(ui, "report", "Continue on GitHub", ready, Some("Cancel"), |ui| {
+            copy = crate::widgets::icon_text_button(ui, crate::icons::Icon::Copy, "Copy the Report").on_hover_text("To paste into an email instead").clicked();
+        });
+        *close |= cancel;
+        if copy {
+            crate::platform::set_clipboard_text(ctx, &st.as_text());
+            app.notify("The report is copied. Paste it into an email.", ctx);
+        }
+        if go {
+            match st.save_attachments(app) {
+                Ok(folder) => {
+                    crate::platform::open_url(&st.issue_url(folder.is_some()));
+                    st.sent = Some(folder);
                 }
-            });
-            ui.add_space(8.0);
+                Err(e) => app.notify(format!("Couldn't save the report's files: {e}"), ctx),
+            }
+        }
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let mut k = st.kind as usize;
+            if crate::widgets::segmented(ui, &mut k, &["Something isn't working", "I have an idea", "A question"]) {
+                st.kind = k as u8;
+            }
+            ui.add_space(14.0);
             let (what_label, what_hint, steps_label, steps_hint) = match st.kind {
                 0 => ("What happened?", "What did you expect, and what happened instead?", "What were you doing just before?", "For example: I opened my birthday card, clicked the picture, then chose Photo Editor…"),
                 1 => ("What's your idea?", "What would you like PrintCraft to do?", "How would it help you?", "For example: I make place cards for parties and…"),
                 _ => ("What's your question?", "Ask anything about using PrintCraft.", "", ""),
             };
-            ui.label(RichText::new("In a few words, what's it about?").bold());
+            crate::widgets::heading(ui, "In a few words, what's it about?");
             ui.add(egui::TextEdit::singleline(&mut st.title).hint_text("For example: Pictures turn black when I print").desired_width(f32::INFINITY));
-            ui.add_space(6.0);
-            ui.label(RichText::new(what_label).bold());
+            ui.add_space(12.0);
+            crate::widgets::heading(ui, what_label);
             ui.add(egui::TextEdit::multiline(&mut st.what).hint_text(what_hint).desired_rows(4).desired_width(f32::INFINITY));
             if !steps_label.is_empty() {
-                ui.add_space(6.0);
-                ui.label(RichText::new(steps_label).bold());
+                ui.add_space(12.0);
+                crate::widgets::heading(ui, steps_label);
                 ui.add(egui::TextEdit::multiline(&mut st.steps).hint_text(steps_hint).desired_rows(3).desired_width(f32::INFINITY));
             }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Include").bold());
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(st.shot.is_some(), |ui| crate::widgets::check(ui, &mut st.include_shot, "A picture of the PrintCraft window"));
-                if let Some(t) = &st.shot_tex {
-                    ui.add(egui::Image::new(t).max_size(vec2(160.0, 100.0)));
-                }
-            });
-            crate::widgets::check(ui, &mut st.include_project, "The project I'm working on (.pcraft file)");
-            ui.label(RichText::new("These details are always included, to help find the problem:").weak().size(12.0));
-            ui.label(RichText::new(&st.details).monospace().size(11.5));
-            ui.add_space(8.0);
-            ui.label(RichText::new("Reports go to PrintCraft's page on GitHub, where anyone can read them. Please leave out private information. You'll need a free GitHub account to send one.").weak().size(12.0));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let ready = !st.what.trim().is_empty() || !st.title.trim().is_empty();
-                if ui.add_enabled(ready, egui::Button::new(RichText::new("Continue on GitHub ➜").size(15.0)).min_size(vec2(190.0, 34.0))).on_hover_text("Opens the report on GitHub with everything filled in").clicked() {
-                    match st.save_attachments(app) {
-                        Ok(folder) => {
-                            crate::platform::open_url(&st.issue_url(folder.is_some()));
-                            st.sent = Some(folder);
-                        }
-                        Err(e) => app.notify(format!("Couldn't save the report's files: {e}"), ctx),
+            ui.add_space(14.0);
+            crate::widgets::card(ui, "Include", "", |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(st.shot.is_some(), |ui| crate::widgets::switch(ui, &mut st.include_shot, "A picture of the PrintCraft window"));
+                    if let Some(t) = &st.shot_tex {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add(egui::Image::new(t).max_size(vec2(120.0, 76.0)).corner_radius(6.0));
+                        });
                     }
-                }
-                if ui.button("Copy the Report").on_hover_text("To paste into an email instead").clicked() {
-                    crate::platform::set_clipboard_text(ctx, &st.as_text());
-                    app.notify("The report is copied. Paste it into an email.", ctx);
-                }
-                if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                    *close = true;
-                }
+                });
+                ui.add_space(6.0);
+                crate::widgets::switch(ui, &mut st.include_project, "The project I'm working on (.pcraft file)");
+                ui.add_space(8.0);
+                egui::CollapsingHeader::new(RichText::new("Details that are always included").color(ui.visuals().weak_text_color())).show(ui, |ui| {
+                    ui.label(RichText::new(&st.details).monospace().size(11.5));
+                });
             });
+            crate::widgets::hint(ui, "Reports go to PrintCraft's page on GitHub, where anyone can read them, so please leave out private information. You'll need a free GitHub account.");
         });
     });
 }
 
 fn sent_page(ui: &mut egui::Ui, st: &ReportState, folder: Option<PathBuf>, close: &mut bool) {
-    ui.label(RichText::new("Almost done: finish on GitHub").size(18.0).bold());
-    ui.add_space(8.0);
+    let (done, _) = crate::widgets::footer(ui, "report-sent", "Done", true, None, |ui| {
+        if let Some(dir) = &folder
+            && crate::widgets::tertiary(ui, "Open the Folder Again").clicked()
+        {
+            crate::platform::open_path(dir);
+        }
+        if crate::widgets::tertiary(ui, "Open GitHub Again").clicked() {
+            crate::platform::open_url(&st.issue_url(folder.is_some()));
+        }
+    });
+    *close |= done;
+    ui.label(RichText::new("Almost done: finish on GitHub").size(20.0).bold());
+    ui.add_space(14.0);
     let mut steps = vec!["Your web browser opened GitHub's report form with your words already filled in.".to_string(), "Sign in to GitHub if it asks (or make a free account).".to_string()];
     match &folder {
         Some(dir) => steps.push(format!("A folder also opened: “{}”. Drag the files from it into the box near the bottom of the form.", dir.file_name().and_then(|n| n.to_str()).unwrap_or("PrintCraft report"))),
@@ -306,27 +315,17 @@ fn sent_page(ui: &mut egui::Ui, st: &ReportState, folder: Option<PathBuf>, close
         None => {}
     }
     steps.push("Click Create (or Submit new issue) at the bottom. Thank you!".into());
+    let pal = crate::theme::palette(crate::widgets::look(ui));
     for (n, s) in steps.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}.", n + 1)).bold().size(15.0));
+            let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 13.0, pal.text);
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("{}", n + 1), egui::FontId::new(14.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.panel);
+            ui.add_space(6.0);
             ui.add(egui::Label::new(RichText::new(s).size(15.0)).wrap());
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if let Some(dir) = &folder
-            && ui.button("Open the Folder Again").clicked()
-        {
-            crate::platform::open_path(dir);
-        }
-        if ui.button("Open GitHub Again").clicked() {
-            crate::platform::open_url(&st.issue_url(folder.is_some()));
-        }
-        if ui.button("Done").clicked() {
-            *close = true;
-        }
-    });
 }
 
 #[cfg(test)]

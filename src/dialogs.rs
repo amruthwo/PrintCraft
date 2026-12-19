@@ -130,6 +130,8 @@ pub struct HeadlineState {
 
 pub enum Dialog {
     Welcome,
+    /// A few tips and the keyboard shortcuts.
+    Shortcuts,
     /// `option`: which label sheet or envelope size; `sheets`/`tall`: banners.
     /// `design`: 0 blank, n = the nth ready-made design for the kind.
     /// `cal`: the calendar maker's choices (calendars).
@@ -328,6 +330,17 @@ pub fn color_row(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, dr
         changed
     })
     .inner
+}
+
+/// A colour button with no words beside it, for rows that have their own
+/// label. `id` keeps its "Recently used" list apart from the others.
+pub fn color_only(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, dropper: &mut Option<u8>, id: &str, c: &mut Rgba) -> bool {
+    let mut wants = false;
+    let changed = crate::colors::button(ui, id, "", c, settings, &mut wants);
+    if wants {
+        *dropper = Some(2);
+    }
+    changed
 }
 
 fn big_choice(ui: &mut egui::Ui, title: &str, sub: &str, color: Color32) -> bool {
@@ -654,16 +667,13 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             let mut make = false;
             let landscape = app.doc.width > app.doc.height;
             window("Calendar Maker").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label("Fills this calendar with months, one page each. It replaces what's on the pages now (Undo brings it back).");
-                ui.add_space(6.0);
+                ui.set_width(380.0);
+                crate::widgets::hint(ui, "Fills this calendar with months, one page each. It replaces what's on the pages now (Undo brings it back).");
+                ui.add_space(4.0);
                 calendar_options(ui, cal, landscape);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    make = ui.add(egui::Button::new(RichText::new("Make the Calendar").size(15.0)).min_size(egui::vec2(170.0, 30.0))).clicked();
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
-                    }
-                });
+                let (yes, no) = crate::widgets::footer_end(ui, "Make the Calendar", true, Some("Cancel"), |_| {});
+                make = yes;
+                close |= no;
             });
             if make {
                 app.checkpoint();
@@ -678,8 +688,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Ornaments => {
             let mut pick: Option<u8> = None;
             window("Flourishes & Dividers").open(&mut open).default_size([560.0, 520.0]).show(ctx, |ui| {
-                ui.label("Click one to add it to the page. Change its colors with the Line and Fill buttons, and its thickness with Line.");
-                ui.add_space(6.0);
+                crate::widgets::hint(ui, "Click one to add it to the page. Afterwards, the Line and Fill buttons change its colors.");
+                ui.add_space(8.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     egui::Grid::new("ornaments").spacing([8.0, 8.0]).show(ui, |ui| {
                         for (i, name) in crate::raster::ORNAMENT_NAMES.iter().enumerate() {
@@ -697,7 +707,9 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             }
                             let (r, resp) = ui.allocate_exact_size(egui::vec2(170.0, 74.0), egui::Sense::click());
                             let v = ui.visuals();
-                            ui.painter().rect_filled(r, 8.0, if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { Color32::WHITE });
+                            let _ = v;
+                            ui.painter().rect_filled(r, 14.0, Color32::WHITE);
+                            ui.painter().rect_stroke(r, 14.0, egui::Stroke::new(if resp.hovered() { 2.0 } else { 1.0 }, if resp.hovered() { ui.visuals().text_color() } else { crate::theme::tones(crate::widgets::look(ui)).line }), egui::StrokeKind::Inside);
                             if let Some(t) = app.design_thumbs.get(&key) {
                                 let s = t.size_vec2();
                                 let k = ((r.width() - 12.0) / s.x).min((r.height() - 26.0) / s.y);
@@ -730,26 +742,30 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::ReplacePicture => {
             let mut chosen = false;
             window("Replace Picture").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label("Where is the new picture? It goes in the same place and keeps any shadow, frame or other effects.");
-                ui.add_space(6.0);
-                let big = |ui: &mut egui::Ui, t: &str| ui.add(egui::Button::new(RichText::new(t).size(15.0)).min_size(egui::vec2(300.0, 34.0))).clicked();
-                if big(ui, "📁  A picture on this computer") {
+                ui.set_width(420.0);
+                ui.label("Where is the new picture? It takes the old one's place and keeps its shadow, frame and other effects.");
+                ui.add_space(12.0);
+                use crate::icons::Icon;
+                if crate::widgets::choice_card(ui, Icon::Open, "A picture on this computer", "From your Pictures folder, a USB stick or a disc").clicked() {
                     crate::platform::pick_file(crate::platform::Want::Picture, "Pictures", &["png", "jpg", "jpeg", "bmp", "gif", "wmf"], ctx);
                     chosen = true;
                 }
-                if big(ui, "🔍  Google Images") {
+                if crate::widgets::choice_card(ui, Icon::Search, "Google Images", "Find one on the web").clicked() {
                     acts.push(Act::Gallery(1));
                     chosen = true;
                 }
-                if big(ui, "⭐  My Art") {
+                if crate::widgets::choice_card(ui, Icon::Heart, "My Art", "Pictures you kept for reuse").clicked() {
                     acts.push(Act::MyArt);
                     chosen = true;
                 }
-                ui.label(RichText::new("You can also paste a picture now (Ctrl+V).").weak().size(12.0));
-                if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                    app.replace_target = None;
-                    close = true;
-                }
+                crate::widgets::hint(ui, "You can also paste a picture now (Ctrl+V).");
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
+                        app.replace_target = None;
+                        close = true;
+                    }
+                });
             });
             if chosen {
                 close = true;
@@ -764,56 +780,19 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Message { title, body } => {
             window(title).open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
                 ui.label(body.as_str());
-                ui.add_space(8.0);
-                if ui.button("OK").clicked() {
+                if crate::widgets::footer_end(ui, "OK", true, None, |_| {}).0 {
                     close = true;
                 }
             });
         }
         Dialog::Headline(h) => {
             let mut done = false;
-            window("Create a Headline").open(&mut open).default_size([620.0, 520.0]).show(ctx, |ui| {
-                ui.label("Enter your headline text:");
-                ui.add(egui::TextEdit::multiline(&mut h.text).desired_rows(2).desired_width(f32::INFINITY));
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_label("Font").selected_text(h.look.family.clone()).width(200.0).show_ui(ui, |ui| {
-                        for f in app.fonts.families() {
-                            if ui.selectable_label(f == h.look.family, &f).clicked() {
-                                h.look.family = f;
-                            }
-                        }
-                    });
-                    crate::widgets::check(ui, &mut h.look.bold, "Bold");
-                    crate::widgets::check(ui, &mut h.look.italic, "Italic");
-                });
-                ui.horizontal(|ui| {
-                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Color", &mut h.look.color);
-                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut h.second);
-                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Edge / shadow", &mut h.outline);
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Shape:");
-                    for w in Warp::ALL {
-                        ui.selectable_value(&mut h.warp, w, w.label());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(h.warp != Warp::Straight, |ui| crate::widgets::slider(ui, &mut h.bend, -4.0..=4.0, |s| s.text("How much it bends")));
-                    crate::widgets::slider(ui, &mut h.bulge, -2.0..=2.0, |s| s.text("Bulge (mixes with any shape)"));
-                    crate::widgets::check(ui, &mut h.stretch, "Stretch letters to fill the box");
-                });
-                ui.label("Effect:");
-                egui::Grid::new("flairs").spacing([4.0, 4.0]).show(ui, |ui| {
-                    for (i, f) in Flair::ALL.iter().enumerate() {
-                        if ui.add(egui::Button::selectable(h.flair == *f, f.label()).min_size(egui::vec2(132.0, 24.0))).clicked() {
-                            h.flair = *f;
-                        }
-                        if i % 4 == 3 {
-                            ui.end_row();
-                        }
-                    }
-                });
-                ui.add_space(6.0);
+            let title = if h.edit.is_some() { "Change the Headline" } else { "Create a Headline" };
+            window(title).open(&mut open).default_size([820.0, 680.0]).min_size([640.0, 520.0]).show(ctx, |ui| {
+                let (ok, cancel) = crate::widgets::footer(ui, "headline", if h.edit.is_some() { "Update Headline" } else { "Add to Page" }, !h.text.trim().is_empty(), Some("Cancel"), |_| {});
+                done |= ok;
+                close |= cancel;
+              egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 // Live preview through the same renderer as the page.
                 let item = Item::new(0, Frame::new(0.0, 0.0, 5.0, 1.4), Content::Headline { text: h.text.clone(), look: h.look.clone(), flair: h.flair, warp: h.warp, second: h.second, outline: h.outline, stretch: h.stretch, bend: h.bend, bulge: h.bulge });
                 let key = {
@@ -829,20 +808,76 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     let img = egui::ColorImage::from_rgba_unmultiplied([r.pixmap.width() as usize, r.pixmap.height() as usize], &rgba);
                     h.preview = Some((key, ctx.load_texture("headline-preview", img, egui::TextureOptions::LINEAR)));
                 }
-                if let Some((_, t)) = &h.preview {
-                    egui::Frame::new().fill(Color32::WHITE).corner_radius(8.0).inner_margin(6.0).show(ui, |ui| {
-                        ui.add(egui::Image::new(t).max_width(ui.available_width()));
+                let t = crate::theme::tones(app.settings.look);
+                egui::Frame::new().fill(t.button).corner_radius(16.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical_centered(|ui| {
+                        egui::Frame::new().fill(Color32::WHITE).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+                            match &h.preview {
+                                Some((_, tex)) => {
+                                    ui.add(egui::Image::new(tex).max_width((ui.available_width() - 40.0).min(520.0)).max_height(104.0));
+                                }
+                                None => {
+                                    ui.allocate_space(egui::vec2(400.0, 110.0));
+                                }
+                            }
+                        });
                     });
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new("OK").min_size(egui::vec2(90.0, 28.0))).clicked() {
-                        done = true;
-                    }
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
+                });
+                ui.add_space(14.0);
+                crate::widgets::heading(ui, "Your words");
+                ui.add(egui::TextEdit::multiline(&mut h.text).desired_rows(2).desired_width(f32::INFINITY).hint_text("Type your headline"));
+                ui.add_space(16.0);
+                ui.columns(2, |cols| {
+                    let ui = &mut cols[0];
+                    crate::widgets::heading(ui, "Letters");
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("headline-font").selected_text(h.look.family.clone()).width(200.0).show_ui(ui, |ui| {
+                            for f in app.fonts.families() {
+                                if ui.selectable_label(f == h.look.family, &f).clicked() {
+                                    h.look.family = f;
+                                }
+                            }
+                        });
+                        crate::widgets::pill_group(ui, |ui| {
+                            if crate::widgets::toggle(ui, crate::widgets::Face::Text(RichText::new("B").strong()), h.look.bold, "Bold").clicked() {
+                                h.look.bold = !h.look.bold;
+                            }
+                            if crate::widgets::toggle(ui, crate::widgets::Face::Text(RichText::new("I").italics()), h.look.italic, "Italic").clicked() {
+                                h.look.italic = !h.look.italic;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Color", &mut h.look.color);
+                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut h.second);
+                    color_row(ui, &mut app.settings, &mut app.eyedropper, "Edge / shadow", &mut h.outline);
+                    let ui = &mut cols[1];
+                    crate::widgets::heading(ui, "Shape");
+                    ui.horizontal_wrapped(|ui| {
+                        for w in Warp::ALL {
+                            if crate::widgets::chip(ui, w.label(), h.warp == w).clicked() {
+                                h.warp = w;
+                            }
+                        }
+                    });
+                    ui.add_space(8.0);
+                    ui.add_enabled_ui(h.warp != Warp::Straight, |ui| crate::widgets::slider(ui, &mut h.bend, -4.0..=4.0, |s| s.text("Bend")));
+                    crate::widgets::slider(ui, &mut h.bulge, -2.0..=2.0, |s| s.text("Bulge")).on_hover_text("Mixes with any shape");
+                    ui.add_space(4.0);
+                    crate::widgets::switch(ui, &mut h.stretch, "Stretch letters to fill the box");
+                });
+                ui.add_space(16.0);
+                crate::widgets::heading(ui, "Effect");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    for f in Flair::ALL.iter() {
+                        if crate::widgets::chip(ui, f.label(), h.flair == *f).clicked() {
+                            h.flair = *f;
+                        }
                     }
                 });
+              });
             });
             if done {
                 let content = Content::Headline { text: h.text.clone(), look: h.look.clone(), flair: h.flair, warp: h.warp, second: h.second, outline: h.outline, stretch: h.stretch, bend: h.bend, bulge: h.bulge };
@@ -864,56 +899,77 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Update(u) => crate::update::window(ctx, app, u, &mut open, &mut close),
         Dialog::Report(r) => crate::report::window(ctx, app, r, &mut open, &mut close),
         Dialog::Effects { which, amount, angle, size, color, style } => {
-            let title = ["Apply Drop Shadow", "Apply Glow", "Apply Frame"][*which as usize];
+            let title = ["Drop Shadow", "Glow", "Frame"][*which as usize];
             let mut apply = None;
-            window(title).open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label(RichText::new("Drag this window by its title to see your item while you change it.").weak().size(12.0));
+            window(title).open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
+                crate::widgets::hint(ui, "Changes show on the page as you make them. Drag this window by its title to see better.");
+                ui.add_space(10.0);
                 let mut live = false;
-                match which {
-                    0 => {
-                        live |= crate::widgets::slider(ui, amount, 0.0..=1.0, |s| s.text("Distance").show_value(false)).changed();
-                        live |= crate::widgets::slider(ui, angle, 0.0..=360.0, |s| s.text("Direction").suffix("°")).changed();
-                        live |= crate::widgets::slider(ui, size, 0.0..=1.0, |s| s.text("Softness").show_value(false)).changed();
-                        live |= color_row(ui, &mut app.settings, &mut app.eyedropper, "Shadow color", color);
-                        let mut a = color.3 as f32 / 255.0;
-                        if crate::widgets::slider(ui, &mut a, 0.1..=1.0, |s| s.text("Darkness")).changed() {
-                            color.3 = (a * 255.0) as u8;
-                            live = true;
+                egui::Grid::new("effect-rows").num_columns(2).spacing([16.0, 12.0]).show(ui, |ui| {
+                    match which {
+                        0 => {
+                            ui.label("Distance");
+                            live |= crate::widgets::slider(ui, amount, 0.0..=1.0, |s| s.show_value(false)).changed();
+                            ui.end_row();
+                            ui.label("Direction");
+                            live |= crate::widgets::slider(ui, angle, 0.0..=360.0, |s| s.suffix("°")).changed();
+                            ui.end_row();
+                            ui.label("Softness");
+                            live |= crate::widgets::slider(ui, size, 0.0..=1.0, |s| s.show_value(false)).changed();
+                            ui.end_row();
+                            ui.label("Darkness");
+                            let mut a = color.3 as f32 / 255.0;
+                            if crate::widgets::slider(ui, &mut a, 0.1..=1.0, |s| s.show_value(false)).changed() {
+                                color.3 = (a * 255.0) as u8;
+                                live = true;
+                            }
+                            ui.end_row();
+                            ui.label("Color");
+                            live |= color_only(ui, &mut app.settings, &mut app.eyedropper, "Shadow color", color);
+                            ui.end_row();
+                        }
+                        1 => {
+                            ui.label("Size");
+                            live |= crate::widgets::slider(ui, size, 0.0..=1.0, |s| s.show_value(false)).changed();
+                            ui.end_row();
+                            ui.label("Color");
+                            live |= color_only(ui, &mut app.settings, &mut app.eyedropper, "Glow color", color);
+                            ui.end_row();
+                        }
+                        _ => {
+                            ui.label("Color");
+                            live |= color_only(ui, &mut app.settings, &mut app.eyedropper, "Frame color", color);
+                            ui.end_row();
                         }
                     }
-                    1 => {
-                        live |= crate::widgets::slider(ui, size, 0.0..=1.0, |s| s.text("Size").show_value(false)).changed();
-                        live |= color_row(ui, &mut app.settings, &mut app.eyedropper, "Glow color", color);
-                    }
-                    _ => {
-                        live |= color_row(ui, &mut app.settings, &mut app.eyedropper, "Frame color", color);
-                        egui::Grid::new("frames").spacing([6.0, 6.0]).show(ui, |ui| {
-                            for (k, f) in crate::effects::FrameStyle::ALL.iter().enumerate() {
-                                if ui.add(egui::Button::selectable(*style == *f as u8, f.label()).min_size(egui::vec2(120.0, 28.0))).clicked() {
-                                    *style = *f as u8;
-                                    live = true;
-                                }
-                                if k % 3 == 2 {
-                                    ui.end_row();
-                                }
+                });
+                if *which == 2 {
+                    ui.add_space(12.0);
+                    crate::widgets::heading(ui, "Style");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                        for f in crate::effects::FrameStyle::ALL.iter() {
+                            if crate::widgets::chip(ui, f.label(), *style == *f as u8).clicked() {
+                                *style = *f as u8;
+                                live = true;
                             }
-                        });
-                    }
+                        }
+                    });
                 }
                 if live {
                     apply = Some(true);
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Apply").clicked() {
-                        apply = Some(true);
-                    }
-                    if ui.button("Remove").clicked() {
+                let (done, _) = crate::widgets::footer_end(ui, "Done", true, None, |ui| {
+                    if crate::widgets::tertiary(ui, ["Remove Shadow", "Remove Glow", "Remove Frame"][*which as usize]).clicked() {
                         apply = Some(false);
-                    }
-                    if ui.button("Close").clicked() {
                         close = true;
                     }
                 });
+                if done {
+                    apply = Some(true);
+                    close = true;
+                }
+
             });
             if let Some(on) = apply {
                 app.checkpoint();
@@ -940,20 +996,22 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             let mut pick: Option<Option<Outline>> = None;
             window("Choose a Shape").open(&mut open).resizable(false).show(ctx, |ui| {
                 let is_text = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { .. }));
-                ui.label(if is_text { "Shape for the selected text box:" } else { "Pick a shape to draw:" });
-                egui::Grid::new("shapes").show(ui, |ui| {
-                    for (i, o) in Outline::ALL.iter().enumerate() {
-                        if ui.add(egui::Button::new(o.label()).min_size(egui::vec2(120.0, 30.0))).clicked() {
+                ui.set_width(440.0);
+                crate::widgets::hint(ui, if is_text { "The words in the selected box will follow the shape." } else { "Pick a shape to draw." });
+                ui.add_space(8.0);
+                let now = app.first_selected().and_then(|i| if let Content::Text { shape, .. } = &i.content { Some(*shape) } else { None });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    if is_text && crate::widgets::chip(ui, "No shape", now == Some(None)).clicked() {
+                        pick = Some(None);
+                    }
+                    for o in Outline::ALL.iter() {
+                        if crate::widgets::chip(ui, o.label(), now == Some(Some(*o))).clicked() {
                             pick = Some(Some(*o));
-                        }
-                        if i % 3 == 2 {
-                            ui.end_row();
                         }
                     }
                 });
-                if is_text && ui.button("No shape").clicked() {
-                    pick = Some(None);
-                }
+                ui.add_space(6.0);
             });
             if let Some(o) = pick {
                 if matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { .. })) {
@@ -974,11 +1032,40 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             }
         }
         Dialog::Backdrop => {
-            window("Backdrop / Page Color").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label(RichText::new("Pattern").bold());
+            window("Page Color & Pattern").open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
+                crate::widgets::heading(ui, "Page color");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    let now = app.page().background;
+                    for hex in ["#ffffff", "#fffaf0", "#fdf0d5", "#fff3b0", "#fde2e4", "#e2ece9", "#d8e2dc", "#e9edc9", "#f1faee", "#cddafd", "#2b2d42", "#14213d"] {
+                        let c = Rgba::hex(hex);
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::click());
+                        let on = c.0 == now.0 && c.1 == now.1 && c.2 == now.2;
+                        ui.painter().circle_filled(r.center(), if on { 13.0 } else { 15.0 }, c32(c));
+                        ui.painter().circle_stroke(r.center(), if on { 13.0 } else { 15.0 }, egui::Stroke::new(1.0, Color32::from_black_alpha(50)));
+                        if on {
+                            ui.painter().circle_stroke(r.center(), 17.0, egui::Stroke::new(2.0, ui.visuals().text_color()));
+                        } else if resp.hovered() {
+                            ui.painter().circle_stroke(r.center(), 17.0, egui::Stroke::new(1.0, ui.visuals().weak_text_color()));
+                        }
+                        if resp.on_hover_text(hex).clicked() {
+                            app.checkpoint();
+                            app.page_mut().background = c;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    let mut c = app.page().background;
+                    if color_row(ui, &mut app.settings, &mut app.eyedropper, "More colors", &mut c) {
+                        app.checkpoint();
+                        app.page_mut().background = c;
+                    }
+                });
+                ui.add_space(18.0);
+                crate::widgets::heading(ui, "Pattern");
                 let current = app.page().pattern;
                 let mut pick_pattern = None;
-                egui::Grid::new("patterns").spacing([6.0, 6.0]).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                     for (k, name) in crate::raster::PATTERN_NAMES.iter().enumerate() {
                         let key = egui::Id::new(("pattern-prev", k, app.page().pattern_color.0, app.page().pattern_color.1, app.page().pattern_color.2, app.page().background.0));
                         let tex: Option<TextureHandle> = ui.ctx().data(|d| d.get_temp(key)).or_else(|| {
@@ -990,20 +1077,17 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
                             Some(t)
                         });
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 92.0), egui::Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 94.0), egui::Sense::click());
                         let v = ui.visuals();
-                        crate::widgets::chosen_tile(ui, r, 8.0, current as usize == k, resp.hovered());
+                        crate::widgets::chosen_tile(ui, r, 12.0, current as usize == k, resp.hovered());
                         if let Some(t) = tex {
-                            let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 36.0), egui::vec2(80.0, 60.0));
+                            let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 38.0), egui::vec2(78.0, 58.0));
                             ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                             ui.painter().rect_stroke(img, 2.0, egui::Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Outside);
                         }
-                        ui.painter().text(r.center_bottom() - egui::vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, *name, egui::FontId::proportional(11.5), v.text_color());
+                        ui.painter().text(r.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, *name, egui::FontId::proportional(12.0), v.text_color());
                         if resp.clicked() {
                             pick_pattern = Some(k as u8);
-                        }
-                        if k % 6 == 5 {
-                            ui.end_row();
                         }
                     }
                 });
@@ -1011,52 +1095,43 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     app.checkpoint();
                     app.page_mut().pattern = k;
                 }
-                let mut pc = app.page().pattern_color;
-                if color_row(ui, &mut app.settings, &mut app.eyedropper, "Pattern color", &mut pc) {
-                    app.checkpoint();
-                    app.page_mut().pattern_color = pc;
-                }
-                // Finer or bigger stripes, dots, grids…
-                let mut sc = app.page().pattern_scale;
-                let r = crate::widgets::slider_log(ui, &mut sc, 0.25..=4.0, |s| s.text("Pattern size").suffix("×").fixed_decimals(2));
-                if r.drag_started() || (r.changed() && !r.dragged()) {
-                    app.checkpoint();
-                }
-                if r.changed() {
-                    app.page_mut().pattern_scale = sc;
-                }
-                if ui.button("Use on every page").clicked() {
-                    app.checkpoint();
-                    let (bg, pat, col, scale) = (app.page().background, app.page().pattern, app.page().pattern_color, app.page().pattern_scale);
-                    for p in app.doc.panels.iter_mut() {
-                        p.background = bg;
-                        p.pattern = pat;
-                        p.pattern_color = col;
-                        p.pattern_scale = scale;
-                    }
-                }
-                ui.separator();
-                let mut c = app.page().background;
-                if color_row(ui, &mut app.settings, &mut app.eyedropper, "Page color", &mut c) {
-                    app.checkpoint();
-                    app.page_mut().background = c;
-                }
-                egui::Grid::new("bg").show(ui, |ui| {
-                    for (i, hex) in ["#ffffff", "#fffaf0", "#fdf0d5", "#fde2e4", "#e2ece9", "#cddafd", "#f1faee", "#fff3b0", "#e9edc9", "#d8e2dc", "#2b2d42", "#14213d"].iter().enumerate() {
-                        let c = Rgba::hex(hex);
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(34.0, 26.0), egui::Sense::click());
-                        ui.painter().rect_filled(r, 5.0, c32(c));
-                        ui.painter().rect_stroke(r, 5.0, egui::Stroke::new(1.0, Color32::from_black_alpha(50)), egui::StrokeKind::Inside);
-                        if resp.clicked() {
+                ui.add_space(12.0);
+                ui.add_enabled_ui(app.page().pattern != 0, |ui| {
+                    egui::Grid::new("pattern-rows").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                        ui.label("Pattern color");
+                        let mut pc = app.page().pattern_color;
+                        if color_only(ui, &mut app.settings, &mut app.eyedropper, "Pattern color", &mut pc) {
                             app.checkpoint();
-                            app.page_mut().background = c;
+                            app.page_mut().pattern_color = pc;
                         }
-                        if i % 6 == 5 {
-                            ui.end_row();
+                        ui.end_row();
+                        // Finer or bigger stripes, dots, grids…
+                        ui.label("Pattern size");
+                        let mut sc = app.page().pattern_scale;
+                        let r = crate::widgets::slider_log(ui, &mut sc, 0.25..=4.0, |s| s.suffix("×").fixed_decimals(2));
+                        if r.drag_started() || (r.changed() && !r.dragged()) {
+                            app.checkpoint();
                         }
+                        if r.changed() {
+                            app.page_mut().pattern_scale = sc;
+                        }
+                        ui.end_row();
+                    });
+                });
+                let (done, _) = crate::widgets::footer_end(ui, "Done", true, None, |ui| {
+                    if crate::widgets::tertiary(ui, "Use on Every Page").on_hover_text("Give every page of this project this color and pattern").clicked() {
+                        app.checkpoint();
+                        let (bg, pat, col, scale) = (app.page().background, app.page().pattern, app.page().pattern_color, app.page().pattern_scale);
+                        for p in app.doc.panels.iter_mut() {
+                            p.background = bg;
+                            p.pattern = pat;
+                            p.pattern_color = col;
+                            p.pattern_scale = scale;
+                        }
+                        app.notify("Every page now has this background.", ctx);
                     }
                 });
-                if ui.button("Close").clicked() {
+                if done {
                     close = true;
                 }
             });
@@ -1064,24 +1139,29 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Print { copies } => {
             let mut go = false;
             window("Print").open(&mut open).resizable(false).show(ctx, |ui| {
+                ui.set_width(380.0);
                 let sheets = crate::export::sheets(&app.doc);
-                ui.label(format!("{} — {} sheet{} of paper", app.doc.kind.label(), sheets.len(), if sheets.len() == 1 { "" } else { "s" }));
-                if matches!(app.doc.kind, Kind::CardHalf | Kind::NoteCard) {
-                    ui.label(RichText::new("After the first sheet prints, put it back in the printer blank side up for the inside.").weak());
-                }
-                crate::widgets::slider(ui, copies, 1..=50, |s| s.text("Copies"));
+                ui.label(RichText::new(app.doc.kind.label()).size(18.0).bold());
+                ui.label(RichText::new(format!("{} sheet{} of paper", sheets.len(), if sheets.len() == 1 { "" } else { "s" })).color(ui.visuals().weak_text_color()));
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new("Print").min_size(egui::vec2(90.0, 28.0))).clicked() {
-                        go = true;
-                    }
-                    if ui.button("Print Preview").clicked() {
+                    ui.label("Copies");
+                    ui.add_space(12.0);
+                    let mut n = *copies as u32;
+                    crate::widgets::stepper(ui, &mut n, 1, 50, "");
+                    *copies = n as _;
+                });
+                if matches!(app.doc.kind, Kind::CardHalf | Kind::NoteCard) {
+                    crate::widgets::hint(ui, "After the first sheet prints, put it back in the printer blank side up for the inside.");
+                }
+                let (p, c) = crate::widgets::footer_end(ui, "Print", true, Some("Cancel"), |ui| {
+                    if crate::widgets::icon_text_button(ui, crate::icons::Icon::Preview, "Preview").clicked() {
                         acts.push(Act::PrintPreview);
                         close = true;
                     }
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                        close = true;
-                    }
                 });
+                go = p;
+                close |= c;
             });
             if go {
                 match crate::export::print_with(&app.doc, &app.fonts, &app.pics, &crate::export::PrintOptions { copies: *copies, ..Default::default() }) {
@@ -1092,41 +1172,89 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             }
         }
         Dialog::Preview { pages, at } => {
-            window("Print Preview").open(&mut open).default_size([560.0, 640.0]).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(*at > 0, egui::Button::new("◀ Previous")).clicked() {
-                        *at -= 1;
-                    }
-                    ui.label(format!("Sheet {} of {}", *at + 1, pages.len()));
-                    if ui.add_enabled(*at + 1 < pages.len(), egui::Button::new("Next ▶")).clicked() {
-                        *at += 1;
-                    }
-                    if ui.button("Print...").clicked() {
-                        acts.push(Act::Print);
-                        close = true;
+            window("Print Preview").open(&mut open).default_size([600.0, 720.0]).show(ctx, |ui| {
+                let (print, _) = crate::widgets::footer(ui, "preview", "Print…", true, None, |ui| {
+                    crate::widgets::pill_group(ui, |ui| {
+                        if ui.add_enabled_ui(*at > 0, |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::ChevronLeft), false, "Sheet before")).inner.clicked() {
+                            *at -= 1;
+                        }
+                        ui.label(RichText::new(format!("Sheet {} of {}", *at + 1, pages.len())).bold());
+                        if ui.add_enabled_ui(*at + 1 < pages.len(), |ui| crate::widgets::toggle(ui, crate::widgets::Face::Icon(crate::icons::Icon::ChevronRight), false, "Next sheet")).inner.clicked() {
+                            *at += 1;
+                        }
+                    });
+                });
+                if print {
+                    acts.push(Act::Print);
+                    close = true;
+                }
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(crate::theme::tones(app.settings.look).button).corner_radius(16.0).inner_margin(20.0)).show(ui, |ui| {
+                    if let Some(t) = pages.get(*at) {
+                        ui.centered_and_justified(|ui| {
+                            ui.add(egui::Image::new(t).max_size(ui.available_size()).shrink_to_fit());
+                        });
                     }
                 });
-                if let Some(t) = pages.get(*at) {
-                    egui::Frame::new().fill(Color32::from_gray(200)).inner_margin(10.0).show(ui, |ui| {
-                        ui.add(egui::Image::new(t).max_size(ui.available_size()).shrink_to_fit());
-                    });
-                }
             });
         }
         Dialog::AddressBook { editing } => {
-            window("Address Book").open(&mut open).default_size([560.0, 420.0]).show(ctx, |ui| {
+            window("Address Book").open(&mut open).default_size([720.0, 500.0]).min_size([560.0, 380.0]).show(ctx, |ui| {
                 let mut remove = None;
-                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                    for (i, c) in app.settings.contacts.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui.selectable_label(*editing == Some(i), if c.name.is_empty() { "(no name)" } else { &c.name }).clicked() {
+                egui::Panel::left("people").resizable(false).exact_size(240.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 16, top: 0, bottom: 0 })).show(ui, |ui| {
+                    if crate::widgets::icon_text_button(ui, crate::icons::Icon::Plus, "Add a Person").clicked() {
+                        app.settings.contacts.push(Contact::default());
+                        *editing = Some(app.settings.contacts.len() - 1);
+                    }
+                    ui.add_space(10.0);
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        let pal = crate::theme::palette(app.settings.look);
+                        let t = crate::theme::tones(app.settings.look);
+                        for (i, c) in app.settings.contacts.iter().enumerate() {
+                            let on = *editing == Some(i);
+                            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.0), egui::Sense::click());
+                            let fill = if on { pal.text } else if resp.hovered() { t.button } else { Color32::TRANSPARENT };
+                            ui.painter().rect_filled(r, 12.0, fill);
+                            let (ink, sub) = if on { (pal.panel, crate::theme::mix(pal.panel, pal.text, 0.3)) } else { (pal.text, pal.muted) };
+                            let name = if c.name.is_empty() { "(no name)" } else { c.name.as_str() };
+                            ui.painter().text(r.left_center() + egui::vec2(14.0, -9.0), egui::Align2::LEFT_CENTER, name, egui::FontId::new(15.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), ink);
+                            ui.painter().text(r.left_center() + egui::vec2(14.0, 11.0), egui::Align2::LEFT_CENTER, &c.city, egui::FontId::proportional(13.0), sub);
+                            if resp.clicked() {
                                 *editing = Some(i);
                             }
-                            ui.label(RichText::new(c.city.clone()).weak());
-                            if ui.small_button("Remove").clicked() {
+                            ui.add_space(2.0);
+                        }
+                    });
+                });
+                egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+                    let Some(i) = *editing else {
+                        ui.add_space(60.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new(if app.settings.contacts.is_empty() { "No one here yet" } else { "Pick someone on the left" }).size(17.0).bold());
+                            ui.label(RichText::new("Addresses here go on labels and envelopes, and birthdays on calendars.").color(ui.visuals().weak_text_color()));
+                        });
+                        return;
+                    };
+                    let Some(c) = app.settings.contacts.get_mut(i) else { return };
+                    let mut changed = false;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if c.name.is_empty() { "New person" } else { c.name.as_str() }).size(20.0).bold());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::tertiary(ui, "Remove").clicked() {
                                 remove = Some(i);
                             }
                         });
+                    });
+                    ui.add_space(10.0);
+                    egui::Grid::new("contact").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                        let w = (ui.available_width() - 110.0).max(200.0);
+                        for (l, hint, v) in [("Name", "", &mut c.name), ("Street", "", &mut c.street), ("City", "", &mut c.city), ("State", "", &mut c.region), ("ZIP", "", &mut c.postcode), ("Phone", "", &mut c.phone), ("Email", "", &mut c.email), ("Birthday", "MM-DD, e.g. 04-27", &mut c.birthday)] {
+                            ui.label(l);
+                            changed |= ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(w)).changed();
+                            ui.end_row();
+                        }
+                    });
+                    if changed {
+                        app.settings.save();
                     }
                 });
                 if let Some(i) = remove {
@@ -1134,54 +1262,42 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     *editing = None;
                     app.settings.save();
                 }
-                if ui.button("Add a person").clicked() {
-                    app.settings.contacts.push(Contact::default());
-                    *editing = Some(app.settings.contacts.len() - 1);
-                }
-                if let Some(i) = *editing
-                    && let Some(c) = app.settings.contacts.get_mut(i)
-                {
-                    ui.separator();
-                    let mut changed = false;
-                    egui::Grid::new("contact").num_columns(2).show(ui, |ui| {
-                        for (l, v) in [("Name", &mut c.name), ("Street", &mut c.street), ("City", &mut c.city), ("State", &mut c.region), ("ZIP", &mut c.postcode), ("Phone", &mut c.phone), ("Email", &mut c.email), ("Birthday (MM-DD)", &mut c.birthday)] {
-                            ui.label(l);
-                            changed |= ui.text_edit_singleline(v).changed();
-                            ui.end_row();
-                        }
-                    });
-                    if changed {
-                        app.settings.save();
-                    }
-                }
             });
         }
         Dialog::AddressPick => {
             let mut pick = None;
             let mut field: Option<&str> = None;
             window("Insert an Address").open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
-                ui.label(RichText::new("For everyone in the address book").bold());
-                ui.label(RichText::new("Put in a merge field. When you print, choose the people and PrintCraft makes one for each: a label each, or an envelope each.").weak().size(12.0));
+                crate::widgets::heading(ui, "For everyone in the address book");
+                crate::widgets::hint(ui, "Put in a merge field. When you print, choose the people, and PrintCraft makes one for each: a label each, or an envelope each.");
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     for (f, tip) in crate::merge::FIELDS {
-                        if ui.button(f).on_hover_text(tip).clicked() {
+                        if crate::widgets::chip(ui, f, false).on_hover_text(tip).clicked() {
                             field = Some(f);
                         }
                     }
                 });
-                ui.add_space(8.0);
-                ui.label(RichText::new("One person's address").bold());
+                ui.add_space(16.0);
+                crate::widgets::heading(ui, "One person's address");
                 if app.settings.contacts.is_empty() {
-                    ui.label(RichText::new("Your address book is empty.").weak());
-                    if ui.button("Open the Address Book").clicked() {
+                    crate::widgets::hint(ui, "Your address book is empty.");
+                    ui.add_space(4.0);
+                    if crate::widgets::icon_text_button(ui, crate::icons::Icon::Contacts, "Open the Address Book").clicked() {
                         acts.push(Act::AddressBook);
+                        close = true;
                     }
                 }
-                for (i, c) in app.settings.contacts.iter().enumerate() {
-                    if ui.button(if c.name.is_empty() { "(no name)" } else { &c.name }).clicked() {
-                        pick = Some(i);
+                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                    for (i, c) in app.settings.contacts.iter().enumerate() {
+                        let name = if c.name.is_empty() { "(no name)" } else { c.name.as_str() };
+                        if crate::widgets::tool_row(ui, crate::icons::Icon::Contacts, &format!("{name}   {}", c.city), true).clicked() {
+                            pick = Some(i);
+                        }
                     }
-                }
+                });
+                ui.add_space(4.0);
             });
             let text = pick.map(|i| app.settings.contacts[i].mailing_block()).or(field.map(str::to_string));
             if let Some(text) = text {
@@ -1200,64 +1316,97 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         }
         Dialog::Reminders => {
             window("Event Reminder").open(&mut open).resizable(false).show(ctx, |ui| {
+                ui.set_width(380.0);
                 let list: Vec<&Contact> = app.settings.contacts.iter().filter(|c| !c.birthday.is_empty()).collect();
                 if list.is_empty() {
-                    ui.label("Add birthdays in the Address Book to see them here.");
+                    ui.add_space(10.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("No birthdays yet").size(16.0).bold());
+                        ui.label(RichText::new("Add birthdays in the Address Book to see them here.").color(ui.visuals().weak_text_color()));
+                        ui.add_space(8.0);
+                        if crate::widgets::icon_text_button(ui, crate::icons::Icon::Contacts, "Open the Address Book").clicked() {
+                            acts.push(Act::AddressBook);
+                            close = true;
+                        }
+                    });
                 }
                 for c in list {
-                    ui.label(format!("🎂 {} — {}", c.name, c.birthday));
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 32.0), egui::Sense::hover());
+                        crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(20.0, 20.0)), crate::icons::Icon::Calendar, ui.visuals().text_color());
+                        ui.label(RichText::new(&c.name).bold());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(&c.birthday).color(ui.visuals().weak_text_color()));
+                        });
+                    });
                 }
             });
         }
         Dialog::ContentPacks => {
-            window("My Content Packs").open(&mut open).default_size([560.0, 400.0]).show(ctx, |ui| {
-                ui.label("PrintCraft can use .CDT art and photo collections you already own. Add the folder that holds them. If the big .CDT files and their small index files (.ini, .IDT) are in different folders, add both, or add a folder that contains both. Collections without index files still work; their pictures are just numbered instead of named.");
-                ui.add_space(6.0);
+            window("My Content Packs").open(&mut open).default_size([620.0, 520.0]).show(ctx, |ui| {
+              egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                crate::widgets::hint(ui, "PrintCraft can use .CDT art and photo collections you already own. Add the folder that holds them.");
+                ui.add_space(8.0);
                 let mut remove = None;
-                for (i, f) in app.settings.content_folders.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(f.display().to_string());
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(i);
-                        }
-                    });
-                }
                 let mut rescan = false;
+                crate::widgets::card(ui, "Folders", "If the big .CDT files and their small index files (.ini, .IDT) are in different folders, add both.", |ui| {
+                    for (i, f) in app.settings.content_folders.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 30.0), egui::Sense::hover());
+                            crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(18.0, 18.0)), crate::icons::Icon::Open, ui.visuals().text_color());
+                            ui.label(f.display().to_string());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if crate::widgets::tertiary(ui, "Remove").clicked() {
+                                    remove = Some(i);
+                                }
+                            });
+                        });
+                    }
+                    ui.add_space(4.0);
+                    if crate::widgets::icon_text_button(ui, crate::icons::Icon::Plus, "Add a Folder…").clicked()
+                        && let Some(f) = crate::platform::pick_folder()
+                    {
+                        app.settings.content_folders.push(f);
+                        rescan = true;
+                    }
+                });
                 if let Some(i) = remove {
                     app.settings.content_folders.remove(i);
-                    rescan = true;
-                }
-                if ui.button("Add a Folder...").clicked()
-                    && let Some(f) = crate::platform::pick_folder()
-                {
-                    app.settings.content_folders.push(f);
                     rescan = true;
                 }
                 if rescan {
                     app.settings.save();
                     app.rescan_library();
                 }
-                ui.separator();
                 if let Some(lib) = &app.library {
                     let ready = lib.packs.iter().filter(|p| p.data.is_some()).count();
-                    ui.label(format!("{} packs found, {} ready to use, {} pictures.", lib.packs.len(), ready, lib.items.len()));
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    let about = format!("{} packs, {} ready to use, {} pictures. Collections without index files still work; their pictures are numbered instead of named.", lib.packs.len(), ready, lib.items.len());
+                    crate::widgets::card(ui, "What was found", &about, |ui| {
                         for p in &lib.packs {
-                            let state = if p.data.is_some() { "ready" } else { "picture data not found" };
-                            ui.label(format!("{} — {} items ({state})", p.name, p.items));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&p.name).bold());
+                                ui.label(RichText::new(format!("{} pictures", p.items)).color(ui.visuals().weak_text_color()));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if p.data.is_some() {
+                                        crate::widgets::badge(ui, "Ready");
+                                    } else {
+                                        ui.label(RichText::new("Picture data not found").color(ui.visuals().weak_text_color()));
+                                    }
+                                });
+                            });
                         }
                     });
                 }
+              });
             });
         }
         Dialog::Fonts { list, filter, error, previews } => {
             let mut install = None;
             window("Online Fonts").open(&mut open).default_size([460.0, 480.0]).show(ctx, |ui| {
-                ui.label("Free fonts with open licenses. Click one to add it to PrintCraft.");
-                ui.horizontal(|ui| {
-                    ui.label("Search:");
-                    ui.text_edit_singleline(filter);
-                });
+                crate::widgets::hint(ui, "Free fonts with open licenses. Click one to add it to PrintCraft.");
+                ui.add_space(6.0);
+                crate::widgets::search(ui, filter, "Find a font", ui.available_width());
+                ui.add_space(8.0);
                 if let Some(e) = error {
                     ui.colored_label(Color32::from_rgb(200, 60, 60), e.as_str());
                 }
@@ -1272,10 +1421,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 let mut ask = Vec::new();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for (id, fam) in list.iter().filter(|(_, n)| f.is_empty() || n.to_lowercase().contains(&f)).take(300) {
-                        let (r, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+                        let (r, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
                         let v = ui.visuals();
                         if row.hovered() {
-                            ui.painter().rect_filled(r, 6.0, v.widgets.hovered.weak_bg_fill);
+                            ui.painter().rect_filled(r, 12.0, crate::theme::tones(crate::widgets::look(ui)).button);
                         }
                         ui.painter().text(r.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, fam, egui::FontId::proportional(14.0), v.text_color());
                         match previews.get(id) {
@@ -1292,7 +1441,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                                 }
                             }
                         }
-                        ui.painter().text(r.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, "+ Add", egui::FontId::proportional(13.0), v.hyperlink_color);
+                        let add = egui::Rect::from_center_size(r.right_center() - egui::vec2(40.0, 0.0), egui::vec2(64.0, 28.0));
+                        let t = crate::theme::tones(crate::widgets::look(ui));
+                        ui.painter().rect_filled(add, 14.0, if row.hovered() { ui.visuals().text_color() } else { t.button });
+                        ui.painter().text(add.center(), egui::Align2::CENTER_CENTER, "Add", egui::FontId::new(13.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), if row.hovered() { ui.visuals().window_fill } else { ui.visuals().text_color() });
                         if row.on_hover_text("Click to add this font to PrintCraft").clicked() {
                             install = Some((id.clone(), fam.clone()));
                         }
@@ -1321,10 +1473,12 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
         let mut answered = false;
         window("Delete from My Art?").open(&mut keep_open).resizable(false).collapsible(false).order(egui::Order::Foreground).show(ctx, |ui| {
             ui.label(format!("Delete “{name}” from My Art?"));
-            ui.label(RichText::new("Projects that already use it keep their copy.").weak().size(12.0));
+            crate::widgets::hint(ui, "Projects that already use it keep their copy.");
+            ui.add_space(10.0);
+            ui.separator();
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Delete").bold()).min_size(egui::vec2(90.0, 28.0))).clicked() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::danger(ui, "Delete").clicked() {
                     match crate::library::delete(&path) {
                         Ok(()) => app.notify(format!("Deleted “{name}” from My Art."), ctx),
                         Err(e) => app.notify(format!("Couldn't delete “{name}”: {e}"), ctx),
@@ -1844,13 +1998,15 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
     use crate::kinds::{PAPERS, page_for_paper};
     let kind = app.doc.kind;
     let mut ok = false;
-    window("Page Setup").open(open).default_size([520.0, 420.0]).show(ctx, |ui| {
-        ui.label(RichText::new(format!("{} — page size", kind.label())).size(16.0));
-        ui.add_space(6.0);
+    window("Page Setup").open(open).resizable(false).show(ctx, |ui| {
+        ui.set_width(480.0);
+        ui.label(RichText::new(kind.label()).size(18.0).bold());
+        ui.label(RichText::new("Page size").color(ui.visuals().weak_text_color()));
+        ui.add_space(12.0);
         let mut page = (app.doc.width, app.doc.height);
         if kind.paper_use().is_some() {
-            egui::Grid::new("paper").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-                ui.label("Paper:");
+            egui::Grid::new("paper").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                ui.label("Paper");
                 let name = PAPERS.get(s.paper).map(|p| p.0).unwrap_or("Custom size");
                 egui::ComboBox::from_id_salt("paper-size").width(260.0).selected_text(name).show_ui(ui, |ui| {
                     for (i, p) in PAPERS.iter().enumerate() {
@@ -1860,7 +2016,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 });
                 ui.end_row();
                 if s.paper >= PAPERS.len() {
-                    ui.label("Size:");
+                    ui.label("Size");
                     ui.horizontal(|ui| {
                         crate::widgets::number(ui, &mut s.custom.0, 2.0..=24.0, 0.25, |d| d.speed(0.05).suffix(" in"));
                         ui.label("×");
@@ -1868,38 +2024,49 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                     });
                     ui.end_row();
                 }
-                ui.label("Direction:");
-                ui.horizontal(|ui| {
-                    crate::widgets::radio_value(ui, &mut s.landscape, false, "Tall");
-                    crate::widgets::radio_value(ui, &mut s.landscape, true, "Wide");
-                });
+                ui.label("Direction");
+                let mut wide = usize::from(s.landscape);
+                if crate::widgets::segmented(ui, &mut wide, &["Tall", "Wide"]) {
+                    s.landscape = wide == 1;
+                }
                 ui.end_row();
             });
             let paper = PAPERS.get(s.paper).map(|p| (p.1, p.2)).unwrap_or(s.custom);
             page = page_for_paper(kind, paper, s.landscape);
             if kind.paper_use() != Some(crate::kinds::PaperUse::Whole) {
-                ui.label(RichText::new(format!("Each panel of the card: {:.2} × {:.2} in (the paper is folded).", page.0, page.1)).weak().size(12.0));
+                crate::widgets::hint(ui, &format!("Each panel of the card: {:.2} × {:.2} in (the paper is folded).", page.0, page.1));
             }
         } else if kind == Kind::Envelope {
             let list = crate::kinds::ENVELOPES;
             s.option = s.option.min(list.len() - 1);
-            egui::ComboBox::from_label("Envelope size").width(300.0).selected_text(list[s.option].0).show_ui(ui, |ui| {
-                for (i, e) in list.iter().enumerate() {
-                    ui.selectable_value(&mut s.option, i, e.0);
+            egui::Grid::new("envelope").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                ui.label("Envelope");
+                egui::ComboBox::from_id_salt("envelope-size").width(300.0).selected_text(list[s.option].0).show_ui(ui, |ui| {
+                    for (i, e) in list.iter().enumerate() {
+                        ui.selectable_value(&mut s.option, i, e.0);
+                    }
+                });
+                ui.end_row();
+                ui.label("Direction");
+                let mut tall = usize::from(!s.landscape);
+                if crate::widgets::segmented(ui, &mut tall, &["Wide (address side)", "Tall"]) {
+                    s.landscape = tall == 0;
                 }
-            });
-            ui.horizontal(|ui| {
-                crate::widgets::radio_value(ui, &mut s.landscape, true, "Wide (address side)");
-                crate::widgets::radio_value(ui, &mut s.landscape, false, "Tall");
+                ui.end_row();
             });
             let (_, w, h) = list[s.option];
             page = if s.landscape { (w.max(h), w.min(h)) } else { (w.min(h), w.max(h)) };
         } else if kind == Kind::Banner {
-            crate::widgets::stepper(ui, &mut s.sheets, 1, 20, "Sheets of paper:");
-            ui.horizontal(|ui| {
-                ui.label("Each sheet:");
-                crate::widgets::radio_value(ui, &mut s.tall, false, "Sideways (banner 8½ in tall)");
-                crate::widgets::radio_value(ui, &mut s.tall, true, "Upright (banner 11 in tall)");
+            egui::Grid::new("banner").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+                ui.label("Sheets");
+                crate::widgets::stepper(ui, &mut s.sheets, 1, 20, "");
+                ui.end_row();
+                ui.label("Each sheet");
+                let mut up = usize::from(s.tall);
+                if crate::widgets::segmented(ui, &mut up, &["Sideways (8½ in tall)", "Upright (11 in tall)"]) {
+                    s.tall = up == 1;
+                }
+                ui.end_row();
             });
             let b = crate::model::BannerSetup { sheets: s.sheets, tall: s.tall };
             let (seg, h) = Project::banner_segment(&b, crate::model::BANNER_MARGIN);
@@ -1908,7 +2075,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
             let presets = crate::kinds::sheet_presets(kind);
             if !presets.is_empty() {
                 s.option = s.option.min(presets.len() - 1);
-                egui::ComboBox::from_label("Sheet").width(380.0).selected_text(presets[s.option].label).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("sheet-preset").width(ui.available_width()).selected_text(presets[s.option].label).show_ui(ui, |ui| {
                     for (i, p) in presets.iter().enumerate() {
                         ui.selectable_value(&mut s.option, i, p.label);
                     }
@@ -1918,30 +2085,25 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 ui.label("This kind of project has one size.");
             }
         }
-        ui.add_space(8.0);
-        // A small picture of the new page next to the old one.
-        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(460.0), 140.0), egui::Sense::hover());
-        let scale = 100.0 / page.0.max(page.1).max(app.doc.width).max(app.doc.height);
+        ui.add_space(14.0);
+        // The page now and the new page, side by side on a grey stage.
+        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 170.0), egui::Sense::hover());
         let v = ui.visuals().clone();
-        let old = egui::Rect::from_min_size(r.left_top() + egui::vec2(10.0, 10.0), egui::vec2(app.doc.width, app.doc.height) * scale);
-        let new = egui::Rect::from_min_size(r.left_top() + egui::vec2(180.0, 10.0), egui::vec2(page.0, page.1) * scale);
+        ui.painter().rect_filled(r, 16.0, crate::theme::tones(app.settings.look).button);
+        let scale = 110.0 / page.0.max(page.1).max(app.doc.width).max(app.doc.height);
+        let old = egui::Rect::from_center_size(r.center() - egui::vec2(r.width() / 4.0, 10.0), egui::vec2(app.doc.width, app.doc.height) * scale);
+        let new = egui::Rect::from_center_size(r.center() + egui::vec2(r.width() / 4.0, -10.0), egui::vec2(page.0, page.1) * scale);
         ui.painter().rect_stroke(old, 2.0, egui::Stroke::new(1.0, v.weak_text_color()), egui::StrokeKind::Inside);
-        ui.painter().text(old.center_bottom() + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP, format!("Now: {:.2} × {:.2} in", app.doc.width, app.doc.height), egui::FontId::proportional(12.0), v.weak_text_color());
+        ui.painter().text(egui::pos2(old.center().x, r.bottom() - 14.0), egui::Align2::CENTER_BOTTOM, format!("Now  {:.2} × {:.2} in", app.doc.width, app.doc.height), egui::FontId::proportional(13.0), v.weak_text_color());
         ui.painter().rect_filled(new, 2.0, Color32::WHITE);
-        ui.painter().rect_stroke(new, 2.0, egui::Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
-        ui.painter().text(new.center_bottom() + egui::vec2(0.0, 4.0), egui::Align2::CENTER_TOP, format!("New: {:.2} × {:.2} in", page.0, page.1), egui::FontId::proportional(12.0), v.strong_text_color());
-        ui.add_space(4.0);
-        crate::widgets::check(ui, &mut s.fit, "Fit what's on the page to the new size");
-        ui.label(RichText::new("Everything is made larger or smaller together and centered; borders follow the edge of the page.").weak().size(12.0));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("OK").size(15.0)).min_size(egui::vec2(90.0, 30.0))).clicked() {
-                ok = true;
-            }
-            if crate::widgets::tertiary(ui, "Cancel").clicked() {
-                *close = true;
-            }
-        });
+        ui.painter().rect_stroke(new.expand(3.0), 4.0, egui::Stroke::new(2.0, v.text_color()), egui::StrokeKind::Outside);
+        ui.painter().text(egui::pos2(new.center().x, r.bottom() - 14.0), egui::Align2::CENTER_BOTTOM, format!("New  {:.2} × {:.2} in", page.0, page.1), egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), v.text_color());
+        ui.add_space(14.0);
+        crate::widgets::switch(ui, &mut s.fit, "Fit what's on the page to the new size");
+        crate::widgets::hint(ui, "Everything grows or shrinks together and stays centered; borders follow the edge of the page.");
+        let (yes, no) = crate::widgets::footer_end(ui, "Change Size", true, Some("Cancel"), |_| {});
+        ok |= yes;
+        *close |= no;
         if ok {
             app.checkpoint();
             if kind == Kind::Banner {

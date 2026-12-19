@@ -39,7 +39,7 @@ pub fn sections() -> Vec<Section> {
                 ("Create a Picture with AI", Act::AiPictures, "Describe a picture and have it drawn for you"),
                 ("Save Picture to My Art", Act::SaveToMyArt, "Keep the selected picture for other projects"),
                 ("Add Border...", Act::Borders, "Put a decorative border around the page"),
-                ("Backdrop / Page Color", Act::Backdrop, "Change the page's background color"),
+                ("Page Color & Pattern", Act::Backdrop, "Change the page's background color or pattern (backdrop)"),
             ],
         },
         Section {
@@ -1120,7 +1120,7 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("ai") && (has("picture") || has("create")) { Icon::Sparkle }
     else if has("from file") { Icon::Open }
     else if has("border") { Icon::Border }
-    else if has("backdrop") { Icon::FillColor }
+    else if has("backdrop") || has("page color") { Icon::FillColor }
     else if has("text box") { Icon::TextBox }
     else if has("headline") { Icon::Letter }
     else if has("text in a shape") { Icon::TextCircle }

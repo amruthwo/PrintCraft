@@ -296,11 +296,11 @@ fn choice(ui: &mut egui::Ui, on: bool, icon: &str, title: &str, sub: &str) -> bo
 }
 
 fn heading(ui: &mut egui::Ui, title: &str, help: &str) {
-    ui.label(RichText::new(title).size(17.0).bold());
+    ui.label(RichText::new(title).size(20.0).bold());
     if !help.is_empty() {
-        ui.label(RichText::new(help).weak().size(12.5));
+        ui.label(RichText::new(help).color(ui.visuals().weak_text_color()));
     }
-    ui.add_space(6.0);
+    ui.add_space(12.0);
 }
 
 /// Shows a shape's outline as a small tile for picking it.
@@ -367,43 +367,38 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
     let mut picked: Option<(u32, u32, bool)> = None; // pixel, and "double click"
     let mut lasso_done = false;
     crate::dialogs::window("Photo Editor").open(open).default_size([1040.0, 700.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
-        // ---- the tools across the top
-        ui.horizontal(|ui| {
-            for (i, (icon, name)) in TOOLS.iter().enumerate() {
-                let on = p.tab == i as u8;
-                let text = RichText::new(format!("{icon}  {name}")).size(14.5);
-                let b = egui::Button::new(if on { text.bold() } else { text }).min_size(vec2(118.0, 34.0)).corner_radius(17.0).selected(on);
-                if ui.add(b).clicked() {
-                    p.tab = i as u8;
-                    p.drag = None;
+        // ---- the tools across the top, in one pill row
+        ui.vertical_centered(|ui| {
+            crate::widgets::pill_group(ui, |ui| {
+                for (i, (_, name)) in TOOLS.iter().enumerate() {
+                    if crate::widgets::toggle(ui, crate::widgets::Face::Words(name), p.tab == i as u8, name).clicked() {
+                        p.tab = i as u8;
+                        p.drag = None;
+                    }
                 }
-            }
+            });
         });
-        ui.add_space(4.0);
-        ui.separator();
+        ui.add_space(12.0);
 
-        // ---- the bar under the picture
+        // ---- the bar along the bottom
         let mut start_over = false;
         let mut undo = false;
         let mut comparing = false;
-        egui::Panel::bottom("photo-actions").show(ui, |ui| {
-            ui.add_space(4.0);
+        egui::Panel::bottom("photo-actions").resizable(false).show_separator_line(true).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 })).show(ui, |ui| {
             ui.horizontal(|ui| {
-                undo = ui.add_enabled(!p.history.is_empty(), egui::Button::new("↶ Undo").min_size(vec2(80.0, 30.0))).on_hover_text("Take back the last change (Ctrl+Z)").clicked();
-                start_over = ui.add(egui::Button::new("Start Over").min_size(vec2(90.0, 30.0))).on_hover_text("Go back to the photo as it was").clicked();
-                let cmp = ui.add(egui::Button::new("👁 Hold to Compare").min_size(vec2(140.0, 30.0)).sense(Sense::click_and_drag())).on_hover_text("Press and hold to see the photo as it was");
+                undo = ui.add_enabled_ui(!p.history.is_empty(), |ui| crate::widgets::icon_text_button(ui, crate::icons::Icon::Undo, "Undo")).inner.on_hover_text("Take back the last change (Ctrl+Z)").clicked();
+                start_over = crate::widgets::tertiary(ui, "Start Over").on_hover_text("Go back to the photo as it was").clicked();
+                let cmp = crate::widgets::icon_text_button(ui, crate::icons::Icon::Eye, "Hold to Compare").interact(Sense::click_and_drag()).on_hover_text("Press and hold to see the photo as it was");
                 comparing = cmp.is_pointer_button_down_on();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ok = egui::Button::new(RichText::new("✔ Apply").size(15.0).bold().color(ui.visuals().selection.stroke.color)).fill(ui.visuals().selection.bg_fill).min_size(vec2(110.0, 32.0));
-                    if ui.add(ok).on_hover_text("Keep these changes").clicked() {
+                    if crate::widgets::primary(ui, "Apply").on_hover_text("Keep these changes").clicked() {
                         apply = true;
                     }
-                    if ui.add(egui::Button::new("Cancel").min_size(vec2(80.0, 32.0))).clicked() {
+                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         *close = true;
                     }
                 });
             });
-            ui.add_space(2.0);
         });
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
             undo = true;
@@ -420,23 +415,27 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
         }
 
         // ---- the side panel for the current tool
-        egui::Panel::left("photo-side").exact_size(300.0).resizable(false).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add_space(4.0);
+        egui::Panel::right("photo-side").exact_size(320.0).resizable(false).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 side_panel(ui, ctx, p, &src);
             });
         });
 
         // ---- the picture
-        egui::CentralPanel::default().show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             if p.tab == 5 {
                 ui.horizontal(|ui| {
-                    ui.label("Show:");
-                    ui.selectable_value(&mut p.finished_view, false, "What will be cut (faded)");
-                    ui.selectable_value(&mut p.finished_view, true, "The finished picture");
+                    let mut v = usize::from(p.finished_view);
+                    if crate::widgets::segmented(ui, &mut v, &["What will be cut", "The finished picture"]) {
+                        p.finished_view = v == 1;
+                    }
                 });
+                ui.add_space(8.0);
             }
-            let area = ui.available_rect_before_wrap().shrink(12.0);
+            // The photo sits on a soft grey stage.
+            let stage = ui.available_rect_before_wrap();
+            ui.painter().rect_filled(stage, 16.0, crate::theme::tones(crate::widgets::look(ui)).button);
+            let area = stage.shrink(20.0);
             let cutting = p.tab == 5 && !p.finished_view;
             // Which picture to show: the photo before cropping (crop tool),
             // before the cut-out (cut-out tool), or the finished result.

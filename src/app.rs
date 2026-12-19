@@ -1428,10 +1428,7 @@ impl App {
                     env!("CARGO_PKG_VERSION")
                 ),
             )),
-            Act::Help => self.dialogs.push(Dialog::message(
-                "Getting around",
-                "• Pick a tool group on the left to open it, then click a tool.\n• Click something on the page to select it; drag to move it; drag the small squares to resize; drag the round handle to turn it.\n• Double-click text to change the words. Use the bar above the page for font, size and style.\n• Right-click anything for more choices.\n• Ctrl+Z undoes, Ctrl+Y redoes. Ctrl+P prints.",
-            )),
+            Act::Help => self.dialogs.push(Dialog::Shortcuts),
             Act::Group => {
                 self.checkpoint();
                 let ids = self.selected.clone();
