@@ -39,6 +39,9 @@ impl Contact {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     pub look: Look,
+    /// The accent colour (Settings > Look).
+    #[serde(default)]
+    pub accent: crate::theme::Accent,
     #[serde(default)]
     pub content_folders: Vec<PathBuf>,
     #[serde(default)]
@@ -118,6 +121,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             look: Look::Light,
+            accent: Default::default(),
             content_folders: Vec::new(),
             recent: Vec::new(),
             contacts: Vec::new(),

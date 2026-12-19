@@ -434,6 +434,32 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                                 });
                             });
                         });
+                        card(ui, "Accent colour", "The colour of the open section, the selected buttons and the main buttons.", |ui| {
+                            ui.horizontal(|ui| {
+                                for a in crate::theme::Accent::ALL {
+                                    let (on_light, on_dark) = a.colours();
+                                    let colour = if s.look == crate::theme::Look::Light { on_light } else { on_dark };
+                                    let (r, resp) = ui.allocate_exact_size(egui::vec2(76.0, 64.0), egui::Sense::click());
+                                    let chosen = s.accent == a;
+                                    if resp.hovered() || chosen {
+                                        ui.painter().rect_filled(r, 10.0, ui.visuals().widgets.hovered.weak_bg_fill);
+                                    }
+                                    let dot = r.center_top() + egui::vec2(0.0, 22.0);
+                                    ui.painter().circle_filled(dot, 15.0, colour);
+                                    if chosen {
+                                        ui.painter().circle_stroke(dot, 19.0, egui::Stroke::new(2.0, colour));
+                                        ui.painter().text(dot, egui::Align2::CENTER_CENTER, "✔", egui::FontId::proportional(14.0), if s.look == crate::theme::Look::Light { egui::Color32::WHITE } else { egui::Color32::from_rgb(0x1C, 0x1B, 0x1B) });
+                                    }
+                                    ui.painter().text(r.center_bottom() - egui::vec2(0.0, 10.0), egui::Align2::CENTER_CENTER, a.name(), egui::FontId::proportional(13.5), ui.visuals().text_color());
+                                    if resp.clicked() && !chosen {
+                                        s.accent = a;
+                                        crate::theme::set_accent(a);
+                                        crate::theme::apply(ctx, s.look);
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        });
                         card(ui, "Layout", "Where the tools are.", |ui| {
                             changed |= ui.radio_value(&mut s.modern, false, "Classic: a tool panel on the left and toolbars along the top").changed();
                             ui.add_space(4.0);

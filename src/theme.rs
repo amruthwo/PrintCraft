@@ -1,5 +1,5 @@
-//! Light and dark looks. Colors are taken from the PrintCraft app icons:
-//! warm cream with coral/blue/green for light, plum with gold for dark.
+//! Light and dark looks, in the style of Gestalt 2.0: its warm neutrals
+//! (off-white and greys) with one accent colour, chosen in Settings > Look.
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
 
@@ -26,37 +26,102 @@ pub struct Palette {
     pub selection: Color32,
 }
 
+/// The accent colour: buttons that matter, the open section, selection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Teal,
+    Berry,
+    Blue,
+    Plum,
+}
+
+static ACCENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_accent(a: Accent) {
+    ACCENT.store(a as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn accent() -> Accent {
+    match ACCENT.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Accent::Berry,
+        2 => Accent::Blue,
+        3 => Accent::Plum,
+        _ => Accent::Teal,
+    }
+}
+
+impl Accent {
+    pub const ALL: [Accent; 4] = [Accent::Teal, Accent::Berry, Accent::Blue, Accent::Plum];
+
+    pub fn from_name(n: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.name().eq_ignore_ascii_case(n))
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Accent::Teal => "Teal",
+            Accent::Berry => "Berry",
+            Accent::Blue => "Blue",
+            Accent::Plum => "Plum",
+        }
+    }
+
+    /// (on light, on dark): deep on light, with white text; lighter on
+    /// dark, with dark text.
+    pub fn colours(self) -> (Color32, Color32) {
+        match self {
+            Accent::Teal => (hex(0x0F6E6A), hex(0x5CC8BE)),
+            Accent::Berry => (hex(0xC2255C), hex(0xF27BA3)),
+            Accent::Blue => (hex(0x2E4FD8), hex(0x8EA4FF)),
+            Accent::Plum => (hex(0x7A2E8C), hex(0xD08BE0)),
+        }
+    }
+}
+
+const fn hex(h: u32) -> Color32 {
+    Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
+}
+
+/// Mixes `t` of `top` over `base` (for tints of the accent).
+fn mix(base: Color32, top: Color32, t: f32) -> Color32 {
+    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    Color32::from_rgb(m(base.r(), top.r()), m(base.g(), top.g()), m(base.b(), top.b()))
+}
+
 pub fn palette(look: Look) -> Palette {
+    let (on_light, on_dark) = accent().colours();
     match look {
         Look::Light => Palette {
-            chrome: Color32::from_rgb(244, 236, 224),
-            workspace: Color32::from_rgb(233, 229, 222),
-            panel: Color32::from_rgb(252, 249, 244),
-            section: Color32::from_rgb(255, 255, 255),
-            section_open: Color32::from_rgb(253, 232, 222),
-            accent: Color32::from_rgb(58, 154, 217),
+            chrome: hex(0xF5F4ED),
+            workspace: hex(0xE8E7E1),
+            panel: hex(0xFFFFFF),
+            section: hex(0xF5F4ED),
+            section_open: mix(hex(0xFFFFFF), on_light, 0.12),
+            accent: on_light,
             accent_text: Color32::WHITE,
-            text: Color32::from_rgb(38, 42, 52),
-            muted: Color32::from_rgb(120, 126, 140),
-            ruler: Color32::from_rgb(246, 244, 240),
-            ruler_text: Color32::from_rgb(110, 114, 126),
-            page_shadow: Color32::from_black_alpha(45),
-            selection: Color32::from_rgb(47, 143, 216),
+            text: hex(0x1C1B1B),
+            muted: hex(0x636361),
+            ruler: hex(0xF5F4ED),
+            ruler_text: hex(0x636361),
+            page_shadow: Color32::from_black_alpha(40),
+            selection: hex(0x2F8FD8),
         },
         Look::Dark => Palette {
-            chrome: Color32::from_rgb(52, 20, 64),
-            workspace: Color32::from_rgb(28, 18, 40),
-            panel: Color32::from_rgb(40, 26, 56),
-            section: Color32::from_rgb(56, 36, 78),
-            section_open: Color32::from_rgb(108, 40, 104),
-            accent: Color32::from_rgb(232, 178, 64),
-            accent_text: Color32::from_rgb(30, 22, 40),
-            text: Color32::from_rgb(236, 230, 244),
-            muted: Color32::from_rgb(170, 160, 190),
-            ruler: Color32::from_rgb(46, 40, 62),
-            ruler_text: Color32::from_rgb(180, 170, 200),
+            chrome: hex(0x1C1B1B),
+            workspace: hex(0x141413),
+            panel: hex(0x1C1B1B),
+            section: hex(0x2E2E2D),
+            section_open: mix(hex(0x2E2E2D), on_dark, 0.22),
+            accent: on_dark,
+            accent_text: hex(0x1C1B1B),
+            text: hex(0xF5F4ED),
+            muted: hex(0xC7C6C1),
+            ruler: hex(0x262625),
+            ruler_text: hex(0xC7C6C1),
             page_shadow: Color32::from_black_alpha(120),
-            selection: Color32::from_rgb(232, 178, 64),
+            selection: hex(0x6FB6FF),
         },
     }
 }
@@ -69,7 +134,7 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     };
     v.panel_fill = p.panel;
     v.window_fill = p.panel;
-    v.extreme_bg_color = if look == Look::Light { Color32::WHITE } else { Color32::from_rgb(28, 24, 38) };
+    v.extreme_bg_color = if look == Look::Light { Color32::WHITE } else { hex(0x141413) };
     v.selection.bg_fill = p.accent.gamma_multiply(0.85);
     v.selection.stroke = Stroke::new(1.0, p.accent_text);
     v.hyperlink_color = p.accent;
@@ -90,7 +155,7 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.muted.gamma_multiply(0.35));
     // Visible edges on every button and field, so white controls never
     // melt into the off-white panels; hover and press get the accent.
-    let edge = if look == Look::Light { Color32::from_rgb(196, 188, 176) } else { Color32::from_rgb(98, 76, 124) };
+    let edge = if look == Look::Light { hex(0xC7C6C1) } else { hex(0x4C4C4A) };
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, edge);
     v.widgets.hovered.bg_stroke = Stroke::new(1.5, p.accent);
     v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent);

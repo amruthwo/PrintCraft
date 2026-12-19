@@ -279,12 +279,14 @@ impl App {
         let mut settings = Settings::load();
         if screenshot.is_some() {
             settings.look = if std::env::var("PRINTCRAFT_LOOK").is_ok_and(|v| v == "dark") { Look::Dark } else { Look::Light };
+            settings.accent = std::env::var("PRINTCRAFT_ACCENT").ok().and_then(|v| crate::theme::Accent::from_name(&v)).unwrap_or_default();
             // The check picture always shows the standard layout.
             settings.legacy_pages = std::env::var("PRINTCRAFT_PAGES").is_ok_and(|v| v == "legacy");
             settings.tile_pages = std::env::var("PRINTCRAFT_PAGES").is_ok_and(|v| v == "tiled");
             settings.show_guides = true;
             settings.modern = std::env::var("PRINTCRAFT_LAYOUT").is_ok_and(|v| v == "modern");
         }
+        theme::set_accent(settings.accent);
         theme::apply(ctx, settings.look);
         // Ctrl + and Ctrl − zoom the page (see main.rs), not the buttons and menus.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
