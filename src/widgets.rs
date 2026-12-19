@@ -41,7 +41,7 @@ fn slider_on<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: s
     let mut resp = ui
         .scope(|ui| {
             let t = theme::tones(look(ui));
-            ui.visuals_mut().widgets.inactive.bg_fill = t.button_press;
+            ui.visuals_mut().widgets.inactive.bg_fill = t.edge;
             ui.add(style(egui::Slider::new(value, range).trailing_fill(true).logarithmic(log).handle_shape(egui::style::HandleShape::Circle)))
         })
         .inner;
@@ -275,7 +275,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
         .horizontal(|ui| {
             let (rect, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
             let k = ui.ctx().animate_bool(resp.id, *on);
-            let track = if *on { pal.accent } else { t.button_press };
+            let track = if *on { pal.accent } else { t.edge };
             ui.painter().rect_filled(rect, CornerRadius::same(12), track);
             let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, k);
             ui.painter().circle_filled(egui::pos2(x, rect.center().y), 9.0, Color32::WHITE);
@@ -325,8 +325,8 @@ pub fn badge(ui: &mut egui::Ui, text: &str) -> Response {
     let font = egui::FontId::proportional(12.0);
     let w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 14.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(10), pal.section_open);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, pal.accent);
+    ui.painter().rect_filled(rect, CornerRadius::same(10), pal.accent);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, pal.accent_text);
     resp
 }
 
@@ -366,7 +366,9 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
     }
     let badge = Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(28.0, 28.0));
     ui.painter().circle_filled(badge.center(), 14.0, hue.gamma_multiply(if open { 1.0 } else { 0.3 }));
-    crate::icons::paint(ui.painter(), badge.shrink(5.0), icon, if open { Color32::WHITE } else { pal.text });
+    // white on the coloured badge, unless the colour is too light for it
+    let on_hue = if theme::contrast(Color32::WHITE, hue) >= 2.5 { Color32::WHITE } else { theme::palette(Look::Light).text };
+    crate::icons::paint(ui.painter(), badge.shrink(5.0), icon, if open { on_hue } else { pal.text });
     ui.painter().text(rect.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(14.5), pal.text);
     ui.painter().text(rect.right_center() - vec2(12.0, 0.0), egui::Align2::CENTER_CENTER, if open { "▴" } else { "▾" }, egui::FontId::proportional(14.0), pal.muted);
     resp

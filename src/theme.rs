@@ -121,7 +121,8 @@ pub fn palette(look: Look) -> Palette {
             ruler: hex(0x262625),
             ruler_text: hex(0xC7C6C1),
             page_shadow: Color32::from_black_alpha(120),
-            selection: hex(0x6FB6FF),
+            // the page is white in both looks, so the same blue shows on it
+            selection: hex(0x2F8FD8),
         },
     }
 }
@@ -153,7 +154,10 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     v.widgets.inactive.weak_bg_fill = t.button;
     v.widgets.hovered.weak_bg_fill = t.button_hover;
     v.widgets.active.weak_bg_fill = t.button_press;
-    v.widgets.open.weak_bg_fill = t.button_hover;
+    // egui fills the front window's title bar with this: the window's own
+    // colour makes each window one clean card (an open list's button keeps
+    // its look through ButtonTheme).
+    v.widgets.open.weak_bg_fill = p.panel;
     // Boxes (bg_fill): check boxes, radio buttons, slider rails stay light
     // with a fine edge, like text fields.
     v.widgets.inactive.bg_fill = t.field;
@@ -216,7 +220,7 @@ pub fn tones(look: Look) -> Tones {
             button_hover: hex(0xDAD9D2),
             button_press: hex(0xC7C6C1),
             field: Color32::WHITE,
-            edge: hex(0xA5A49E),
+            edge: hex(0x8C8B86),
             edge_hover: hex(0x636361),
             line: hex(0xE8E7E1),
         },
@@ -256,5 +260,77 @@ impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for FieldThem
             st.atom_layout.frame.stroke = Stroke::new(st.atom_layout.frame.stroke.width.max(1.0), self.accent);
         }
         st
+    }
+}
+
+/// How far apart two colours are in brightness, as WCAG measures it
+/// (1 = the same, 21 = black on white). Text wants 4.5, outlines 3.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    fn lum(c: Color32) -> f32 {
+        let f = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+    let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
+    if x > y { x / y } else { y / x }
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+
+    /// Every pairing the app draws, in both looks with every accent.
+    fn pairs(look: Look) -> Vec<(&'static str, Color32, Color32, f32)> {
+        let p = palette(look);
+        let t = tones(look);
+        let ctx = egui::Context::default();
+        apply(&ctx, look);
+        let weak = ctx.global_style().visuals.weak_text_color();
+        let mut v = vec![
+            ("text on panel", p.text, p.panel, 4.5),
+            ("text on chrome", p.text, p.chrome, 4.5),
+            ("text on workspace", p.text, p.workspace, 4.5),
+            ("text on section", p.text, p.section, 4.5),
+            ("text on open section", p.text, p.section_open, 4.5),
+            ("text on button", p.text, t.button, 4.5),
+            ("text on hovered button", p.text, t.button_hover, 4.5),
+            ("text on pressed button", p.text, t.button_press, 4.5),
+            ("text in a field", p.text, t.field, 4.5),
+            ("muted on panel", p.muted, p.panel, 4.5),
+            ("muted on chrome", p.muted, p.chrome, 4.5),
+            ("muted on section", p.muted, p.section, 4.5),
+            ("muted on button", p.muted, t.button, 4.5),
+            ("ruler numbers", p.ruler_text, p.ruler, 4.5),
+            ("words on the accent", p.accent_text, p.accent, 4.5),
+            ("accent text on panel (links)", p.accent, p.panel, 4.5),
+            ("unavailable text on panel", weak, p.panel, 3.0),
+            ("field edge", t.edge, t.field, 3.0),
+            ("field edge on panel", t.edge, p.panel, 3.0),
+            ("switch/slider track (off)", t.edge, p.panel, 3.0),
+            ("knob on an off switch", Color32::WHITE, t.edge, 1.0),
+            ("open-section bar", p.accent, p.section_open, 3.0),
+            ("selection on a white page", p.selection, Color32::WHITE, 3.0),
+        ];
+        v
+    }
+
+    #[test]
+    fn everything_is_readable() {
+        let mut bad = Vec::new();
+        for look in [Look::Light, Look::Dark] {
+            for a in Accent::ALL {
+                set_accent(a);
+                for (what, fg, bg, need) in pairs(look) {
+                    let c = contrast(fg, bg);
+                    if c < need {
+                        bad.push(format!("{look:?} {a:?}: {what} is {c:.2}, needs {need}"));
+                    }
+                }
+            }
+        }
+        set_accent(Accent::Teal);
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
     }
 }

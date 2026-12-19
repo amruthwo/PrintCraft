@@ -463,7 +463,7 @@ thread_local! {
 /// Pop-up windows open near the middle and can be dragged anywhere by
 /// their title, so they never have to cover what you're changing.
 pub fn window(title: &str) -> egui::Window<'_> {
-    egui::Window::new(title).collapsible(true).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(|m| m.get())).constrain(true)
+    egui::Window::new(RichText::new(title).bold()).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(|m| m.get())).constrain(true)
 }
 
 /// Returns false when the dialog closes.
