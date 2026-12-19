@@ -401,3 +401,54 @@ fn sweep_tab_stays_in_the_window() {
     }
     assert_eq!(h.ctx.data(|d| d.get_temp::<bool>(egui::Id::new("focus-ring-shown"))), Some(true), "the focus ring should show");
 }
+
+/// The bar over the selection: its buttons answer a real mouse click (a
+/// press used to hide the bar, swallowing the click), and windows cover it
+/// rather than it drawing over them. Both layouts.
+#[test]
+#[ignore]
+fn sweep_selection_bar() {
+    let _lock = sandbox();
+    for modern in [false, true] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, modern);
+        let layout = if modern { "Modern" } else { "Classic" };
+        // The sample poster with a picture added and chosen.
+        let with_picture = |h: &mut Harness| {
+            h.reset(None);
+            let png = crate::photo::to_png(&image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(40, 30, image::Rgba([200, 90, 60, 255]))));
+            let ctx = h.ctx.clone();
+            h.shell.app.add_picture_bytes("test.png", png, "", &ctx);
+            h.shell.app.toast = None;
+            let id = h.shell.app.doc.panels[0].items.last().expect("the picture").id;
+            h.shell.app.selected = vec![id];
+            h.frames(3);
+        };
+        let on_bar = |h: &mut Harness, names: &[&str]| -> Target {
+            with_picture(h);
+            let bar = h.ctx.memory(|m| m.area_rect(egui::Id::new("selection-bar"))).unwrap_or_else(|| panic!("{layout}: the bar should show"));
+            h.targets.iter().find(|t| names.contains(&t.label.as_str()) && bar.contains_rect(t.rect)).cloned().unwrap_or_else(|| panic!("{layout}: no {names:?} on the bar"))
+        };
+        if !modern {
+            let t = on_bar(&mut h, &["Duplicate"]);
+            let before = h.shell.app.doc.panels[0].items.len();
+            h.click(t.rect.center());
+            assert_eq!(h.shell.app.doc.panels[0].items.len(), before + 1, "{layout}: Duplicate on the bar should make a copy");
+        }
+        for names in [&["More", "•••"][..], &["Effects"][..]] {
+            let t = on_bar(&mut h, names);
+            h.click(t.rect.center());
+            assert!(egui::Popup::is_any_open(&h.ctx), "{layout}: {names:?} on the bar should open its menu");
+        }
+        // Under windows, above the page.
+        with_picture(&mut h);
+        let ctx = h.ctx.clone();
+        h.shell.app.run(Act::PageSetup, &ctx);
+        h.frames(3);
+        let order: Vec<egui::LayerId> = h.ctx.memory(|m| m.layer_ids().collect());
+        let at = |l: egui::LayerId| order.iter().position(|x| *x == l);
+        let bar = at(egui::LayerId::new(egui::Order::Background, egui::Id::new("selection-bar"))).expect("the bar's layer");
+        let window = h.ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)).and_then(at).expect("the Page Setup window");
+        assert!(bar > at(egui::LayerId::background()).unwrap(), "{layout}: the bar should be above the page");
+        assert!(bar < window, "{layout}: windows should cover the bar");
+    }
+}

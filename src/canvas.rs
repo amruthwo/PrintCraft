@@ -769,7 +769,22 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     if let Some(a) = selection_bar(ui, app, &view, area) {
         out = Some(a);
     }
+    pin_overlays(ui.ctx());
     out
+}
+
+/// A card floating over the page. It sits on the page's own layer level,
+/// pinned just above the page, so windows and dialogs always cover it
+/// instead of it drawing over their buttons.
+fn overlay(name: &str) -> egui::Area {
+    egui::Area::new(egui::Id::new(name)).order(egui::Order::Background)
+}
+
+/// Pins the overlays shown this frame just above the page.
+fn pin_overlays(ctx: &egui::Context) {
+    for name in ["on-this-page", "page-strip", "zoom-pill", "selection-bar"] {
+        ctx.set_sublayer(egui::LayerId::background(), egui::LayerId::new(egui::Order::Background, egui::Id::new(name)));
+    }
 }
 
 /// The Modern layout's floating cards on the canvas: what's on this page
@@ -787,7 +802,7 @@ fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> 
     // On this page: everything on it, top layer first; click to select.
     let folded_id = egui::Id::new("on-this-page-folded");
     let folded: bool = ctx.data(|d| d.get_temp(folded_id)).unwrap_or(false);
-    egui::Area::new(egui::Id::new("on-this-page")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(area.right_top() + vec2(-16.0, 16.0)).show(&ctx, |ui| {
+    overlay("on-this-page").pivot(egui::Align2::RIGHT_TOP).fixed_pos(area.right_top() + vec2(-16.0, 16.0)).show(&ctx, |ui| {
         card.inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.set_width(250.0);
             ui.horizontal(|ui| {
@@ -860,7 +875,7 @@ fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> 
     });
 
     // The pages, bottom left: click one to work on it, or add another.
-    egui::Area::new(egui::Id::new("page-strip")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(area.left_bottom() + vec2(16.0, -16.0)).show(&ctx, |ui| {
+    overlay("page-strip").pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(area.left_bottom() + vec2(16.0, -16.0)).show(&ctx, |ui| {
         card.inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -894,7 +909,7 @@ fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> 
     });
 
     // Zoom, bottom right.
-    egui::Area::new(egui::Id::new("zoom-pill")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(area.right_bottom() + vec2(-16.0, -16.0)).show(&ctx, |ui| {
+    overlay("zoom-pill").pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(area.right_bottom() + vec2(-16.0, -16.0)).show(&ctx, |ui| {
         card.corner_radius(24).inner_margin(egui::Margin::same(5)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -921,7 +936,10 @@ fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> 
 /// steps: edit it, effects, duplicate, and "…" for everything else.
 fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> Option<Act> {
     let ctx = ui.ctx().clone();
-    if app.selected.is_empty() || app.editing.is_some() || ctx.input(|i| i.pointer.any_down()) || ctx.dragged_id().is_some() {
+    // Hidden while something on the page is being dragged, but not while a
+    // button on the bar itself is held down: hiding it then would swallow
+    // the click.
+    if app.selected.is_empty() || app.editing.is_some() || app.drag.is_some() || app.guide_drag.is_some() {
         return None;
     }
     let mut span: Option<Rect> = None;
@@ -961,7 +979,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
         // The Modern layout's formatting lives here: a white bar with the
         // controls that fit what's selected.
         let t = theme::tones(app.settings.look);
-        egui::Area::new(egui::Id::new("selection-bar")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
+        overlay("selection-bar").pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
             egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(8, 6)).shadow(egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 110 }) }).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -1018,7 +1036,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
         });
         return out;
     }
-    egui::Area::new(egui::Id::new("selection-bar")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
+    overlay("selection-bar").pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
         egui::Frame::new().fill(fill).corner_radius(20).inner_margin(egui::Margin::symmetric(6, 4)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(50) }).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -1029,6 +1047,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                         ui.painter().rect_filled(r, 16.0, theme::mix(fill, ink, 0.16));
                     }
                     ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
+                    crate::widgets::named(&resp, egui::WidgetType::Button, None, if words == "•••" { "More" } else { words });
                     resp.on_hover_text(tip)
                 };
                 match &first.content {
