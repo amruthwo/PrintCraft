@@ -3529,6 +3529,7 @@ dependencies = [
  "winit",
  "winresource",
  "wry",
+ "x11rb",
 ]
 
 [[package]]

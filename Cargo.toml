@@ -49,6 +49,8 @@ wry = "0.57.3"
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 smithay-client-toolkit = { version = "0.20", default-features = false }
 wayland-backend = { version = "0.3", features = ["client_system"] }
+# Drag and drop on X11 (src/x11drop.rs); the version winit uses.
+x11rb = "0.13"
 raw-window-handle = "0.6"
 
 # Printing straight to the printer on Windows (src/winprint.rs) and the "Open
@@ -66,7 +68,8 @@ raw-window-handle = "0.6"
 winit = "0.30"
 # Opening files from Finder (src/macopen.rs); the versions the clipboard crate uses.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSURL", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSURL", "NSString", "NSData", "NSDictionary"] }
+raw-window-handle = "0.6"
 
 # Browser build (`trunk build --release web/index.html`, see web/).
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -10,7 +10,7 @@
 
 use eframe::egui;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Default, Clone)]
@@ -69,6 +69,19 @@ impl Dropped {
 static WAITING: Mutex<Vec<Dropped>> = Mutex::new(Vec::new());
 static HOVER: AtomicBool = AtomicBool::new(false);
 static CTX: OnceLock<egui::Context> = OnceLock::new();
+/// The desktop's scale (screen pixels per window unit), as an f32's bits.
+static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// Kept up to date by the app, for drop code that only gets screen pixels.
+pub fn set_window_scale(k: f32) {
+    if k.is_finite() && k > 0.0 {
+        SCALE.store(k.to_bits(), Ordering::Relaxed);
+    }
+}
+
+pub fn window_scale() -> f32 {
+    f32::from_bits(SCALE.load(Ordering::Relaxed))
+}
 
 /// Lets a drop wake the app when it's idle.
 pub fn set_context(ctx: &egui::Context) {

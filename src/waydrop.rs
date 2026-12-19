@@ -70,7 +70,7 @@ impl State {
 }
 
 /// Text from a drag: UTF-8, or UTF-16 (Firefox sends some of its formats so).
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     let utf16 = bytes.starts_with(&[0xFF, 0xFE]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
     if utf16 {
         let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -100,7 +100,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Files and web addresses from a text/uri-list.
-fn uri_list(list: &str, d: &mut Dropped) {
+pub(crate) fn uri_list(list: &str, d: &mut Dropped) {
     for line in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         if let Some(path) = line.strip_prefix("file://") {
             // file://host/path: drop the host part if there is one

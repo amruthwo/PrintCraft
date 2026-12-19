@@ -32,6 +32,8 @@ mod fonts;
 mod gfx;
 mod icons;
 #[cfg(target_os = "macos")]
+mod macdrop;
+#[cfg(target_os = "macos")]
 mod macopen;
 #[cfg(target_os = "windows")]
 mod winassoc;
@@ -39,6 +41,8 @@ mod winassoc;
 mod windrop;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod waydrop;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11drop;
 #[cfg(target_os = "windows")]
 mod winprint;
 mod kinds;
@@ -430,6 +434,10 @@ impl Shell {
         windrop::install(cc);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         waydrop::install(cc);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        x11drop::install(cc);
+        #[cfg(target_os = "macos")]
+        macdrop::install(cc);
         Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
     }
 
@@ -464,6 +472,7 @@ impl Shell {
             let spot = ctx.input(|i| i.pointer.latest_pos()).and_then(|p| crate::canvas::drop_spot(ctx, &self.app, p));
             self.app.drop_at(d, spot, ctx);
         }
+        crate::drop::set_window_scale(ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0));
         // Drags our own drop code understood (pictures from web browsers…),
         // placed where they were let go.
         for d in crate::drop::take() {

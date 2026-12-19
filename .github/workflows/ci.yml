@@ -17,8 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux libraries (window, Google Images window)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev
-      - run: cargo test --locked
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev xvfb
+      # under a virtual X display, so the X11 drag-and-drop test runs
+      - run: xvfb-run -a cargo test --locked
 
   check:
     strategy:
