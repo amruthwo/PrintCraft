@@ -167,7 +167,7 @@ pub fn segmented(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool
     let mut changed = false;
     for (i, (c, w)) in choices.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(egui::pos2(x, track.top() + 3.0), vec2(*w, 28.0));
-        let resp = ui.interact(r, ui.id().with(("seg", c)), Sense::click());
+        let resp = ui.interact(r, ui.scope_id().with(("seg", c)), Sense::click());
         if i == *value {
             ui.painter().rect_filled(r.translate(vec2(0.0, 1.0)), CornerRadius::same(theme::RADIUS), Color32::from_black_alpha(18));
             ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS), t.field);
