@@ -569,7 +569,7 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         tint_button(ui, app);
         ui.separator();
         b(ui, app, &mut out, Icon::Help, "Help (F1)", Act::HelpTopics);
-        if ui.button("⚙ Settings").on_hover_text("Settings").clicked() {
+        if crate::widgets::icon_text_button(ui, crate::icons::Icon::Settings, "Settings").on_hover_text("Settings").clicked() {
             out = Some(Act::Settings);
         }
     });
@@ -1025,19 +1025,21 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 out = Some(Act::Underline);
             }
             ui.separator();
-            for (a, l, tip) in [(Align::Left, "⬅", "Align left"), (Align::Center, "↔", "Center"), (Align::Right, "➡", "Align right"), (Align::Justify, "☰", "Full justify")] {
-                if toggle(ui, RichText::new(l), look.align == a, tip) {
+            use crate::icons::Icon;
+            for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
+                if crate::widgets::icon_toggle(ui, icon, look.align == a, tip).clicked() {
                     out = Some(Act::Align(a));
                 }
             }
             ui.separator();
-            for (a, l, tip) in [(VAlign::Top, "⬆", "Top"), (VAlign::Middle, "⬍", "Middle"), (VAlign::Bottom, "⬇", "Bottom")] {
-                if toggle(ui, RichText::new(l), look.valign == a, tip) {
+            for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
+                if crate::widgets::icon_toggle(ui, icon, look.valign == a, tip).clicked() {
                     out = Some(Act::VAlign(a));
                 }
             }
             let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
-            if toggle(ui, RichText::new("⤢ Fit"), fitting, "Fit the words to fill the box or shape") {
+            ui.add_space(4.0);
+            if crate::widgets::icon_toggle(ui, Icon::Fit, fitting, "Fit the words to fill the box or shape").clicked() {
                 out = Some(Act::FitText);
             }
         });

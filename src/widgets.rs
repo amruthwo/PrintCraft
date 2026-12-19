@@ -371,3 +371,36 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
     ui.painter().text(rect.right_center() - vec2(12.0, 0.0), egui::Align2::CENTER_CENTER, if open { "▴" } else { "▾" }, egui::FontId::proportional(14.0), pal.muted);
     resp
 }
+
+/// A small square toggle showing an icon (alignment and the like): the
+/// accent when on, a grey wash on hover.
+pub fn icon_toggle(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &str) -> Response {
+    let pal = theme::palette(look(ui));
+    let t = theme::tones(look(ui));
+    let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
+    let enabled = ui.is_enabled();
+    let fill = if on {
+        pal.accent
+    } else if enabled && resp.is_pointer_button_down_on() {
+        t.button_press
+    } else if enabled && resp.hovered() {
+        t.button_hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
+    let ink = if on { pal.accent_text } else if enabled { pal.text } else { pal.muted };
+    crate::icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), icon, ink);
+    resp.on_hover_text(tip)
+}
+
+/// An everyday grey button with an icon before its words.
+pub fn icon_text_button(ui: &mut egui::Ui, icon: crate::icons::Icon, text: &str) -> Response {
+    let id = egui::IdSalt::new(("icon-text", text));
+    let r = egui::Button::new((egui::Atom::custom(id, Vec2::splat(18.0)), text)).atom_ui(ui);
+    if let Some(rect) = r.rect(id) {
+        let ink = if r.response.enabled() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+        crate::icons::paint(ui.painter(), rect, icon, ink);
+    }
+    r.response
+}

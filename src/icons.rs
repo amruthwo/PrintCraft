@@ -1,10 +1,18 @@
-//! Toolbar and panel icons, drawn from simple shapes so they scale cleanly
-//! in light and dark mode. Original drawings that echo the familiar meaning
-//! (page, folder, disk, printer...), not copies of any product's artwork.
+//! Toolbar and panel icons: one outline set, drawn on a 24×24 grid with
+//! rounded ends, in the colour of the text (or the accent when a tool is
+//! on). Original drawings that echo the familiar meaning (page, folder,
+//! disk, printer...), not copies of any product's artwork.
+//!
+//! Each icon is rendered at the screen's real pixel size with tiny-skia and
+//! kept as a white texture, then tinted when painted, so it stays crisp at
+//! any zoom and follows light, dark and the accent.
 
-use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+use eframe::egui::{self, Color32, Painter, Rect, pos2};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
     New,
     Open,
@@ -34,210 +42,236 @@ pub enum Icon {
     Cloud,
     ZoomIn,
     ZoomOut,
+    // the formatting bar
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignJustify,
+    AlignTop,
+    AlignMiddle,
+    AlignBottom,
+    Fit,
+    Settings,
 }
 
-const BLUE: Color32 = Color32::from_rgb(47, 143, 216);
-const CORAL: Color32 = Color32::from_rgb(235, 106, 92);
-const GOLD: Color32 = Color32::from_rgb(242, 182, 49);
-const GREEN: Color32 = Color32::from_rgb(76, 182, 140);
-const PURPLE: Color32 = Color32::from_rgb(150, 112, 210);
-
-fn p(r: Rect, x: f32, y: f32) -> Pos2 {
-    pos2(r.left() + x * r.width(), r.top() + y * r.height())
+/// One piece of a drawing, in grid units (0–24).
+enum Part {
+    /// An outline in a small path language: M L H V Q C Z, absolute only.
+    Line(&'static str),
+    /// A circle outline: centre and radius.
+    Ring(f32, f32, f32),
+    /// A filled dot: centre and radius.
+    Dot(f32, f32, f32),
+    /// A rounded rectangle outline: left, top, width, height, corner.
+    Box(f32, f32, f32, f32, f32),
 }
 
-fn poly(painter: &Painter, r: Rect, pts: &[(f32, f32)], fill: Color32, stroke: Stroke) {
-    let pts: Vec<Pos2> = pts.iter().map(|(x, y)| p(r, *x, *y)).collect();
-    painter.add(Shape::convex_polygon(pts, fill, stroke));
+use Part::*;
+
+/// The line width, in grid units.
+const WEIGHT: f32 = 1.8;
+
+/// What to draw, and whether to mirror it left to right.
+fn drawing(icon: Icon) -> (Vec<Part>, bool) {
+    let page = "M7 3 H14 L19 8 V19 Q19 21 17 21 H7 Q5 21 5 19 V5 Q5 3 7 3 Z";
+    let fold = "M14 3 V7 Q14 8 15 8 H19";
+    let parts = match icon {
+        Icon::New => vec![Line(page), Line(fold), Line("M12 11.5 V17.5 M9 14.5 H15")],
+        Icon::Open => vec![Line("M3 7 Q3 5 5 5 H9 L11 7 H19 Q21 7 21 9 V17 Q21 19 19 19 H5 Q3 19 3 17 Z"), Line("M3 10 H21")],
+        Icon::Save => vec![Line("M5 3 H16 L21 8 V19 Q21 21 19 21 H5 Q3 21 3 19 V5 Q3 3 5 3 Z"), Line("M7.5 3 V7.5 H14.5 V3"), Line("M7 21 V14.5 Q7 13.5 8 13.5 H16 Q17 13.5 17 14.5 V21")],
+        Icon::Print => vec![
+            Line("M7 9 V4 Q7 3 8 3 H16 Q17 3 17 4 V9"),
+            Line("M7 17.5 H5 Q3 17.5 3 15.5 V11 Q3 9 5 9 H19 Q21 9 21 11 V15.5 Q21 17.5 19 17.5 H17"),
+            Box(7.0, 14.0, 10.0, 7.0, 1.0),
+            Dot(17.5, 12.0, 0.9),
+        ],
+        Icon::Preview => vec![Line("M12 21 H7 Q5 21 5 19 V5 Q5 3 7 3 H14 L19 8 V10"), Line(fold), Ring(15.5, 15.5, 3.5), Line("M18 18 L21 21")],
+        Icon::Cut => vec![Ring(6.5, 17.5, 3.0), Ring(17.5, 17.5, 3.0), Line("M8.6 15.4 L18 3.5"), Line("M15.4 15.4 L6 3.5")],
+        Icon::Copy => vec![Box(9.0, 9.0, 12.0, 12.0, 2.0), Line("M5 15 Q3 15 3 13 V5 Q3 3 5 3 H13 Q15 3 15 5")],
+        Icon::Paste => vec![Line("M9 4.5 H7 Q5 4.5 5 6.5 V19 Q5 21 7 21 H17 Q19 21 19 19 V6.5 Q19 4.5 17 4.5 H15"), Box(9.0, 2.5, 6.0, 4.0, 1.0), Line("M9 12 H15 M9 16 H13")],
+        Icon::Undo | Icon::Redo => vec![Line("M9 14 L4 9 L9 4"), Line("M4 9 H14.5 Q20 9 20 14.5 Q20 20 14.5 20 H11")],
+        Icon::FillColor => vec![Line("M11 3.5 L19 11.5 L12 18.5 Q11 19.5 10 18.5 L4 12.5 Q3 11.5 4 10.5 Z"), Line("M3.6 11.5 H18.5"), Line("M20.5 15 Q22.5 18 20.5 19.5 Q18.5 18 20.5 15 Z")],
+        Icon::LineColor => vec![Line("M4 20 L20 4"), Dot(4.0, 20.0, 2.0), Dot(20.0, 4.0, 2.0)],
+        Icon::Help => vec![Ring(12.0, 12.0, 9.0), Line("M9.5 9.5 Q9.5 7 12 7 Q14.5 7 14.5 9.5 Q14.5 11.2 12 12.2 V13.5"), Dot(12.0, 16.8, 1.1)],
+        Icon::Sun => vec![
+            Ring(12.0, 12.0, 4.0),
+            Line("M12 2.5 V4.5 M12 19.5 V21.5 M2.5 12 H4.5 M19.5 12 H21.5 M5.3 5.3 L6.7 6.7 M17.3 17.3 L18.7 18.7 M5.3 18.7 L6.7 17.3 M17.3 6.7 L18.7 5.3"),
+        ],
+        Icon::Moon => vec![Line("M20 14.5 Q18.5 15.3 16.5 15.3 Q8.7 15.3 8.7 7.5 Q8.7 5.5 9.5 4 Q4 5.8 4 12 Q4 20 12 20 Q17.8 20 20 14.5 Z")],
+        Icon::Sparkle => vec![Line("M11 4 Q12 10.5 18 12 Q12 13.5 11 20 Q10 13.5 4 12 Q10 10.5 11 4 Z"), Line("M19 2.5 V6.5 M17 4.5 H21")],
+        Icon::Picture => vec![Box(3.0, 4.0, 18.0, 16.0, 2.0), Ring(8.5, 9.5, 1.8), Line("M3 17 L8.5 12 L13 16 L16 13.5 L21 18")],
+        Icon::Letter => vec![Line("M5 20 L12 4 L19 20"), Line("M7.7 14.5 H16.3")],
+        Icon::Wand => vec![Line("M3.5 20.5 L14 10"), Line("M12.5 8.5 L15.5 11.5"), Line("M17 3 V6 M15.5 4.5 H18.5"), Line("M20 9.5 V11.5 M19 10.5 H21"), Line("M10 3 V5 M9 4 H11")],
+        Icon::Seal => vec![Ring(12.0, 9.0, 6.0), Ring(12.0, 9.0, 2.5), Line("M8.5 13.8 L7 21 L12 18.5 L17 21 L15.5 13.8")],
+        Icon::Camera => vec![Line("M5 8 Q3 8 3 10 V18 Q3 20 5 20 H19 Q21 20 21 18 V10 Q21 8 19 8 H16.5 L15 5 H9 L7.5 8 Z"), Ring(12.0, 13.5, 3.5)],
+        Icon::Pencil => vec![Line("M15 4 L20 9 L9 20 H4 V15 Z"), Line("M12.5 6.5 L17.5 11.5")],
+        Icon::Contacts => vec![Ring(12.0, 8.0, 4.0), Line("M4.5 20.5 Q4.5 14 12 14 Q19.5 14 19.5 20.5")],
+        Icon::Flag => vec![Line("M5 21.5 V4"), Line("M5 4.5 Q8 2.8 11.5 4.5 Q15 6.2 19 4.5 V13.5 Q15 15.2 11.5 13.5 Q8 11.8 5 13.5")],
+        Icon::Cloud => vec![Line("M7 19 Q2.5 19 2.5 14.8 Q2.5 10.8 6.6 10.4 Q7.6 5 12.5 5 Q17.4 5 18.1 10.4 Q21.5 11 21.5 14.8 Q21.5 19 17 19 Z")],
+        Icon::ZoomIn => vec![Ring(10.5, 10.5, 6.5), Line("M15.3 15.3 L21 21"), Line("M7.5 10.5 H13.5 M10.5 7.5 V13.5")],
+        Icon::ZoomOut => vec![Ring(10.5, 10.5, 6.5), Line("M15.3 15.3 L21 21"), Line("M7.5 10.5 H13.5")],
+        Icon::AlignLeft => vec![Line("M4 6 H20 M4 10 H14 M4 14 H20 M4 18 H14")],
+        Icon::AlignCenter => vec![Line("M4 6 H20 M7 10 H17 M4 14 H20 M7 18 H17")],
+        Icon::AlignRight => vec![Line("M4 6 H20 M10 10 H20 M4 14 H20 M10 18 H20")],
+        Icon::AlignJustify => vec![Line("M4 6 H20 M4 10 H20 M4 14 H20 M4 18 H20")],
+        Icon::AlignTop => vec![Line("M4 4 H20"), Box(9.0, 7.5, 6.0, 12.5, 1.5)],
+        Icon::AlignMiddle => vec![Line("M4 12 H8 M16 12 H20"), Box(9.0, 5.0, 6.0, 14.0, 1.5)],
+        Icon::AlignBottom => vec![Line("M4 20 H20"), Box(9.0, 4.0, 6.0, 12.5, 1.5)],
+        Icon::Fit => vec![Line("M14 4 H20 V10 M20 4 L13.5 10.5"), Line("M10 20 H4 V14 M4 20 L10.5 13.5")],
+        Icon::Settings => vec![Line("M4 7 H6.6 M11.4 7 H20"), Ring(9.0, 7.0, 2.4), Line("M4 17 H12.6 M17.4 17 H20"), Ring(15.0, 17.0, 2.4)],
+    };
+    (parts, icon == Icon::Redo)
 }
 
+/// Adds a path written in the small path language to `pb`.
+fn trace(pb: &mut tiny_skia::PathBuilder, d: &str) {
+    // split "M7 3 H14" into commands and numbers
+    let mut tokens: Vec<String> = Vec::new();
+    for ch in d.chars() {
+        if ch.is_ascii_alphabetic() {
+            tokens.push(ch.to_string());
+            tokens.push(String::new());
+        } else if ch == ' ' || ch == ',' {
+            tokens.push(String::new());
+        } else if let Some(last) = tokens.last_mut() {
+            last.push(ch);
+        }
+    }
+    let mut cmd = 'M';
+    let mut nums: Vec<f32> = Vec::new();
+    let (mut x, mut y) = (0.0f32, 0.0f32);
+    let flush = |cmd: char, nums: &mut Vec<f32>, pb: &mut tiny_skia::PathBuilder, x: &mut f32, y: &mut f32| {
+        let need = match cmd {
+            'M' | 'L' => 2,
+            'H' | 'V' => 1,
+            'Q' => 4,
+            'C' => 6,
+            _ => 0,
+        };
+        while need > 0 && nums.len() >= need {
+            let n: Vec<f32> = nums.drain(..need).collect();
+            match cmd {
+                'M' => pb.move_to(n[0], n[1]),
+                'L' => pb.line_to(n[0], n[1]),
+                'H' => pb.line_to(n[0], *y),
+                'V' => pb.line_to(*x, n[0]),
+                'Q' => pb.quad_to(n[0], n[1], n[2], n[3]),
+                _ => pb.cubic_to(n[0], n[1], n[2], n[3], n[4], n[5]),
+            }
+            match cmd {
+                'H' => *x = n[0],
+                'V' => *y = n[0],
+                _ => (*x, *y) = (n[need - 2], n[need - 1]),
+            }
+        }
+    };
+    for t in tokens.into_iter().filter(|t| !t.is_empty()) {
+        if let Some(c) = t.chars().next().filter(|c| c.is_ascii_alphabetic()) {
+            flush(cmd, &mut nums, pb, &mut x, &mut y);
+            cmd = c;
+            if c == 'Z' {
+                pb.close();
+            }
+        } else if let Ok(v) = t.parse() {
+            nums.push(v);
+        }
+    }
+    flush(cmd, &mut nums, pb, &mut x, &mut y);
+}
+
+/// The icon as white on clear, `px` pixels square.
+fn render(icon: Icon, px: u32) -> egui::ColorImage {
+    let px = px.max(8);
+    let mut pixmap = tiny_skia::Pixmap::new(px, px).expect("icon size");
+    let k = px as f32 / 24.0;
+    let (parts, mirror) = drawing(icon);
+    let at = if mirror { tiny_skia::Transform::from_row(-k, 0.0, 0.0, k, px as f32, 0.0) } else { tiny_skia::Transform::from_scale(k, k) };
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    paint.anti_alias = true;
+    let stroke = tiny_skia::Stroke { width: WEIGHT, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+    for part in parts {
+        let mut pb = tiny_skia::PathBuilder::new();
+        let filled = match part {
+            Line(d) => {
+                trace(&mut pb, d);
+                false
+            }
+            Ring(cx, cy, r) => {
+                pb.push_circle(cx, cy, r);
+                false
+            }
+            Dot(cx, cy, r) => {
+                pb.push_circle(cx, cy, r);
+                true
+            }
+            Box(l, t, w, h, c) => {
+                let (r, b) = (l + w, t + h);
+                pb.move_to(l + c, t);
+                pb.line_to(r - c, t);
+                pb.quad_to(r, t, r, t + c);
+                pb.line_to(r, b - c);
+                pb.quad_to(r, b, r - c, b);
+                pb.line_to(l + c, b);
+                pb.quad_to(l, b, l, b - c);
+                pb.line_to(l, t + c);
+                pb.quad_to(l, t, l + c, t);
+                pb.close();
+                false
+            }
+        };
+        let Some(path) = pb.finish() else { continue };
+        if filled {
+            pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, at, None);
+        } else {
+            pixmap.stroke_path(&path, &paint, &stroke, at, None);
+        }
+    }
+    egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pixmap.data())
+}
+
+static MADE: Mutex<Option<HashMap<(Icon, u32), egui::TextureHandle>>> = Mutex::new(None);
+
+/// Paints `icon` filling `rect`, in `ink`.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32) {
-    let r = rect.shrink(rect.width() * 0.08);
-    let s = Stroke::new((r.width() / 14.0).max(1.2), ink);
-    let thin = Stroke::new((r.width() / 20.0).max(1.0), ink);
-    match icon {
-        Icon::New => {
-            poly(painter, r, &[(0.2, 0.05), (0.65, 0.05), (0.85, 0.25), (0.85, 0.95), (0.2, 0.95)], Color32::WHITE, s);
-            painter.line_segment([p(r, 0.65, 0.05), p(r, 0.65, 0.25)], thin);
-            painter.line_segment([p(r, 0.65, 0.25), p(r, 0.85, 0.25)], thin);
-            painter.circle_filled(p(r, 0.78, 0.8), r.width() * 0.17, GOLD);
-        }
-        Icon::Open => {
-            poly(painter, r, &[(0.05, 0.25), (0.35, 0.25), (0.45, 0.35), (0.9, 0.35), (0.9, 0.85), (0.05, 0.85)], GOLD, s);
-            poly(painter, r, &[(0.15, 0.5), (0.98, 0.5), (0.88, 0.85), (0.05, 0.85)], Color32::from_rgb(250, 210, 110), s);
-        }
-        Icon::Save => {
-            let b = Rect::from_min_max(p(r, 0.1, 0.1), p(r, 0.9, 0.9));
-            painter.rect(b, 2.0, BLUE, s, egui::StrokeKind::Middle);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.28, 0.1), p(r, 0.72, 0.38)), 1.0, Color32::WHITE);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.25, 0.58), p(r, 0.75, 0.9)), 1.0, Color32::from_rgb(220, 236, 250));
-        }
-        Icon::Print => {
-            painter.rect(Rect::from_min_max(p(r, 0.28, 0.08), p(r, 0.72, 0.4)), 1.0, Color32::WHITE, thin, egui::StrokeKind::Middle);
-            painter.rect(Rect::from_min_max(p(r, 0.05, 0.35), p(r, 0.95, 0.75)), 3.0, Color32::from_rgb(120, 130, 150), s, egui::StrokeKind::Middle);
-            painter.rect(Rect::from_min_max(p(r, 0.25, 0.6), p(r, 0.75, 0.95)), 1.0, Color32::WHITE, thin, egui::StrokeKind::Middle);
-            painter.circle_filled(p(r, 0.82, 0.48), r.width() * 0.05, GREEN);
-        }
-        Icon::Preview => {
-            poly(painter, r, &[(0.1, 0.05), (0.7, 0.05), (0.7, 0.95), (0.1, 0.95)], Color32::WHITE, s);
-            painter.circle_stroke(p(r, 0.55, 0.55), r.width() * 0.22, Stroke::new(s.width * 1.2, BLUE));
-            painter.line_segment([p(r, 0.7, 0.72), p(r, 0.95, 0.97)], Stroke::new(s.width * 1.6, BLUE));
-        }
-        Icon::Cut => {
-            painter.circle_stroke(p(r, 0.28, 0.78), r.width() * 0.15, Stroke::new(s.width, CORAL));
-            painter.circle_stroke(p(r, 0.72, 0.78), r.width() * 0.15, Stroke::new(s.width, CORAL));
-            painter.line_segment([p(r, 0.36, 0.66), p(r, 0.75, 0.05)], s);
-            painter.line_segment([p(r, 0.64, 0.66), p(r, 0.25, 0.05)], s);
-        }
-        Icon::Copy => {
-            painter.rect(Rect::from_min_max(p(r, 0.08, 0.08), p(r, 0.62, 0.7)), 2.0, Color32::WHITE, thin, egui::StrokeKind::Middle);
-            painter.rect(Rect::from_min_max(p(r, 0.38, 0.3), p(r, 0.92, 0.92)), 2.0, Color32::from_rgb(220, 236, 250), s, egui::StrokeKind::Middle);
-        }
-        Icon::Paste => {
-            painter.rect(Rect::from_min_max(p(r, 0.12, 0.15), p(r, 0.78, 0.95)), 2.0, Color32::from_rgb(196, 150, 100), s, egui::StrokeKind::Middle);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.3, 0.05), p(r, 0.6, 0.22)), 2.0, ink);
-            painter.rect(Rect::from_min_max(p(r, 0.42, 0.42), p(r, 0.95, 0.98)), 1.0, Color32::WHITE, thin, egui::StrokeKind::Middle);
-        }
-        Icon::Undo | Icon::Redo => {
-            let flip = if icon == Icon::Redo { -1.0 } else { 1.0 };
-            let c = p(r, 0.5, 0.6);
-            let rad = r.width() * 0.32;
-            let pts: Vec<Pos2> = (0..=16)
-                .map(|i| {
-                    let a = std::f32::consts::PI * (1.1 - i as f32 / 16.0 * 1.25);
-                    pos2(c.x + flip * rad * a.cos(), c.y - rad * a.sin())
-                })
-                .collect();
-            let head = pts[0];
-            painter.add(Shape::line(pts, Stroke::new(s.width * 1.3, BLUE)));
-            let d = r.width() * 0.16;
-            painter.add(Shape::convex_polygon(
-                vec![pos2(head.x - flip * d, head.y), pos2(head.x + flip * d, head.y - d * 0.2), pos2(head.x, head.y + d * 1.1)],
-                BLUE,
-                Stroke::NONE,
-            ));
-        }
-        Icon::FillColor => {
-            poly(painter, r, &[(0.2, 0.3), (0.5, 0.05), (0.8, 0.35), (0.5, 0.65)], Color32::WHITE, s);
-            painter.circle_filled(p(r, 0.85, 0.6), r.width() * 0.1, CORAL);
-        }
-        Icon::LineColor => {
-            painter.line_segment([p(r, 0.15, 0.85), p(r, 0.75, 0.15)], Stroke::new(s.width * 1.2, ink));
-            poly(painter, r, &[(0.7, 0.1), (0.9, 0.1), (0.9, 0.3)], ink, Stroke::NONE);
-        }
-        Icon::Help => {
-            painter.circle(p(r, 0.5, 0.5), r.width() * 0.45, BLUE, Stroke::NONE);
-            painter.text(p(r, 0.5, 0.52), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(r.height() * 0.75), Color32::WHITE);
-        }
-        Icon::Sun => {
-            painter.circle_filled(p(r, 0.5, 0.5), r.width() * 0.2, GOLD);
-            for i in 0..8 {
-                let a = i as f32 / 8.0 * std::f32::consts::TAU;
-                let c = p(r, 0.5, 0.5);
-                let (i0, o) = (r.width() * 0.3, r.width() * 0.45);
-                painter.line_segment([pos2(c.x + i0 * a.cos(), c.y + i0 * a.sin()), pos2(c.x + o * a.cos(), c.y + o * a.sin())], Stroke::new(s.width, GOLD));
-            }
-        }
-        Icon::Moon => {
-            painter.circle_filled(p(r, 0.5, 0.5), r.width() * 0.4, GOLD);
-            painter.circle_filled(p(r, 0.68, 0.36), r.width() * 0.34, painter_bg(painter));
-        }
-        Icon::Sparkle => {
-            let pts = [(0.5, 0.0), (0.62, 0.38), (1.0, 0.5), (0.62, 0.62), (0.5, 1.0), (0.38, 0.62), (0.0, 0.5), (0.38, 0.38)];
-            let c = p(r, 0.5, 0.5);
-            for i in 0..pts.len() {
-                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-                painter.add(Shape::convex_polygon(vec![c, p(r, a.0, a.1), p(r, b.0, b.1)], GOLD, Stroke::NONE));
-            }
-        }
-        Icon::Picture => {
-            let b = Rect::from_min_max(p(r, 0.05, 0.15), p(r, 0.95, 0.85));
-            painter.rect(b, 2.0, Color32::from_rgb(200, 230, 250), s, egui::StrokeKind::Middle);
-            poly(painter, r, &[(0.1, 0.8), (0.4, 0.45), (0.65, 0.8)], GREEN, Stroke::NONE);
-            poly(painter, r, &[(0.45, 0.8), (0.68, 0.55), (0.9, 0.8)], Color32::from_rgb(60, 150, 110), Stroke::NONE);
-            painter.circle_filled(p(r, 0.72, 0.35), r.width() * 0.08, GOLD);
-        }
-        Icon::Letter => {
-            painter.text(p(r, 0.5, 0.5), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(r.height() * 1.05), CORAL);
-        }
-        Icon::Wand => {
-            painter.line_segment([p(r, 0.1, 0.9), p(r, 0.62, 0.38)], Stroke::new(s.width * 1.6, PURPLE));
-            poly(painter, r, &[(0.75, 0.05), (0.8, 0.2), (0.95, 0.25), (0.8, 0.3), (0.75, 0.45), (0.7, 0.3), (0.55, 0.25), (0.7, 0.2)], GOLD, Stroke::NONE);
-        }
-        Icon::Seal => {
-            let c = p(r, 0.5, 0.5);
-            let pts: Vec<Pos2> = (0..24)
-                .map(|i| {
-                    let rr = if i % 2 == 0 { 0.48 } else { 0.38 } * r.width();
-                    let a = i as f32 / 24.0 * std::f32::consts::TAU;
-                    pos2(c.x + rr * a.cos(), c.y + rr * a.sin())
-                })
-                .collect();
-            painter.add(Shape::convex_polygon(pts, GREEN, Stroke::NONE));
-            painter.circle_stroke(c, r.width() * 0.24, Stroke::new(thin.width, Color32::WHITE));
-        }
-        Icon::Camera => {
-            painter.rect(Rect::from_min_max(p(r, 0.05, 0.28), p(r, 0.95, 0.88)), 3.0, Color32::from_rgb(90, 100, 120), s, egui::StrokeKind::Middle);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.32, 0.15), p(r, 0.62, 0.3)), 1.0, ink);
-            painter.circle(p(r, 0.5, 0.58), r.width() * 0.2, Color32::from_rgb(200, 230, 250), Stroke::new(thin.width, Color32::WHITE));
-        }
-        Icon::Pencil => {
-            poly(painter, r, &[(0.68, 0.08), (0.92, 0.32), (0.35, 0.89), (0.11, 0.65)], GOLD, s);
-            poly(painter, r, &[(0.11, 0.65), (0.35, 0.89), (0.05, 0.95)], Color32::from_rgb(240, 220, 190), s);
-        }
-        Icon::Contacts => {
-            painter.rect(Rect::from_min_max(p(r, 0.05, 0.15), p(r, 0.95, 0.85)), 3.0, Color32::from_rgb(220, 236, 250), s, egui::StrokeKind::Middle);
-            painter.circle_filled(p(r, 0.32, 0.42), r.width() * 0.12, CORAL);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.17, 0.58), p(r, 0.47, 0.75)), 4.0, CORAL);
-            painter.line_segment([p(r, 0.56, 0.4), p(r, 0.85, 0.4)], thin);
-            painter.line_segment([p(r, 0.56, 0.55), p(r, 0.85, 0.55)], thin);
-            painter.line_segment([p(r, 0.56, 0.7), p(r, 0.78, 0.7)], thin);
-        }
-        Icon::Flag => {
-            painter.line_segment([p(r, 0.15, 0.05), p(r, 0.15, 0.98)], s);
-            for row in 0..3 {
-                for col in 0..4 {
-                    let dark = (row + col) % 2 == 0;
-                    let cell = Rect::from_min_size(p(r, 0.18 + col as f32 * 0.19, 0.08 + row as f32 * 0.17), vec2(r.width() * 0.19, r.height() * 0.17));
-                    painter.rect_filled(cell, 0.0, if dark { ink } else { Color32::WHITE });
-                }
-            }
-        }
-        Icon::Cloud => {
-            painter.circle_filled(p(r, 0.35, 0.55), r.width() * 0.22, BLUE);
-            painter.circle_filled(p(r, 0.6, 0.45), r.width() * 0.27, BLUE);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.15, 0.55), p(r, 0.85, 0.77)), 6.0, BLUE);
-            painter.line_segment([p(r, 0.5, 0.4), p(r, 0.5, 0.7)], Stroke::new(thin.width * 1.4, Color32::WHITE));
-            poly(painter, r, &[(0.38, 0.6), (0.62, 0.6), (0.5, 0.74)], Color32::WHITE, Stroke::NONE);
-        }
-        Icon::ZoomIn | Icon::ZoomOut => {
-            painter.circle_stroke(p(r, 0.42, 0.42), r.width() * 0.3, s);
-            painter.line_segment([p(r, 0.64, 0.64), p(r, 0.95, 0.95)], Stroke::new(s.width * 1.5, ink));
-            painter.line_segment([p(r, 0.28, 0.42), p(r, 0.56, 0.42)], s);
-            if icon == Icon::ZoomIn {
-                painter.line_segment([p(r, 0.42, 0.28), p(r, 0.42, 0.56)], s);
-            }
-        }
-    }
+    let ctx = painter.ctx();
+    let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).round() as u32;
+    let mut made = MADE.lock().unwrap();
+    let tex = made.get_or_insert_with(HashMap::new).entry((icon, px)).or_insert_with(|| ctx.load_texture(format!("icon-{icon:?}-{px}"), render(icon, px), egui::TextureOptions::LINEAR)).id();
+    let side = rect.width().min(rect.height());
+    let square = Rect::from_center_size(rect.center(), egui::vec2(side, side));
+    painter.image(tex, square, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), ink);
 }
 
-fn painter_bg(painter: &Painter) -> Color32 {
-    painter.ctx().global_style().visuals.panel_fill
-}
-
-/// A flat icon button with a tooltip.
+/// A toolbar icon button: a grey wash on hover, faded when unavailable.
 pub fn button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> egui::Response {
-    let size = vec2(28.0, 28.0);
-    let (rect, resp) = ui.allocate_exact_size(size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     let v = ui.visuals();
-    if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, 6.0, v.widgets.hovered.weak_bg_fill);
+    if enabled && resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 8.0, v.widgets.active.weak_bg_fill);
+    } else if enabled && resp.hovered() {
+        ui.painter().rect_filled(rect, 8.0, v.widgets.hovered.weak_bg_fill);
     }
-    let ink = if enabled { v.text_color() } else { v.weak_text_color() };
-    let painter = ui.painter().clone();
-    paint(&painter, rect.shrink(4.0), icon, ink);
-    if !enabled {
-        painter.rect_filled(rect, 6.0, v.panel_fill.gamma_multiply(0.55));
-    }
+    let ink = if enabled { v.text_color() } else { v.weak_text_color().gamma_multiply(0.6) };
+    paint(ui.painter(), rect.shrink(5.0), icon, ink);
     resp.on_hover_text(tip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_draws_something() {
+        let all = [
+            Icon::New, Icon::Open, Icon::Save, Icon::Print, Icon::Preview, Icon::Cut, Icon::Copy, Icon::Paste, Icon::Undo, Icon::Redo, Icon::FillColor, Icon::LineColor, Icon::Help, Icon::Sun, Icon::Moon, Icon::Sparkle,
+            Icon::Picture, Icon::Letter, Icon::Wand, Icon::Seal, Icon::Camera, Icon::Pencil, Icon::Contacts, Icon::Flag, Icon::Cloud, Icon::ZoomIn, Icon::ZoomOut,
+            Icon::AlignLeft, Icon::AlignCenter, Icon::AlignRight, Icon::AlignJustify, Icon::AlignTop, Icon::AlignMiddle, Icon::AlignBottom, Icon::Fit, Icon::Settings,
+        ];
+        for icon in all {
+            let img = render(icon, 48);
+            let inked = img.pixels.iter().filter(|p| p.a() > 128).count();
+            assert!(inked > 40 && inked < 48 * 48 / 2, "{icon:?}: {inked} pixels");
+        }
+    }
 }
