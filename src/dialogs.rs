@@ -333,8 +333,11 @@ pub fn color_row(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, dr
 fn big_choice(ui: &mut egui::Ui, title: &str, sub: &str, color: Color32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 72.0), egui::Sense::click());
     let v = ui.visuals();
-    ui.painter().rect_filled(rect, 14.0, if resp.hovered() { color.gamma_multiply(0.18) } else { v.widgets.inactive.weak_bg_fill });
-    ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(if resp.hovered() { 2.0 } else { 1.0 }, if resp.hovered() { color } else { v.widgets.inactive.bg_stroke.color }), egui::StrokeKind::Inside);
+    // a card, washed grey on hover (Gestalt)
+    let t = crate::theme::tones(if v.dark_mode { crate::theme::Look::Dark } else { crate::theme::Look::Light });
+    let fill = if resp.is_pointer_button_down_on() { t.button_hover } else if resp.hovered() { t.button } else { v.window_fill };
+    ui.painter().rect_filled(rect, crate::theme::RADIUS_CARD, fill);
+    ui.painter().rect_stroke(rect, crate::theme::RADIUS_CARD, egui::Stroke::new(1.0, if resp.hovered() { t.edge } else { t.line }), egui::StrokeKind::Inside);
     // A little picture for each choice, in the style of the project pictures.
     let pic = egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 8.0), egui::vec2(56.0, 56.0));
     ui.painter().rect_filled(pic, 12.0, color.gamma_multiply(0.2));
@@ -472,7 +475,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
     let mut close = false;
     match d {
         Dialog::Welcome => {
-            window("Welcome to PrintCraft").open(&mut open).resizable(false).fixed_size([460.0, 320.0]).show(ctx, |ui| {
+            window("Welcome to PrintCraft").open(&mut open).resizable(false).fixed_size([460.0, 330.0]).show(ctx, |ui| {
                 ui.label(RichText::new("What would you like to do?").size(18.0));
                 ui.add_space(8.0);
                 if big_choice(ui, "Start a New Project", "Cards, signs, banners, labels and more", Color32::from_rgb(235, 106, 92)) {

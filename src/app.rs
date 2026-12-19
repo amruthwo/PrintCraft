@@ -385,6 +385,7 @@ impl App {
                 }
                 Ok("update") => app.dialogs.push(Dialog::Update(Box::new(crate::update::UpdateState::checking(ctx)))),
                 Ok("new") => app.dialogs.push(Dialog::new_project()),
+                Ok("welcome") => app.dialogs.push(Dialog::Welcome),
                 // settings or settings:<section number>
                 Ok(v) if v.starts_with("settings") => {
                     app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
