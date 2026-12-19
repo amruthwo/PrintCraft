@@ -106,7 +106,7 @@ pub struct PageSetupState {
     pub paper: usize,
     pub custom: (f32, f32),
     pub landscape: bool,
-    /// Scale and centre what's on the pages to the new size.
+    /// Scale and center what's on the pages to the new size.
     pub fit: bool,
     /// Label/card sheet or envelope size.
     pub option: usize,
@@ -332,7 +332,7 @@ pub fn color_row(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, dr
     .inner
 }
 
-/// A colour button with no words beside it, for rows that have their own
+/// A color button with no words beside it, for rows that have their own
 /// label. `id` keeps its "Recently used" list apart from the others.
 pub fn color_only(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, dropper: &mut Option<u8>, id: &str, c: &mut Rgba) -> bool {
     let mut wants = false;
@@ -346,7 +346,7 @@ pub fn color_only(ui: &mut egui::Ui, settings: &mut crate::settings::Settings, d
 fn big_choice(ui: &mut egui::Ui, title: &str, sub: &str, color: Color32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 72.0), egui::Sense::click());
     let v = ui.visuals();
-    // a card, washed grey on hover (Gestalt)
+    // a card, washed gray on hover (Gestalt)
     let t = crate::theme::tones(if v.dark_mode { crate::theme::Look::Dark } else { crate::theme::Look::Light });
     let fill = if resp.is_pointer_button_down_on() { t.button_hover } else if resp.hovered() { t.button } else { v.window_fill };
     ui.painter().rect_filled(rect, crate::theme::RADIUS_CARD, fill);
@@ -569,7 +569,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         let mut wide = usize::from(*landscape);
-                        if crate::widgets::segmented(ui, &mut wide, &["Tall", "Wide"]) {
+                        if crate::widgets::segmented_icons(ui, &mut wide, &[(Some(crate::icons::Icon::Portrait), "Tall"), (Some(crate::icons::Icon::Landscape), "Wide")]) {
                             *landscape = wide == 1;
                         }
                         ui.add_space(8.0);
@@ -2026,7 +2026,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 }
                 ui.label("Direction");
                 let mut wide = usize::from(s.landscape);
-                if crate::widgets::segmented(ui, &mut wide, &["Tall", "Wide"]) {
+                if crate::widgets::segmented_icons(ui, &mut wide, &[(Some(crate::icons::Icon::Portrait), "Tall"), (Some(crate::icons::Icon::Landscape), "Wide")]) {
                     s.landscape = wide == 1;
                 }
                 ui.end_row();
@@ -2049,7 +2049,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
                 ui.end_row();
                 ui.label("Direction");
                 let mut tall = usize::from(!s.landscape);
-                if crate::widgets::segmented(ui, &mut tall, &["Wide (address side)", "Tall"]) {
+                if crate::widgets::segmented_icons(ui, &mut tall, &[(Some(crate::icons::Icon::Landscape), "Wide (address side)"), (Some(crate::icons::Icon::Portrait), "Tall")]) {
                     s.landscape = tall == 0;
                 }
                 ui.end_row();
@@ -2086,7 +2086,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
             }
         }
         ui.add_space(14.0);
-        // The page now and the new page, side by side on a grey stage.
+        // The page now and the new page, side by side on a gray stage.
         let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 170.0), egui::Sense::hover());
         let v = ui.visuals().clone();
         ui.painter().rect_filled(r, 16.0, crate::theme::tones(app.settings.look).button);

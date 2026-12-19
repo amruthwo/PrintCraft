@@ -117,7 +117,7 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
-| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
+| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
 
 `printcraft --design-sheet out.png` draws every ready-made design on one
 picture, for checking them after a change.

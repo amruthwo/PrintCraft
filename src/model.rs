@@ -719,7 +719,7 @@ impl Project {
     }
 
     /// Change the page size. With `fit`, everything on every page is scaled
-    /// evenly and centred so it still fits; borders keep their distance
+    /// evenly and centered so it still fits; borders keep their distance
     /// from the edge of the page.
     pub fn resize_pages(&mut self, w: f32, h: f32, fit: bool) {
         let (ow, oh) = (self.width, self.height);
@@ -824,12 +824,12 @@ mod page_size_tests {
     }
 
     #[test]
-    fn resizing_scales_and_centres() {
+    fn resizing_scales_and_centers() {
         let mut p = Project::new(Kind::Sign, false);
         let look = TextLook { size: 20.0, ..Default::default() };
         p.panels[0].items.push(Item::new(1, Frame::new(1.0, 1.0, 2.0, 2.0), Content::Text { text: "Hi".into(), look, shape: None, fit: false, runs: Vec::new() }));
         p.panels[0].items.push(Item::new(2, Frame::new(0.25, 0.25, 8.0, 10.5), Content::Border { style: 0 }));
-        // Letter to Tabloid: twice as tall would overflow sideways, so it grows by 11/8.5 and is centred down the page.
+        // Letter to Tabloid: twice as tall would overflow sideways, so it grows by 11/8.5 and is centered down the page.
         p.resize_pages(11.0, 17.0, true);
         let k = 11.0 / 8.5;
         let t = &p.panels[0].items[0];

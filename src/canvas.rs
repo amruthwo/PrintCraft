@@ -344,7 +344,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         if !legacy {
             let single = app.doc.panels.len() == 1;
             let mut want = r.min;
-            // Everything fits: show it all, centred. Otherwise bring the page
+            // Everything fits: show it all, centered. Otherwise bring the page
             // to the top (or the middle, for a one-page project).
             want.x = if size.x <= area.width() - 20.0 { r.min.x - app.pan.x } else { area.center().x - r.width() / 2.0 };
             want.y = if size.y <= area.height() - 20.0 {
@@ -434,8 +434,13 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let dots = Rect::from_min_max(pos2(label.right() - 24.0, label.top()), label.right_bottom());
             if dots.intersects(area) {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(dots), |ui| {
-                    ui.spacing_mut().button_padding = vec2(4.0, 0.0);
-                    ui.menu_button("⋯", |ui| crate::chrome::page_menu(ui, app, pg)).response.on_hover_text("Page choices");
+                    let (r, resp) = ui.allocate_exact_size(dots.size(), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 6.0, crate::theme::tones(app.settings.look).button_hover);
+                    }
+                    crate::icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), crate::icons::Icon::More, ui.visuals().text_color());
+                    let resp = resp.on_hover_text("Page choices");
+                    egui::Popup::menu(&resp).show(|ui| crate::chrome::page_menu(ui, app, pg));
                 });
             }
         }
@@ -479,10 +484,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let knob = rotate_knob(&view, it);
             painter.line_segment([view.to_screen(top.0, top.1), knob], Stroke::new(1.0, pal.selection));
             painter.circle(knob, 7.0, pal.selection, Stroke::new(2.0, Color32::WHITE));
-            painter.text(knob, egui::Align2::CENTER_CENTER, "⟳", egui::FontId::proportional(10.0), Color32::WHITE);
+            crate::icons::paint(&painter, Rect::from_center_size(knob, vec2(11.0, 11.0)), crate::icons::Icon::TurnRight, Color32::WHITE);
             if let Some(b) = bulge_handle(&view, it) {
                 painter.circle(b, 7.0, Color32::from_rgb(76, 182, 140), Stroke::new(2.0, Color32::WHITE));
-                painter.text(b, egui::Align2::CENTER_CENTER, "↔", egui::FontId::proportional(9.0), Color32::WHITE);
+                crate::icons::paint(&painter, Rect::from_center_size(b, vec2(11.0, 11.0)), crate::icons::Icon::Resize, Color32::WHITE);
             }
             if let Some(w) = warp_handle(&view, it) {
                 let pts = vec![w + vec2(0.0, -8.0), w + vec2(8.0, 0.0), w + vec2(0.0, 8.0), w + vec2(-8.0, 0.0)];
@@ -491,7 +496,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         if it.locked {
             let p = view.to_screen(it.frame.x, it.frame.y);
-            painter.text(p + vec2(4.0, 4.0), egui::Align2::LEFT_TOP, "🔒", egui::FontId::proportional(14.0), pal.selection);
+            let badge = Rect::from_min_size(p + vec2(4.0, 4.0), vec2(20.0, 20.0));
+            painter.circle(badge.center(), 10.0, Color32::WHITE, Stroke::new(1.5, pal.selection));
+            crate::icons::paint(&painter, badge.shrink(4.0), crate::icons::Icon::Lock, pal.selection);
         }
     }
     if let Some(Drag::Marquee { origin }) = &app.drag
@@ -930,7 +937,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
     let (fill, ink) = if light { (pal.text, pal.panel) } else { (theme::tones(app.settings.look).button, pal.text) };
     let mut out = None;
     let modern = app.settings.modern;
-    // centred above the selection and its turn handle (below it if there's
+    // centered above the selection and its turn handle (below it if there's
     // no room), kept on the canvas
     // Modern's bar is wider, and keeps clear of the "On this page" card
     let modern_card = app.settings.modern && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("on-this-page-folded"))).unwrap_or(false);
@@ -980,7 +987,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                             }
                         }
                         (Content::Picture { .. }, true) => {
-                            if ui.button("Edit photo").on_hover_text("Crop, colour, brightness, cut-outs").clicked() {
+                            if ui.button("Edit photo").on_hover_text("Crop, color, brightness, cut-outs").clicked() {
                                 out = Some(Act::Photo(0));
                             }
                             if ui.button("Replace").on_hover_text("Swap in another picture, keeping its place and size").clicked() {
@@ -1038,7 +1045,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                         }
                     }
                     Content::Picture { .. } if app.selected.len() == 1 => {
-                        if button(ui, "Edit photo", "Crop, colour, brightness, cut-outs").clicked() {
+                        if button(ui, "Edit photo", "Crop, color, brightness, cut-outs").clicked() {
                             out = Some(Act::Photo(0));
                         }
                         if button(ui, "Replace", "Swap in another picture, keeping its place and size").clicked() {

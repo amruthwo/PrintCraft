@@ -15,7 +15,7 @@ below. The file formats PrintCraft reads are described in
 | Zoom presets | 25, 50, 100 (actual size), 200, 400, 600 %, fit to window |
 | Tint steps | 100 % down to 10 % in 10 % steps |
 | Card views | Front, Inside, Back |
-| Right-click menu | cut / copy / delete, position (centre on page, horizontally, vertically), size (full page), flip, layer |
+| Right-click menu | cut / copy / delete, position (center on page, horizontally, vertically), size (full page), flip, layer |
 | Status bar | page n of m, zoom buttons, help text, pointer position |
 | Pages | every page shown in the workspace (in a list or side by side); Settings > Legacy Pages shows one page at a time with page buttons along the bottom |
 | Rulers | marks down to 1/16 inch when there's room; click a ruler to add a guideline (moves in 1/16-inch steps; removed with ×, Delete or by dragging it off the ruler; never printed) |
@@ -65,7 +65,7 @@ How a sheet becomes a page (`Kind::paper_use`, `kinds::page_for_paper`):
 | Labels, business cards, postcards, envelopes, banners | their own sheet or size lists |
 
 "Fit what's on the page" scales every item evenly by the smaller of the
-two size changes and centres the result; text sizes follow; page borders
+two size changes and centers the result; text sizes follow; page borders
 keep their distance from the edge.
 
 ## Frames and soft effects
@@ -96,7 +96,7 @@ Labels, cards and postcards printed several to a sheet. Inches. The presets
 live in `src/kinds.rs` (`LABEL_SHEETS`, `CARD_SHEETS`, `POSTCARD_SHEETS`,
 `ENVELOPES`) and follow the published sizes of the common stock sheets
 (the product numbers are the familiar ones printed on the package), with
-the labels centred across the page.
+the labels centered across the page.
 
 | Sheet | Label size | Across × down | First at (left, top) | Step | Corner |
 |---|---|---|---|---|---|

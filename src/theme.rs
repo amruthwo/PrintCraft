@@ -1,5 +1,5 @@
 //! Light and dark looks, in the style of Gestalt 2.0: its warm neutrals
-//! (off-white and greys) with one accent colour, chosen in Settings > Look.
+//! (off-white and grays) with one accent color, chosen in Settings > Look.
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
 
@@ -26,7 +26,7 @@ pub struct Palette {
     pub selection: Color32,
 }
 
-/// The accent colour: buttons that matter, the open section, selection.
+/// The accent color: buttons that matter, the open section, selection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
@@ -70,7 +70,7 @@ impl Accent {
 
     /// (on light, on dark): deep on light, with white text; lighter on
     /// dark, with dark text.
-    pub fn colours(self) -> (Color32, Color32) {
+    pub fn colors(self) -> (Color32, Color32) {
         match self {
             Accent::Teal => (hex(0x0F6E6A), hex(0x5CC8BE)),
             Accent::Berry => (hex(0xC2255C), hex(0xF27BA3)),
@@ -84,12 +84,12 @@ pub const fn hex(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
 
-/// The sidebar sections' colours (badges, and the chip naming what is
+/// The sidebar sections' colors (badges, and the chip naming what is
 /// selected).
 pub const HUES: [Color32; 5] = [hex(0xEB6A5C), hex(0x3A9AD9), hex(0xF2B631), hex(0x4CB68C), hex(0x9670D2)];
 
-/// The chip's fill and ink for a section colour.
-pub fn chip_colours(look: Look, hue: Color32) -> (Color32, Color32) {
+/// The chip's fill and ink for a section color.
+pub fn chip_colors(look: Look, hue: Color32) -> (Color32, Color32) {
     match look {
         Look::Light => (mix(Color32::WHITE, hue, 0.25), mix(hue, Color32::BLACK, 0.55)),
         Look::Dark => (mix(palette(look).panel, hue, 0.22), mix(hue, Color32::WHITE, 0.45)),
@@ -103,7 +103,7 @@ pub fn mix(base: Color32, top: Color32, t: f32) -> Color32 {
 }
 
 pub fn palette(look: Look) -> Palette {
-    let (on_light, on_dark) = accent().colours();
+    let (on_light, on_dark) = accent().colors();
     match look {
         Look::Light => Palette {
             chrome: hex(0xF5F4ED),
@@ -161,13 +161,13 @@ pub fn apply(ctx: &egui::Context, look: Look) {
         w.expansion = 0.0;
     }
     let t = tones(look);
-    // Buttons (weak_bg_fill): Gestalt's grey "secondary" button, a shade
+    // Buttons (weak_bg_fill): Gestalt's gray "secondary" button, a shade
     // darker on hover and press, no border (see ButtonTheme).
     v.widgets.inactive.weak_bg_fill = t.button;
     v.widgets.hovered.weak_bg_fill = t.button_hover;
     v.widgets.active.weak_bg_fill = t.button_press;
     // egui fills the front window's title bar with this: the window's own
-    // colour makes each window one clean card (an open list's button keeps
+    // color makes each window one clean card (an open list's button keeps
     // its look through ButtonTheme).
     v.widgets.open.weak_bg_fill = p.panel;
     // Boxes (bg_fill): check boxes, radio buttons, slider rails stay light
@@ -211,7 +211,7 @@ pub const RADIUS: u8 = 10;
 pub const RADIUS_MENU: u8 = 12;
 pub const RADIUS_CARD: u8 = 16;
 
-/// The greys controls are built from.
+/// The grays controls are built from.
 #[derive(Clone, Copy)]
 pub struct Tones {
     pub button: Color32,
@@ -251,7 +251,7 @@ pub fn tones(look: Look) -> Tones {
 
 /// Buttons: egui's own, without the border (Gestalt buttons are filled).
 /// Buttons: egui's own, with no outline, and a chosen (selected) button in
-/// the inverse look, text colour behind panel-coloured words, as the
+/// the inverse look, text color behind panel-colored words, as the
 /// toggles are. The accent stays for the main button of each window.
 struct ButtonTheme {
     text: Color32,
@@ -291,7 +291,7 @@ impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for FieldThem
     }
 }
 
-/// How far apart two colours are in brightness, as WCAG measures it
+/// How far apart two colors are in brightness, as WCAG measures it
 /// (1 = the same, 21 = black on white). Text wants 4.5, outlines 3.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     fn lum(c: Color32) -> f32 {
@@ -350,10 +350,10 @@ mod contrast_tests {
         let mut bad = Vec::new();
         for look in [Look::Light, Look::Dark] {
             for (i, h) in HUES.iter().enumerate() {
-                let (fill, ink) = chip_colours(look, *h);
+                let (fill, ink) = chip_colors(look, *h);
                 let c = contrast(ink, fill);
                 if c < 4.5 {
-                    bad.push(format!("{look:?}: chip words on section colour {i} are {c:.2}, need 4.5"));
+                    bad.push(format!("{look:?}: chip words on section color {i} are {c:.2}, need 4.5"));
                 }
             }
         }

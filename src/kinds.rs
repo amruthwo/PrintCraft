@@ -277,7 +277,7 @@ impl Sheet {
 
 // Sheet geometry (inches): label size, places across × down, first label's
 // left and top edge, and the step to the next label. The numbers follow the
-// published sheet sizes, with the labels centred across the page; the
+// published sheet sizes, with the labels centered across the page; the
 // product number is the familiar stock number printed on the package. See
 // docs/DESIGN.md "Paper sheets".
 const LABEL_SHEETS: [Sheet; 17] = [

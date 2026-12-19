@@ -180,7 +180,7 @@ mod imp {
     }
 
     /// Ask where to save, then write what `make` produces for the chosen
-    /// file's extension. `Ok(None)` when the person cancelled.
+    /// file's extension. `Ok(None)` when the person canceled.
     pub fn save_file(name: &str, filters: &[(&str, &[&str])], make: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Result<Option<Saved>, String> {
         let mut d = rfd::FileDialog::new().set_file_name(name);
         for (label, exts) in filters {

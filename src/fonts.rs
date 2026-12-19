@@ -1,4 +1,4 @@
-//! Font catalogue: the faces built into the app plus every font found on the
+//! Font catalog: the faces built into the app plus every font found on the
 //! computer (and ones downloaded through "Online > Online Fonts"). Faces are read
 //! from disk only when a design first uses them.
 
@@ -189,7 +189,7 @@ pub fn base_definitions() -> egui::FontDefinitions {
     defs
 }
 
-/// `.bold()` on interface text: semibold Figtree in the strong colour.
+/// `.bold()` on interface text: semibold Figtree in the strong color.
 pub trait Bold {
     fn bold(self) -> egui::RichText;
 }

@@ -670,13 +670,12 @@ pub fn color_button(ui: &mut egui::Ui, app: &mut App, ink: Ink) {
     }
     let resp = resp.on_hover_text(ink.tip());
     egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.label(RichText::new(ink.name()).size(15.0));
         let key = match ink {
             Ink::Fill => "fill",
             Ink::Line => "line",
             Ink::Text => "text",
         };
-        match colors::chooser(ui, key, current, &mut app.settings, true) {
+        match colors::chooser(ui, key, ink.name(), current, &mut app.settings, true) {
             Some(Picked::Color(c, done)) => {
                 apply_color(app, ink, c);
                 if done {
@@ -1182,7 +1181,7 @@ pub fn tool_panel(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         if r.hovered() {
             app.hint = tip.to_string();
         }
-        // Greyed out: say what to do first, here and in the status bar.
+        // Grayed out: say what to do first, here and in the status bar.
         let r = match app.why_disabled(&act) {
             Some(why) => {
                 if r.hovered() {
@@ -1215,7 +1214,7 @@ pub fn tool_panel(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         for (si, sec) in sections().into_iter().enumerate() {
             let open = app.open_sections.get(si).copied().unwrap_or(false);
-            // Each section has its own colour from the app icon.
+            // Each section has its own color from the app icon.
             let hue = theme::HUES[si % theme::HUES.len()];
             let mut body = |ui: &mut egui::Ui, app: &mut App| {
                 let resp = crate::widgets::section_bar(ui, sec.icon, hue, sec.title, open);
@@ -1294,7 +1293,7 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let w = (galley.size().x + 52.0).clamp(96.0, 260.0);
             let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click_and_drag());
             rects.push(r);
-            // the open tab is a pill in the text colour (as chosen buttons are)
+            // the open tab is a pill in the text color (as chosen buttons are)
             let t = theme::tones(app.settings.look);
             let fill = if active { pal.text } else if resp.hovered() { t.button } else { Color32::TRANSPARENT };
             ui.painter().rect_filled(r, egui::CornerRadius::same(17), fill);

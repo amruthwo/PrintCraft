@@ -1380,7 +1380,7 @@ pub fn draw_pattern(pm: &mut Pixmap, pattern: u8, ink: Rgba, ppi: f32) {
         }
     };
     // Repeatable "random" numbers so prints match the screen. A full
-    // integer mix, so neighbouring numbers don't line up into streaks.
+    // integer mix, so neighboring numbers don't line up into streaks.
     let rnd = |i: u32| {
         let mut x = i.wrapping_mul(0x9E37_79B9).wrapping_add(0x7F4A_7C15);
         x ^= x >> 16;
@@ -1629,7 +1629,7 @@ fn polyline(pts: &[(f32, f32)], closed: bool) -> Option<tiny_skia::Path> {
 }
 
 /// Points every `step` along the outline (corners kept), with the distance
-/// travelled and the direction there.
+/// traveled and the direction there.
 fn walk(pts: &[(f32, f32)], closed: bool, step: f32) -> Vec<((f32, f32), f32, (f32, f32))> {
     let mut seq: Vec<(f32, f32)> = pts.to_vec();
     if closed && let Some(f) = pts.first() {
@@ -1796,7 +1796,7 @@ pub fn draw_ornament(pm: &mut Pixmap, style: u8, item: &Item, area: (f32, f32, f
             pm.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
         }
     };
-    // A plain line from the ends towards the middle, stopping `gap` short.
+    // A plain line from the ends toward the middle, stopping `gap` short.
     let side_lines = |pm: &mut Pixmap, gap: f32| {
         let mut pb = PathBuilder::new();
         pb.move_to(x + lw, cy);

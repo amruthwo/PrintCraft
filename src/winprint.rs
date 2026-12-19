@@ -160,7 +160,7 @@ fn apply(buf: &mut [u64], first: Option<&Sheet>, o: &PrintOptions) {
                 d.dmFields &= !(DM_PAPERWIDTH | DM_PAPERLENGTH);
             }
             None => {
-                // tenths of a millimetre
+                // tenths of a millimeter
                 paper.dmPaperSize = 0;
                 paper.dmPaperWidth = (pw * 254.0).round() as i16;
                 paper.dmPaperLength = (ph * 254.0).round() as i16;
@@ -195,7 +195,7 @@ fn settings(pr: &Printer, name: &[u16], name_s: &str, first: &Sheet, o: &PrintOp
 }
 
 /// Opens the printer's own settings window (tray, paper type, quality…).
-/// Returns false if the person cancelled. Copies and two-sided choices made
+/// Returns false if the person canceled. Copies and two-sided choices made
 /// there come back into the print window.
 pub fn printer_settings(o: &mut PrintOptions, first: Option<&Sheet>) -> Result<bool, String> {
     let name_s = match &o.printer {
@@ -280,7 +280,7 @@ pub fn print(sheets: &[&Sheet], o: &PrintOptions, title: &str, mut draw: impl Fn
     };
     if unsafe { StartDocW(dc.0, &info) } <= 0 {
         // e.g. "Microsoft Print to PDF" asks for a file name and the person cancels
-        return if unsafe { GetLastError() } == ERROR_CANCELLED { Ok("Printing was cancelled.".into()) } else { Err(format!("\"{name_s}\" wouldn't start the printout.{}", code())) };
+        return if unsafe { GetLastError() } == ERROR_CANCELLED { Ok("Printing was canceled.".into()) } else { Err(format!("\"{name_s}\" wouldn't start the printout.{}", code())) };
     }
     let mut landscape_now = first.w > first.h + 0.01;
     for s in sheets {

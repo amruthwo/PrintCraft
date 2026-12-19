@@ -1,4 +1,4 @@
-//! The "Modern" layout: a slim rail of big labelled buttons on the left
+//! The "Modern" layout: a slim rail of big labeled buttons on the left
 //! that opens a drawer of choices, and one context bar that shows only
 //! what fits what's selected.
 
@@ -104,7 +104,7 @@ pub fn rail(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     for (i, (label, icon)) in RAIL.iter().enumerate() {
         let on = app.modern_drawer == Some(i);
         let (r, resp) = ui.allocate_exact_size(vec2(72.0, 66.0), Sense::click());
-        // the chosen one: a pill in the text colour behind its icon
+        // the chosen one: a pill in the text color behind its icon
         let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 20.0), vec2(56.0, 34.0));
         if on {
             ui.painter().rect_filled(pill, 17.0, pal.text);
@@ -132,7 +132,7 @@ fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &str, sub: &st
     if resp.hovered() {
         ui.painter().rect_filled(r, 14.0, if resp.is_pointer_button_down_on() { t.button_hover } else { t.button });
     }
-    let (fill, ink) = theme::chip_colours(look, hue);
+    let (fill, ink) = theme::chip_colors(look, hue);
     let sq = egui::Rect::from_min_size(r.left_top() + vec2(8.0, 8.0), vec2(42.0, 42.0));
     ui.painter().rect_filled(sq, 12.0, fill);
     icons::paint(ui.painter(), sq.shrink(10.0), icon, ink);
@@ -220,7 +220,7 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             // the shapes as a grid of tiles
             let look = app.settings.look;
             let tn = theme::tones(look);
-            let (fill, ink) = theme::chip_colours(look, hue);
+            let (fill, ink) = theme::chip_colors(look, hue);
             let side = ((ui.available_width() - 16.0) / 3.0).floor().max(70.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);

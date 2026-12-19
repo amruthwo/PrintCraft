@@ -36,7 +36,7 @@ pub fn slider_log<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, ran
 
 fn slider_on<N: egui::emath::Numeric>(ui: &mut egui::Ui, value: &mut N, range: std::ops::RangeInclusive<N>, log: bool, style: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>) -> egui::Response {
     let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
-    // A grey track (egui uses the box colour, white, which vanishes on
+    // A gray track (egui uses the box color, white, which vanishes on
     // white), filled with the accent up to the handle.
     let mut resp = ui
         .scope(|ui| {
@@ -96,7 +96,7 @@ pub fn radio_value<V: PartialEq>(ui: &mut egui::Ui, current: &mut V, value: V, t
     resp
 }
 
-/// A check box, filled with the text colour and a panel-coloured tick when ticked
+/// A check box, filled with the text color and a panel-colored tick when ticked
 /// (egui's own underneath, so keys and screen readers work as usual).
 pub fn check(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::WidgetText>) -> egui::Response {
     let resp = ui.checkbox(&mut *checked, text.into());
@@ -168,8 +168,8 @@ pub fn wheel_steps(ui: &egui::Ui, resp: &egui::Response) -> f64 {
 }
 
 // ---------------------------------------------------------------------------
-// The component kit (Gestalt style). Plain `ui.button` is the everyday grey
-// button; these cover the rest. All colours come from theme.rs, so they
+// The component kit (Gestalt style). Plain `ui.button` is the everyday gray
+// button; these cover the rest. All colors come from theme.rs, so they
 // follow light/dark and the accent.
 
 use crate::theme::{self, Look};
@@ -192,12 +192,12 @@ pub fn primary(ui: &mut egui::Ui, text: &str) -> Response {
     r
 }
 
-/// A quiet button: text only, with a grey wash on hover (Cancel, Skip).
+/// A quiet button: text only, with a gray wash on hover (Cancel, Skip).
 pub fn tertiary(ui: &mut egui::Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).frame_when_inactive(false).corner_radius(CornerRadius::same(18)).min_size(vec2(80.0, 36.0)))
 }
 
-/// A round icon button with a grey wash on hover, and the accent when `on`.
+/// A round icon button with a gray wash on hover, and the accent when `on`.
 pub fn icon_button(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
@@ -216,19 +216,26 @@ pub fn icon_button(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &
     resp.on_hover_text(tip)
 }
 
-/// One choice out of a few, side by side in a grey track; the chosen one
+/// One choice out of a few, side by side in a gray track; the chosen one
 /// is a raised white pill (Gestalt's segmented control).
 pub fn segmented(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool {
+    let with: Vec<(Option<crate::icons::Icon>, &str)> = choices.iter().map(|c| (None, *c)).collect();
+    segmented_icons(ui, value, &with)
+}
+
+/// `segmented`, with an icon before some of the words (Tall and Wide
+/// pages, the kinds of report).
+pub fn segmented_icons(ui: &mut egui::Ui, value: &mut usize, choices: &[(Option<crate::icons::Icon>, &str)]) -> bool {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let font = egui::FontId::proportional(14.0);
-    let widths: Vec<f32> = choices.iter().map(|c| ui.fonts_mut(|f| f.layout_no_wrap(c.to_string(), font.clone(), pal.text).size().x) + 28.0).collect();
+    let widths: Vec<f32> = choices.iter().map(|(i, c)| ui.fonts_mut(|f| f.layout_no_wrap(c.to_string(), font.clone(), pal.text).size().x) + 28.0 + if i.is_some() { 22.0 } else { 0.0 }).collect();
     let total = widths.iter().sum::<f32>() + 6.0;
     let (track, _) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
     ui.painter().rect_filled(track, CornerRadius::same(theme::RADIUS + 2), t.button);
     let mut x = track.left() + 3.0;
     let mut changed = false;
-    for (i, (c, w)) in choices.iter().zip(&widths).enumerate() {
+    for (i, ((icon, c), w)) in choices.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(egui::pos2(x, track.top() + 3.0), vec2(*w, 28.0));
         let resp = ui.interact(r, ui.scope_id().with(("seg", c)), Sense::click());
         if i == *value {
@@ -238,7 +245,15 @@ pub fn segmented(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool
             ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS), t.button_hover);
         }
         let ink = if i == *value { pal.text } else { pal.muted };
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *c, font.clone(), ink);
+        match icon {
+            Some(icon) => {
+                crate::icons::paint(ui.painter(), Rect::from_center_size(r.left_center() + vec2(23.0, 0.0), Vec2::splat(16.0)), *icon, ink);
+                ui.painter().text(r.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, *c, font.clone(), ink);
+            }
+            None => {
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *c, font.clone(), ink);
+            }
+        }
         if resp.clicked() && *value != i {
             *value = i;
             changed = true;
@@ -292,7 +307,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     resp
 }
 
-/// A search box: a grey pill with a magnifier (Gestalt's search field),
+/// A search box: a gray pill with a magnifier (Gestalt's search field),
 /// outlined in the accent while typing.
 pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let pal = theme::palette(look(ui));
@@ -311,8 +326,8 @@ pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> R
     r.with_new_rect(pill)
 }
 
-/// A colour to pick: a round swatch, ringed when chosen.
-pub fn swatch(ui: &mut egui::Ui, colour: Color32, on: bool, tip: &str) -> Response {
+/// A color to pick: a round swatch, ringed when chosen.
+pub fn swatch(ui: &mut egui::Ui, color: Color32, on: bool, tip: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
@@ -322,7 +337,7 @@ pub fn swatch(ui: &mut egui::Ui, colour: Color32, on: bool, tip: &str) -> Respon
     } else if resp.hovered() {
         ui.painter().circle_stroke(c, 13.5, Stroke::new(2.0, t.edge));
     }
-    ui.painter().circle_filled(c, 10.5, colour);
+    ui.painter().circle_filled(c, 10.5, color);
     // an edge, so white shows on light and black on dark
     ui.painter().circle_stroke(c, 10.5, Stroke::new(1.0, t.edge));
     resp.on_hover_text(tip)
@@ -356,7 +371,7 @@ pub fn card(ui: &mut egui::Ui, title: &str, about: &str, add: impl FnOnce(&mut e
     ui.add_space(12.0);
 }
 
-/// A small grey note under a control.
+/// A small gray note under a control.
 pub fn hint(ui: &mut egui::Ui, text: &str) {
     ui.add_space(2.0);
     ui.label(RichText::new(text).color(theme::palette(look(ui)).muted).size(12.0));
@@ -371,7 +386,7 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
     if !open && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(14), t.button);
     }
-    let (fill, ink) = theme::chip_colours(look(ui), hue);
+    let (fill, ink) = theme::chip_colors(look(ui), hue);
     let c = rect.left_center() + vec2(22.0, 0.0);
     ui.painter().circle_filled(c, 15.0, fill);
     crate::icons::paint(ui.painter(), Rect::from_center_size(c, Vec2::splat(18.0)), icon, ink);
@@ -381,7 +396,7 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
 }
 
 /// One tool in an open sidebar section: its icon and name, with a white
-/// pill on hover. Unavailable tools are greyed.
+/// pill on hover. Unavailable tools are grayed.
 pub fn tool_row(ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str, enabled: bool) -> Response {
     let pal = theme::palette(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), if enabled { Sense::click() } else { Sense::hover() });
@@ -399,12 +414,13 @@ pub fn tool_row(ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str, enable
 pub enum Face<'a> {
     Icon(crate::icons::Icon),
     Text(RichText),
-    #[allow(dead_code)]
     Words(&'a str),
+    /// An icon with a word or two after it (the Photo Editor's tools).
+    IconWords(crate::icons::Icon, &'a str),
 }
 
-/// A toggle inside a grey pill group (Bold, alignment...): filled with the
-/// text colour and drawn in the panel colour when on, as in Gestalt.
+/// A toggle inside a gray pill group (Bold, alignment...): filled with the
+/// text color and drawn in the panel color when on, as in Gestalt.
 pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
@@ -412,6 +428,7 @@ pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Respons
     let width = match &face {
         Face::Icon(_) | Face::Text(_) => 36.0,
         Face::Words(w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 32.0,
+        Face::IconWords(_, w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 56.0,
     };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let fill = if on {
@@ -434,11 +451,15 @@ pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Respons
         Face::Words(w) => {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, w, egui::FontId::proportional(15.0), ink);
         }
+        Face::IconWords(icon, w) => {
+            crate::icons::paint(ui.painter(), Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), Vec2::splat(18.0)), icon, ink);
+            ui.painter().text(rect.left_center() + vec2(40.0, 0.0), egui::Align2::LEFT_CENTER, w, egui::FontId::proportional(15.0), ink);
+        }
     }
     resp.on_hover_text(tip)
 }
 
-/// The grey pill that holds a set of toggles side by side.
+/// The gray pill that holds a set of toggles side by side.
 pub fn pill_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let t = theme::tones(look(ui));
     egui::Frame::new()
@@ -486,14 +507,14 @@ pub fn context_chip(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, t
     let font = egui::FontId::new(15.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
     let w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 50.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-    let (fill, ink) = if active { theme::chip_colours(look(ui), hue) } else { (theme::tones(look(ui)).button, pal.muted) };
+    let (fill, ink) = if active { theme::chip_colors(look(ui), hue) } else { (theme::tones(look(ui)).button, pal.muted) };
     ui.painter().rect_filled(rect, CornerRadius::same(15), fill);
     crate::icons::paint(ui.painter(), Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0)), icon, ink);
     ui.painter().text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, text, font, ink);
     resp
 }
 
-/// An everyday grey button with an icon before its words.
+/// An everyday gray button with an icon before its words.
 pub fn icon_text_button(ui: &mut egui::Ui, icon: crate::icons::Icon, text: &str) -> Response {
     let id = egui::IdSalt::new(("icon-text", text));
     let r = egui::Button::new((egui::Atom::custom(id, Vec2::splat(18.0)), text)).corner_radius(CornerRadius::same(theme::RADIUS + 6)).min_size(vec2(0.0, 36.0)).atom_ui(ui);
@@ -519,7 +540,7 @@ pub fn primary_icon(ui: &mut egui::Ui, icon: crate::icons::Icon, text: &str) -> 
     r.response
 }
 
-/// A round grey button holding a short word or mark ("?").
+/// A round gray button holding a short word or mark ("?").
 pub fn round_text_button(ui: &mut egui::Ui, text: &str) -> Response {
     let t = theme::tones(look(ui));
     let pal = theme::palette(look(ui));
@@ -531,7 +552,7 @@ pub fn round_text_button(ui: &mut egui::Ui, text: &str) -> Response {
 }
 
 /// The background of a picture tile (a project kind, a border, a look):
-/// grey, a shade darker on hover, and ringed in the text colour when it's
+/// gray, a shade darker on hover, and ringed in the text color when it's
 /// the chosen one, like the chosen toggles.
 pub fn chosen_tile(ui: &egui::Ui, rect: egui::Rect, radius: f32, on: bool, hovered: bool) {
     let t = theme::tones(look(ui));
@@ -542,7 +563,7 @@ pub fn chosen_tile(ui: &egui::Ui, rect: egui::Rect, radius: f32, on: bool, hover
 }
 
 /// A row in a window's side navigation (Settings, Pictures, Photo Editor):
-/// an icon and a name, filled in the text colour when chosen.
+/// an icon and a name, filled in the text color when chosen.
 pub fn nav_item(ui: &mut egui::Ui, icon: crate::icons::Icon, name: &str, on: bool) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
@@ -609,7 +630,7 @@ fn footer_row(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Option<
 
 /// A big choice in a short question (what to do with a dropped picture,
 /// how to start): an icon in a soft circle, a bold title and a line under
-/// it, on a grey card that darkens on hover.
+/// it, on a gray card that darkens on hover.
 pub fn choice_card(ui: &mut egui::Ui, icon: crate::icons::Icon, title: &str, sub: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));

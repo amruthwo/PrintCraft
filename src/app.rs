@@ -913,7 +913,7 @@ impl App {
         let (pw, ph) = (self.doc.width, self.doc.height);
         let (w, h) = (w.min(pw * 0.95), h.min(ph * 0.95));
         let (x, y) = match self.place_at.take() {
-            // centred where it was let go, but kept on the page
+            // centered where it was let go, but kept on the page
             Some((cx, cy)) => ((cx - w / 2.0).clamp(0.0, pw - w), (cy - h / 2.0).clamp(0.0, ph - h)),
             None => ((pw - w) / 2.0, (ph - h) / 2.0),
         };
@@ -1755,7 +1755,7 @@ mod drop_tests {
         let p = pictures(&app);
         assert_eq!(p.len(), 2);
         let c = p[1].frame.center();
-        assert!((c.0 - 2.0).abs() < 0.01 && (c.1 - 3.0).abs() < 0.01, "centred on the drop point, got {c:?}");
+        assert!((c.0 - 2.0).abs() < 0.01 && (c.1 - 3.0).abs() < 0.01, "centered on the drop point, got {c:?}");
         // near the edge it's kept on the page
         app.drop_at(photo(), Some(((0.1, 0.1), None)), &ctx);
         let f = pictures(&app)[2].frame;

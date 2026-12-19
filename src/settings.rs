@@ -39,7 +39,7 @@ impl Contact {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     pub look: Look,
-    /// The accent colour (Settings > Look).
+    /// The accent color (Settings > Look).
     #[serde(default)]
     pub accent: crate::theme::Accent,
     #[serde(default)]

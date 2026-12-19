@@ -665,6 +665,19 @@ impl eframe::App for Shell {
                 acts.push(a);
             }
         }
+        // For checking its look: PRINTCRAFT_OPEN=color:<0 swatches, 1 custom,
+        // 2 goes with> shows the color chooser as if a color button were open.
+        if let Ok(v) = std::env::var("PRINTCRAFT_OPEN")
+            && let Some(tab) = v.strip_prefix("color:").and_then(|t| t.parse::<usize>().ok())
+        {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("color-chooser-tab"), tab));
+            let current = crate::model::Rgba::hex("#d1495b");
+            egui::Area::new(egui::Id::new("color-preview")).fixed_pos(egui::pos2(380.0, 110.0)).order(egui::Order::Foreground).show(&ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let _ = crate::colors::chooser(ui, "preview", "Fill color", current, &mut self.app.settings, true);
+                });
+            });
+        }
         for a in acts {
             self.app.run(a, &ctx);
         }

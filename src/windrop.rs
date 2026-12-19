@@ -121,7 +121,7 @@ fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     let compression = u32::from_le_bytes(dib[16..20].try_into().ok()?);
     let used = u32::from_le_bytes(dib[32..36].try_into().ok()?) as usize;
     let palette = if bits <= 8 { (if used == 0 { 1 << bits } else { used }) * 4 } else { 0 };
-    // BI_BITFIELDS keeps three colour masks after a 40-byte header
+    // BI_BITFIELDS keeps three color masks after a 40-byte header
     let masks = if compression == 3 && header == 40 { 12 } else { 0 };
     let offset = 14 + header + masks + palette;
     let mut out = Vec::with_capacity(14 + dib.len());

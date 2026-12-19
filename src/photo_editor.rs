@@ -7,6 +7,7 @@
 use crate::fonts::Bold as _;
 use std::sync::Arc;
 
+use crate::icons::Icon;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, pos2, vec2};
 use image::DynamicImage;
 
@@ -19,7 +20,7 @@ const FINAL_SIDE: u32 = 3000;
 const TILE_SIDE: u32 = 140;
 
 /// The tools across the top. Their order matches `Act::Photo(n)`.
-const TOOLS: [(&str, &str); 6] = [("✂", "Crop & Turn"), ("🎨", "Color"), ("☀", "Light & Focus"), ("👁", "Red Eye"), ("✨", "Effects"), ("⭐", "Cut Out")];
+const TOOLS: [(Icon, &str); 6] = [(Icon::Crop, "Crop & Turn"), (Icon::Palette, "Color"), (Icon::Sun, "Light & Focus"), (Icon::Eye, "Red Eye"), (Icon::Sparkle, "Effects"), (Icon::Cut, "Cut Out")];
 
 /// Shapes offered for cut-outs.
 const CUT_SHAPES: [Outline; 8] = [Outline::Ellipse, Outline::Rounded, Outline::Heart, Outline::Star, Outline::Diamond, Outline::Hexagon, Outline::Cloud, Outline::Burst];
@@ -123,7 +124,7 @@ fn texture(ctx: &egui::Context, name: &str, img: &DynamicImage) -> TextureHandle
     ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()), egui::TextureOptions::LINEAR)
 }
 
-/// The largest rectangle of `size`'s shape that fits in `area`, centred.
+/// The largest rectangle of `size`'s shape that fits in `area`, centered.
 fn fit(area: Rect, size: egui::Vec2) -> Rect {
     let k = (area.width() / size.x).min(area.height() / size.y).max(0.01);
     Rect::from_center_size(area.center(), size * k)
@@ -284,11 +285,11 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
 
 /// A big, friendly choice button for the side panel: an icon, a name and a
 /// short line about it.
-fn choice(ui: &mut egui::Ui, on: bool, icon: &str, title: &str, sub: &str) -> bool {
+fn choice(ui: &mut egui::Ui, on: bool, icon: Icon, title: &str, sub: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     let v = ui.visuals();
     crate::widgets::chosen_tile(ui, r, 8.0, on, resp.hovered());
-    ui.painter().text(r.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(18.0), v.text_color());
+    crate::icons::paint(ui.painter(), Rect::from_center_size(r.left_center() + vec2(18.0, 0.0), vec2(18.0, 18.0)), icon, v.text_color());
     ui.painter().text(r.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, title, egui::FontId::proportional(14.0), v.strong_text_color());
     ui.painter().text(r.left_top() + vec2(36.0, 25.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(11.5), v.weak_text_color());
     ui.add_space(3.0);
@@ -370,8 +371,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
         // ---- the tools across the top, in one pill row
         ui.vertical_centered(|ui| {
             crate::widgets::pill_group(ui, |ui| {
-                for (i, (_, name)) in TOOLS.iter().enumerate() {
-                    if crate::widgets::toggle(ui, crate::widgets::Face::Words(name), p.tab == i as u8, name).clicked() {
+                for (i, (icon, name)) in TOOLS.iter().enumerate() {
+                    if crate::widgets::toggle(ui, crate::widgets::Face::IconWords(*icon, name), p.tab == i as u8, name).clicked() {
                         p.tab = i as u8;
                         p.drag = None;
                     }
@@ -432,7 +433,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                 });
                 ui.add_space(8.0);
             }
-            // The photo sits on a soft grey stage.
+            // The photo sits on a soft gray stage.
             let stage = ui.available_rect_before_wrap();
             ui.painter().rect_filled(stage, 16.0, crate::theme::tones(crate::widgets::look(ui)).button);
             let area = stage.shrink(20.0);
@@ -620,7 +621,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                     if ui.selectable_label(p.crop_shape == i, *name).clicked() {
                         p.crop_shape = i;
                         if let Some(k) = ratio {
-                            // The biggest box of that shape, centred, the way the photo lies.
+                            // The biggest box of that shape, centered, the way the photo lies.
                             let (iw, ih) = turned_size(src, a.turns);
                             let k = if iw >= ih { *k } else { 1.0 / *k };
                             let (mut bw, mut bh) = (iw, iw / k);
@@ -637,13 +638,13 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             ui.add_space(10.0);
             ui.label(RichText::new("Turn").bold());
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new("⟲ Turn Left").min_size(vec2(118.0, 30.0))).clicked() {
+                if crate::widgets::icon_text_button(ui, Icon::TurnLeft, "Turn Left").clicked() {
                     a.turns = (a.turns + 3) % 4;
                     for _ in 0..3 {
                         a.crop = crate::photo::turn_crop_clockwise(a.crop);
                     }
                 }
-                if ui.add(egui::Button::new("⟳ Turn Right").min_size(vec2(118.0, 30.0))).clicked() {
+                if crate::widgets::icon_text_button(ui, Icon::TurnRight, "Turn Right").clicked() {
                     a.turns = (a.turns + 1) % 4;
                     a.crop = crate::photo::turn_crop_clockwise(a.crop);
                 }
@@ -733,15 +734,15 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
         }
         _ => {
             heading(ui, "Cut Out", "Keep part of the photo and make the rest see-through. Faded, checkered areas will be cut away.");
-            let tools: [(&str, &str, &str); 5] = [
-                ("⭐", "A shape", "Heart, star, oval… move and stretch it"),
-                ("✏", "Draw around it", "Drag around what you want to keep"),
-                ("✨", "Magic wand", "Click areas of similar color"),
-                ("💧", "Pick a color", "Every part in that color"),
-                ("🖼", "Remove background", "One click, for a plain background"),
+            let tools: [(Icon, &str, &str); 5] = [
+                (Icon::Shapes, "A shape", "Heart, star, oval… move and stretch it"),
+                (Icon::Lasso, "Draw around it", "Drag around what you want to keep"),
+                (Icon::Wand, "Magic wand", "Click areas of similar color"),
+                (Icon::Eyedropper, "Pick a color", "Every part in that color"),
+                (Icon::RemoveBg, "Remove background", "One click, for a plain background"),
             ];
             for (k, (icon, title, sub)) in tools.iter().enumerate() {
-                if choice(ui, p.tool == k as u8, icon, title, sub) {
+                if choice(ui, p.tool == k as u8, *icon, title, sub) {
                     p.tool = k as u8;
                     p.drag = None;
                 }
@@ -771,7 +772,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                 4 => {
                     ui.label(RichText::new("PrintCraft looks at the edges of the photo and removes the background color that touches them.").weak().size(12.0));
                     slider(ui, &mut p.tolerance, 2.0..=60.0, |s| s.text("How much to remove"));
-                    if ui.add(egui::Button::new("✨ Remove Background").min_size(vec2(200.0, 32.0))).clicked()
+                    if crate::widgets::icon_text_button(ui, Icon::RemoveBg, "Remove Background").clicked()
                         && let Some((_, w)) = &p.work
                     {
                         let keep = crate::photo::remove_background(w, p.tolerance);

@@ -253,7 +253,7 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
         }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let mut k = st.kind as usize;
-            if crate::widgets::segmented(ui, &mut k, &["Something isn't working", "I have an idea", "A question"]) {
+            if crate::widgets::segmented_icons(ui, &mut k, &[(Some(crate::icons::Icon::Bug), "Something isn't working"), (Some(crate::icons::Icon::Bulb), "I have an idea"), (Some(crate::icons::Icon::Help), "A question")]) {
                 st.kind = k as u8;
             }
             ui.add_space(14.0);

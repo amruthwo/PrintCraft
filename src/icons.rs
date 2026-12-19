@@ -1,5 +1,5 @@
 //! Toolbar and panel icons: one outline set, drawn on a 24×24 grid with
-//! rounded ends, in the colour of the text (or the accent when a tool is
+//! rounded ends, in the color of the text (or the accent when a tool is
 //! on). Original drawings that echo the familiar meaning (page, folder,
 //! disk, printer...), not copies of any product's artwork.
 //!
@@ -103,6 +103,18 @@ pub enum Icon {
     Pin,
     ChevronLeft,
     ChevronRight,
+    Eyedropper,
+    TurnLeft,
+    TurnRight,
+    Check,
+    More,
+    Lasso,
+    RemoveBg,
+    Resize,
+    Portrait,
+    Landscape,
+    Bug,
+    Bulb,
     Share,
     Elements,
     Grid,
@@ -197,6 +209,18 @@ pub const ALL: &[Icon] = &[
     Icon::Pin,
     Icon::ChevronLeft,
     Icon::ChevronRight,
+    Icon::Eyedropper,
+    Icon::TurnLeft,
+    Icon::TurnRight,
+    Icon::Check,
+    Icon::More,
+    Icon::Lasso,
+    Icon::RemoveBg,
+    Icon::Resize,
+    Icon::Portrait,
+    Icon::Landscape,
+    Icon::Bug,
+    Icon::Bulb,
     Icon::Share,
     Icon::Elements,
     Icon::Grid,
@@ -208,9 +232,9 @@ pub const ALL: &[Icon] = &[
 enum Part {
     /// An outline in a small path language: M L H V Q C Z, absolute only.
     Line(&'static str),
-    /// A circle outline: centre and radius.
+    /// A circle outline: center and radius.
     Ring(f32, f32, f32),
-    /// A filled dot: centre and radius.
+    /// A filled dot: center and radius.
     Dot(f32, f32, f32),
     /// A rounded rectangle outline: left, top, width, height, corner.
     Box(f32, f32, f32, f32, f32),
@@ -317,6 +341,17 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Pin => vec![Line("M9 3.5 H15 M10 3.5 V9 L7 13.5 H17 L14 9 V3.5 M12 13.5 V20.5")],
         Icon::ChevronLeft => vec![Line("M14.5 6.5 L9 12 L14.5 17.5")],
         Icon::ChevronRight => vec![Line("M9.5 6.5 L15 12 L9.5 17.5")],
+        Icon::Eyedropper => vec![Line("M13.5 8.5 L16 6 Q17.8 4.2 19.3 5.7 Q20.8 7.2 19 9 L16.5 11.5"), Line("M11.5 7.5 L17.5 13.5"), Line("M13.2 10.2 L6 17.4 L5 20 L7.6 19 L14.8 11.8")],
+        Icon::TurnLeft | Icon::TurnRight => vec![Line("M6 7.8 Q8.5 4.5 12.5 4.5 Q19.5 4.5 19.5 12 Q19.5 19.5 12 19.5 Q6.5 19.5 4.9 14.5"), Line("M5.5 3.5 V8 H10")],
+        Icon::Check => vec![Line("M4.5 12.5 L9.5 17.5 L19.5 6.5")],
+        Icon::More => vec![Dot(5.5, 12.0, 1.7), Dot(12.0, 12.0, 1.7), Dot(18.5, 12.0, 1.7)],
+        Icon::Lasso => vec![Line("M12 3.5 Q20.5 3.5 20.5 8.8 Q20.5 14 12 14 Q3.5 14 3.5 8.8 Q3.5 3.5 12 3.5 Z"), Line("M7.5 13 Q5.5 16 8 17.5 Q10 18.8 8.5 21.5")],
+        Icon::RemoveBg => vec![Line("M3 7.5 V3 H7.5 M16.5 3 H21 V7.5 M21 16.5 V21 H16.5 M7.5 21 H3 V16.5"), Ring(12.0, 9.5, 3.2), Line("M6.8 18.5 Q7.5 14.8 12 14.8 Q16.5 14.8 17.2 18.5")],
+        Icon::Resize => vec![Line("M3.5 12 H20.5"), Line("M7.5 8 L3.5 12 L7.5 16"), Line("M16.5 8 L20.5 12 L16.5 16")],
+        Icon::Portrait => vec![Box(6.0, 3.0, 12.0, 18.0, 2.0)],
+        Icon::Landscape => vec![Box(3.0, 6.0, 18.0, 12.0, 2.0)],
+        Icon::Bug => vec![Line("M12 8.5 Q17 8.5 17 14.2 Q17 20 12 20 Q7 20 7 14.2 Q7 8.5 12 8.5 Z"), Line("M9.3 8.9 Q9.3 5 12 5 Q14.7 5 14.7 8.9"), Line("M12 11.5 V20 M7 13 H3.5 M17 13 H20.5 M7.4 17 L4.5 19 M16.6 17 L19.5 19 M8.3 9.5 L5.5 7 M15.7 9.5 L18.5 7")],
+        Icon::Bulb => vec![Line("M9 17 Q9 14.8 7.4 13.3 Q5.5 11.5 5.5 9 Q5.5 3 12 3 Q18.5 3 18.5 9 Q18.5 11.5 16.6 13.3 Q15 14.8 15 17 Z"), Line("M9.5 20.5 H14.5")],
         Icon::Share => vec![Line("M12 3.5 V14.5 M7.5 8 L12 3.5 L16.5 8"), Line("M5 11.5 V18.5 Q5 20.5 7 20.5 H17 Q19 20.5 19 18.5 V11.5")],
         Icon::Elements => vec![Box(3.5, 3.5, 7.5, 7.5, 1.0), Line("M17 3.5 L21 10.5 H13 Z"), Ring(7.25, 16.75, 3.75), Ring(17.0, 17.0, 3.75)],
         Icon::Grid => vec![Box(3.5, 3.5, 7.0, 7.0, 1.5), Box(13.5, 3.5, 7.0, 7.0, 1.5), Box(3.5, 13.5, 7.0, 7.0, 1.5), Box(13.5, 13.5, 7.0, 7.0, 1.5)],
@@ -324,7 +359,7 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Lightning => vec![Line("M13.5 2.5 L5 13.5 H11.5 L10.5 21.5 L19 10.5 H12.5 Z")],
         Icon::Settings => vec![Line("M4 7 H6.6 M11.4 7 H20"), Ring(9.0, 7.0, 2.4), Line("M4 17 H12.6 M17.4 17 H20"), Ring(15.0, 17.0, 2.4)],
     };
-    (parts, icon == Icon::Redo)
+    (parts, matches!(icon, Icon::Redo | Icon::TurnRight))
 }
 
 /// Adds a path written in the small path language to `pb`.
@@ -447,7 +482,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32) {
     painter.image(tex, square, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), ink);
 }
 
-/// A toolbar icon button: a grey wash on hover, faded when unavailable.
+/// A toolbar icon button: a gray wash on hover, faded when unavailable.
 pub fn button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     let v = ui.visuals();

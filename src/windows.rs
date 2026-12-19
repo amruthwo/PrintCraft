@@ -450,21 +450,21 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                                 });
                             });
                         });
-                        card(ui, "Accent colour", "The colour of the open section, the selected buttons and the main buttons.", |ui| {
+                        card(ui, "Accent color", "The color of the open section, the selected buttons and the main buttons.", |ui| {
                             ui.horizontal(|ui| {
                                 for a in crate::theme::Accent::ALL {
-                                    let (on_light, on_dark) = a.colours();
-                                    let colour = if s.look == crate::theme::Look::Light { on_light } else { on_dark };
+                                    let (on_light, on_dark) = a.colors();
+                                    let color = if s.look == crate::theme::Look::Light { on_light } else { on_dark };
                                     let (r, resp) = ui.allocate_exact_size(egui::vec2(76.0, 64.0), egui::Sense::click());
                                     let chosen = s.accent == a;
                                     if resp.hovered() || chosen {
                                         ui.painter().rect_filled(r, 10.0, ui.visuals().widgets.hovered.weak_bg_fill);
                                     }
                                     let dot = r.center_top() + egui::vec2(0.0, 22.0);
-                                    ui.painter().circle_filled(dot, 15.0, colour);
+                                    ui.painter().circle_filled(dot, 15.0, color);
                                     if chosen {
-                                        ui.painter().circle_stroke(dot, 19.0, egui::Stroke::new(2.0, colour));
-                                        ui.painter().text(dot, egui::Align2::CENTER_CENTER, "✔", egui::FontId::proportional(14.0), if s.look == crate::theme::Look::Light { egui::Color32::WHITE } else { egui::Color32::from_rgb(0x1C, 0x1B, 0x1B) });
+                                        ui.painter().circle_stroke(dot, 19.0, egui::Stroke::new(2.0, color));
+                                        crate::icons::paint(ui.painter(), egui::Rect::from_center_size(dot, egui::vec2(16.0, 16.0)), crate::icons::Icon::Check, if s.look == crate::theme::Look::Light { egui::Color32::WHITE } else { egui::Color32::from_rgb(0x1C, 0x1B, 0x1B) });
                                     }
                                     ui.painter().text(r.center_bottom() - egui::vec2(0.0, 10.0), egui::Align2::CENTER_CENTER, a.name(), egui::FontId::proportional(13.5), ui.visuals().text_color());
                                     if resp.clicked() && !chosen {
@@ -873,7 +873,7 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
         go |= print_now;
         *close |= cancel;
         let muted = ui.visuals().weak_text_color();
-        // One labelled row of the options column.
+        // One labeled row of the options column.
         fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(96.0, 34.0), egui::Sense::hover());
@@ -1031,7 +1031,7 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
             let full = ui.available_rect_before_wrap();
             let stage = egui::Rect::from_min_max(full.min, egui::pos2(full.right(), full.bottom() - thumbs));
             ui.painter().rect_filled(stage, 16.0, t.button);
-            // The sheet, fitted to the grey stage at 100%.
+            // The sheet, fitted to the gray stage at 100%.
             let room = stage.shrink2(egui::vec2(28.0, 28.0)) - egui::Margin { left: 0, right: 0, top: 0, bottom: 44 };
             ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
                 egui::ScrollArea::both().id_salt("print-preview").auto_shrink([false, false]).show(ui, |ui| {
@@ -1150,14 +1150,14 @@ pub struct ComponentDemo {
     search: String,
     size: f32,
     copies: u32,
-    colour: usize,
+    color: usize,
     combo: usize,
     bold: bool,
 }
 
 impl Default for ComponentDemo {
     fn default() -> Self {
-        Self { seg: 1, chip: 0, switch_on: true, switch_off: false, check: true, radio: 0, text: "Spring Bake Sale".into(), search: String::new(), size: 18.0, copies: 2, colour: 2, combo: 0, bold: true }
+        Self { seg: 1, chip: 0, switch_on: true, switch_off: false, check: true, radio: 0, text: "Spring Bake Sale".into(), search: String::new(), size: 18.0, copies: 2, color: 2, combo: 0, bold: true }
     }
 }
 
@@ -1182,7 +1182,7 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
             });
             ui.horizontal(|ui| {
                 ui.add_enabled(false, egui::Button::new("Not yet"));
-                let _ = ui.button("🔍 Find pictures");
+                let _ = crate::widgets::icon_text_button(ui, crate::icons::Icon::Search, "Find pictures");
             });
             heading(ui, "ICON BUTTONS");
             ui.horizontal(|ui| {
@@ -1242,12 +1242,12 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
             crate::widgets::radio_value(ui, &mut st.radio, 1, "Every page, side by side");
             w::switch(ui, &mut st.switch_on, "Snap to the ruler marks");
             w::switch(ui, &mut st.switch_off, "Show guidelines");
-            heading(ui, "COLOURS");
+            heading(ui, "COLORS");
             ui.horizontal(|ui| {
-                let colours = [(0xE6, 0x3B, 0x3B), (0xF2, 0xB6, 0x31), (0x0F, 0x6E, 0x6A), (0x2E, 0x4F, 0xD8), (0x7A, 0x2E, 0x8C), (0x1C, 0x1B, 0x1B), (0xFF, 0xFF, 0xFF)];
-                for (i, (r, g, b)) in colours.iter().enumerate() {
-                    if w::swatch(ui, egui::Color32::from_rgb(*r, *g, *b), st.colour == i, "A colour").clicked() {
-                        st.colour = i;
+                let colors = [(0xE6, 0x3B, 0x3B), (0xF2, 0xB6, 0x31), (0x0F, 0x6E, 0x6A), (0x2E, 0x4F, 0xD8), (0x7A, 0x2E, 0x8C), (0x1C, 0x1B, 0x1B), (0xFF, 0xFF, 0xFF)];
+                for (i, (r, g, b)) in colors.iter().enumerate() {
+                    if w::swatch(ui, egui::Color32::from_rgb(*r, *g, *b), st.color == i, "A color").clicked() {
+                        st.color = i;
                     }
                 }
             });
