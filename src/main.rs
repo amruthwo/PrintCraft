@@ -592,9 +592,15 @@ impl eframe::App for Shell {
         self.draw(ui);
     }
 
-    /// For checking the focus ring's look: PRINTCRAFT_TABS=<n> presses Tab
-    /// n times in a check picture.
+    /// Check pictures: the real pointer is ignored, and PRINTCRAFT_TABS=<n>
+    /// presses Tab n times (for checking the focus ring's look).
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // A check picture ignores wherever the real mouse pointer happens to
+        // be, so no stray hover or tooltip gets into it.
+        if self.app.screenshot.is_some() {
+            raw_input.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseMoved(_)));
+            raw_input.events.push(egui::Event::PointerGone);
+        }
         if let Some((_, frames)) = &self.app.screenshot
             && let Some(n) = std::env::var("PRINTCRAFT_TABS").ok().and_then(|v| v.parse::<u32>().ok())
             && (6..6 + 2 * n).contains(frames)

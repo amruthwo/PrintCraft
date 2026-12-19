@@ -690,7 +690,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
         }
         3 => {
             heading(ui, "Red Eye", "Turns the red glow in eyes from a camera flash back to a natural dark color.");
-            crate::widgets::check(ui, &mut a.red_eye, RichText::new("Fix red eyes").size(15.0));
+            crate::widgets::switch(ui, &mut a.red_eye, "Fix red eyes");
         }
         4 => {
             heading(ui, "Effects", "Click a look to try it on your photo.");
