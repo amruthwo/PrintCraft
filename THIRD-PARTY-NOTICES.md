@@ -6,6 +6,7 @@ their own license:
 
 | Font | Files | License |
 |---|---|---|
+| Figtree (Copyright 2022 The Figtree Project Authors) | `assets/fonts/Figtree-*.ttf` | SIL Open Font License 1.1, see [assets/fonts/OFL-Figtree.txt](assets/fonts/OFL-Figtree.txt) |
 | Nunito (Copyright 2014 The Nunito Project Authors) | `assets/fonts/Nunito-*.ttf` | SIL Open Font License 1.1, see [assets/fonts/OFL-Nunito.txt](assets/fonts/OFL-Nunito.txt) |
 | Dancing Script (Copyright 2016 The Dancing Script Project Authors, Reserved Font Name "Dancing Script") | `assets/fonts/DancingScript-*.ttf` | SIL Open Font License 1.1, see [assets/fonts/OFL-DancingScript.txt](assets/fonts/OFL-DancingScript.txt) |
 

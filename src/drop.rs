@@ -32,7 +32,11 @@ pub struct Dropped {
 
 impl Dropped {
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.picture.is_none() && self.html.is_none() && self.url.is_none() && self.text.is_none()
+        self.files.is_empty()
+            && self.picture.is_none()
+            && self.html.is_none()
+            && self.url.is_none()
+            && self.text.is_none()
     }
 
     /// Could this be a single picture (rather than projects, several files
@@ -41,7 +45,11 @@ impl Dropped {
         match self.files.as_slice() {
             [] => self.picture.is_some() || !self.picture_addresses().is_empty(),
             [one] => {
-                let ext = one.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                let ext = one
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 ext != "pcraft" && crate::kinds::Kind::from_legacy_extension(&ext).is_none()
             }
             _ => false,
@@ -56,12 +64,19 @@ impl Dropped {
             out.push(src);
         }
         if let Some(u) = &self.url {
-            let u = u.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string();
+            let u = u
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#'))
+                .unwrap_or("")
+                .to_string();
             if !u.is_empty() && !out.contains(&u) {
                 out.push(u);
             }
         }
-        out.retain(|u| u.starts_with("https://") || u.starts_with("http://") || u.starts_with("data:image/"));
+        out.retain(|u| {
+            u.starts_with("https://") || u.starts_with("http://") || u.starts_with("data:image/")
+        });
         out
     }
 }
@@ -123,7 +138,9 @@ pub fn img_src(html: &str) -> Option<String> {
     let mut from = 0;
     while let Some(i) = lower[from..].find("<img") {
         let tag_start = from + i;
-        let tag_end = lower[tag_start..].find('>').map_or(lower.len(), |e| tag_start + e);
+        let tag_end = lower[tag_start..]
+            .find('>')
+            .map_or(lower.len(), |e| tag_start + e);
         let tag = &lower[tag_start..tag_end];
         // " src=" so data-src and srcset don't match
         for pat in [" src=\"", " src='", "\tsrc=\"", "\nsrc=\""] {
@@ -151,7 +168,9 @@ pub fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     if !meta.ends_with(";base64") {
         return None;
     }
-    base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()
+    base64::engine::general_purpose::STANDARD
+        .decode(data.trim())
+        .ok()
 }
 
 #[cfg(test)]
@@ -161,21 +180,37 @@ mod tests {
     #[test]
     fn finds_the_picture_in_dragged_html() {
         let html = r#"Version:0.9<html><body><!--StartFragment--><a href="/x"><img data-src="no.png" alt="cat" src="https://example.com/cat.png?a=1&amp;b=2" srcset="x 2x"></a><!--EndFragment-->"#;
-        assert_eq!(img_src(html).as_deref(), Some("https://example.com/cat.png?a=1&b=2"));
+        assert_eq!(
+            img_src(html).as_deref(),
+            Some("https://example.com/cat.png?a=1&b=2")
+        );
         assert_eq!(img_src("<p>no pictures</p>"), None);
     }
 
     #[test]
     fn addresses_come_best_first() {
-        let d = Dropped { html: Some("<img src=\"https://a/p.jpg\">".into()), url: Some("https://a/page\n".into()), ..Default::default() };
-        assert_eq!(d.picture_addresses(), vec!["https://a/p.jpg".to_string(), "https://a/page".to_string()]);
-        let d = Dropped { url: Some("javascript:void(0)".into()), ..Default::default() };
+        let d = Dropped {
+            html: Some("<img src=\"https://a/p.jpg\">".into()),
+            url: Some("https://a/page\n".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            d.picture_addresses(),
+            vec!["https://a/p.jpg".to_string(), "https://a/page".to_string()]
+        );
+        let d = Dropped {
+            url: Some("javascript:void(0)".into()),
+            ..Default::default()
+        };
         assert!(d.picture_addresses().is_empty());
     }
 
     #[test]
     fn reads_data_addresses() {
-        assert_eq!(data_url_bytes("data:image/png;base64,iVBORw==").unwrap(), vec![0x89, 0x50, 0x4e, 0x47]);
+        assert_eq!(
+            data_url_bytes("data:image/png;base64,iVBORw==").unwrap(),
+            vec![0x89, 0x50, 0x4e, 0x47]
+        );
         assert!(data_url_bytes("data:text/plain,hi").is_none());
     }
 }

@@ -206,7 +206,7 @@ PrintCraft is free software: you can redistribute it and/or modify it under the 
 License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
 later version. See [LICENSE](LICENSE).
 
-The bundled fonts (Nunito and Dancing Script) are under the SIL Open Font License; see
+The bundled fonts (Figtree, Nunito and Dancing Script) are under the SIL Open Font License; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Not affiliated

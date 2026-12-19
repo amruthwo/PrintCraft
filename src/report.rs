@@ -6,6 +6,7 @@
 //! a folder that opens beside the browser, ready to drag into the form.
 //! Sending needs a (free) GitHub account; Copy the Report is there for email.
 
+use crate::fonts::Bold as _;
 use std::path::PathBuf;
 
 use eframe::egui::{self, RichText, TextureHandle, vec2};
@@ -66,27 +67,66 @@ impl ReportState {
 fn os_details() -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        return web_sys::window().and_then(|w| w.navigator().user_agent().ok()).map(|ua| format!("Web browser ({ua})")).unwrap_or_else(|| "Web browser".into());
+        return web_sys::window()
+            .and_then(|w| w.navigator().user_agent().ok())
+            .map(|ua| format!("Web browser ({ua})"))
+            .unwrap_or_else(|| "Web browser".into());
     }
     #[cfg(target_os = "linux")]
     {
-        let pretty = std::fs::read_to_string("/etc/os-release").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string())));
+        let pretty = std::fs::read_to_string("/etc/os-release")
+            .ok()
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("PRETTY_NAME=")
+                        .map(|v| v.trim_matches('"').to_string())
+                })
+            });
         return pretty.unwrap_or_else(|| "Linux".into());
     }
     #[cfg(target_os = "macos")]
     {
-        let v = std::process::Command::new("sw_vers").arg("-productVersion").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        let v = std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
         return format!("macOS {v}").trim().to_string();
     }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let out = std::process::Command::new("cmd").args(["/C", "ver"]).creation_flags(0x0800_0000).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "ver"])
+            .creation_flags(0x0800_0000)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
         // "Microsoft Windows [Version 10.0.22631.4317]": build 22000 and up is Windows 11.
-        let ver = out.split("Version ").nth(1).map(|v| v.trim().trim_end_matches(']').to_string()).unwrap_or_default();
-        let build: u32 = ver.split('.').nth(2).and_then(|b| b.parse().ok()).unwrap_or(0);
-        let name = if build >= 22000 { "Windows 11" } else if build > 0 { "Windows 10" } else { "Windows" };
-        return if ver.is_empty() { name.into() } else { format!("{name} ({ver})") };
+        let ver = out
+            .split("Version ")
+            .nth(1)
+            .map(|v| v.trim().trim_end_matches(']').to_string())
+            .unwrap_or_default();
+        let build: u32 = ver
+            .split('.')
+            .nth(2)
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(0);
+        let name = if build >= 22000 {
+            "Windows 11"
+        } else if build > 0 {
+            "Windows 10"
+        } else {
+            "Windows"
+        };
+        return if ver.is_empty() {
+            name.into()
+        } else {
+            format!("{name} ({ver})")
+        };
     }
     #[allow(unreachable_code)]
     std::env::consts::OS.to_string()
@@ -109,7 +149,9 @@ fn os_label() -> &'static str {
 fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -117,7 +159,11 @@ fn enc(s: &str) -> String {
 
 /// Keep long text from making the address too long for the browser.
 fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n).collect::<String>() + "…" }
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        s.chars().take(n).collect::<String>() + "…"
+    }
 }
 
 impl ReportState {
@@ -130,13 +176,22 @@ impl ReportState {
         if !first.is_empty() {
             return clip(first, 80);
         }
-        ["A problem in PrintCraft", "An idea for PrintCraft", "A question about PrintCraft"][self.kind as usize].into()
+        [
+            "A problem in PrintCraft",
+            "An idea for PrintCraft",
+            "A question about PrintCraft",
+        ][self.kind as usize]
+            .into()
     }
 
     /// The new-issue address with the right form and its fields filled in
     /// (the field names match .github/ISSUE_TEMPLATE).
     fn issue_url(&self, attached: bool) -> String {
-        let note = if attached { "\n\n(Attachments: drag the files from the PrintCraft report folder into this box.)" } else { "" };
+        let note = if attached {
+            "\n\n(Attachments: drag the files from the PrintCraft report folder into this box.)"
+        } else {
+            ""
+        };
         let mut q: Vec<(&str, String)> = vec![("title", self.title_or_default())];
         match self.kind {
             0 => {
@@ -168,9 +223,21 @@ impl ReportState {
     /// The whole report as plain text, for email.
     fn as_text(&self) -> String {
         let kind = ["Problem", "Idea", "Question"][self.kind as usize];
-        let mut t = format!("{kind}: {}\n\n{}\n", self.title_or_default(), self.what.trim());
+        let mut t = format!(
+            "{kind}: {}\n\n{}\n",
+            self.title_or_default(),
+            self.what.trim()
+        );
         if !self.steps.trim().is_empty() {
-            t += &format!("\n{}\n{}\n", if self.kind == 0 { "What I was doing:" } else { "Why it would help:" }, self.steps.trim());
+            t += &format!(
+                "\n{}\n{}\n",
+                if self.kind == 0 {
+                    "What I was doing:"
+                } else {
+                    "Why it would help:"
+                },
+                self.steps.trim()
+            );
         }
         t += &format!("\n{}\n", self.details);
         t
@@ -178,7 +245,11 @@ impl ReportState {
 
     fn shot_png(&self) -> Option<Vec<u8>> {
         let s = self.shot.as_ref()?;
-        let rgba: Vec<u8> = s.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+        let rgba: Vec<u8> = s
+            .pixels
+            .iter()
+            .flat_map(|c| c.to_srgba_unmultiplied())
+            .collect();
         let img = image::RgbaImage::from_raw(s.size[0] as u32, s.size[1] as u32, rgba)?;
         Some(crate::photo::to_png(&image::DynamicImage::ImageRgba8(img)))
     }
@@ -186,7 +257,8 @@ impl ReportState {
     /// Save the attachments together (desktop: a folder in Downloads that
     /// opens; browser: downloads). Returns the folder.
     fn save_attachments(&self, app: &App) -> Result<Option<PathBuf>, String> {
-        let mut files: Vec<(String, Vec<u8>)> = vec![("details.txt".into(), self.as_text().into_bytes())];
+        let mut files: Vec<(String, Vec<u8>)> =
+            vec![("details.txt".into(), self.as_text().into_bytes())];
         if self.include_shot
             && let Some(png) = self.shot_png()
         {
@@ -205,12 +277,19 @@ impl ReportState {
         }
         if crate::platform::WEB {
             for (name, bytes) in files.iter().skip(1) {
-                crate::platform::save_file(&format!("PrintCraft report {name}"), &[], |_| Ok(bytes.clone()))?;
+                crate::platform::save_file(&format!("PrintCraft report {name}"), &[], |_| {
+                    Ok(bytes.clone())
+                })?;
             }
             return Ok(None);
         }
-        let base = crate::platform::downloads_dir().or_else(crate::platform::data_dir).ok_or("No folder to save the report in.")?;
-        let dir = base.join(format!("PrintCraft report {}", crate::platform::now_ms() / 1000));
+        let base = crate::platform::downloads_dir()
+            .or_else(crate::platform::data_dir)
+            .ok_or("No folder to save the report in.")?;
+        let dir = base.join(format!(
+            "PrintCraft report {}",
+            crate::platform::now_ms() / 1000
+        ));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         for (name, bytes) in &files {
             std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string())?;
@@ -220,11 +299,18 @@ impl ReportState {
     }
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &mut bool, close: &mut bool) {
+pub fn window(
+    ctx: &egui::Context,
+    app: &mut App,
+    st: &mut ReportState,
+    open: &mut bool,
+    close: &mut bool,
+) {
     if st.shot_tex.is_none()
         && let Some(s) = &st.shot
     {
-        st.shot_tex = Some(ctx.load_texture("report-shot", s.clone(), egui::TextureOptions::LINEAR));
+        st.shot_tex =
+            Some(ctx.load_texture("report-shot", s.clone(), egui::TextureOptions::LINEAR));
     }
     crate::dialogs::window("Report a Problem or Suggest an Idea").open(open).default_size([620.0, 640.0]).show(ctx, |ui| {
         if let Some(folder) = &st.sent {
@@ -248,18 +334,18 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
                 1 => ("What's your idea?", "What would you like PrintCraft to do?", "How would it help you?", "For example: I make place cards for parties and…"),
                 _ => ("What's your question?", "Ask anything about using PrintCraft.", "", ""),
             };
-            ui.label(RichText::new("In a few words, what's it about?").strong());
+            ui.label(RichText::new("In a few words, what's it about?").bold());
             ui.add(egui::TextEdit::singleline(&mut st.title).hint_text("For example: Pictures turn black when I print").desired_width(f32::INFINITY));
             ui.add_space(6.0);
-            ui.label(RichText::new(what_label).strong());
+            ui.label(RichText::new(what_label).bold());
             ui.add(egui::TextEdit::multiline(&mut st.what).hint_text(what_hint).desired_rows(4).desired_width(f32::INFINITY));
             if !steps_label.is_empty() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(steps_label).strong());
+                ui.label(RichText::new(steps_label).bold());
                 ui.add(egui::TextEdit::multiline(&mut st.steps).hint_text(steps_hint).desired_rows(3).desired_width(f32::INFINITY));
             }
             ui.add_space(8.0);
-            ui.label(RichText::new("Include").strong());
+            ui.label(RichText::new("Include").bold());
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(st.shot.is_some(), |ui| crate::widgets::check(ui, &mut st.include_shot, "A picture of the PrintCraft window"));
                 if let Some(t) = &st.shot_tex {
@@ -296,9 +382,17 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut ReportState, open: &m
 }
 
 fn sent_page(ui: &mut egui::Ui, st: &ReportState, folder: Option<PathBuf>, close: &mut bool) {
-    ui.label(RichText::new("Almost done: finish on GitHub").size(18.0).strong());
+    ui.label(
+        RichText::new("Almost done: finish on GitHub")
+            .size(18.0)
+            .bold(),
+    );
     ui.add_space(8.0);
-    let mut steps = vec!["Your web browser opened GitHub's report form with your words already filled in.".to_string(), "Sign in to GitHub if it asks (or make a free account).".to_string()];
+    let mut steps = vec![
+        "Your web browser opened GitHub's report form with your words already filled in."
+            .to_string(),
+        "Sign in to GitHub if it asks (or make a free account).".to_string(),
+    ];
     match &folder {
         Some(dir) => steps.push(format!("A folder also opened: “{}”. Drag the files from it into the box near the bottom of the form.", dir.file_name().and_then(|n| n.to_str()).unwrap_or("PrintCraft report"))),
         None if st.include_shot || st.include_project => steps.push("The pictures and files were downloaded. Drag them into the box near the bottom of the form.".into()),
@@ -307,7 +401,7 @@ fn sent_page(ui: &mut egui::Ui, st: &ReportState, folder: Option<PathBuf>, close
     steps.push("Click Create (or Submit new issue) at the bottom. Thank you!".into());
     for (n, s) in steps.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}.", n + 1)).strong().size(15.0));
+            ui.label(RichText::new(format!("{}.", n + 1)).bold().size(15.0));
             ui.add(egui::Label::new(RichText::new(s).size(15.0)).wrap());
         });
         ui.add_space(4.0);

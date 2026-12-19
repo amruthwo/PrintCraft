@@ -169,7 +169,13 @@ pub enum Warp {
 }
 
 impl Warp {
-    pub const ALL: [Warp; 5] = [Warp::Straight, Warp::ArchUp, Warp::ArchDown, Warp::Wave, Warp::Bulge];
+    pub const ALL: [Warp; 5] = [
+        Warp::Straight,
+        Warp::ArchUp,
+        Warp::ArchDown,
+        Warp::Wave,
+        Warp::Bulge,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Warp::Straight => "Straight",
@@ -311,14 +317,26 @@ pub enum Content {
     },
     /// Several items moved and sized together; children use inches from
     /// the group's top-left corner at the size the group had when made.
-    Group { items: Vec<Item>, base_w: f32, base_h: f32 },
-    Shape { outline: Outline },
+    Group {
+        items: Vec<Item>,
+        base_w: f32,
+        base_h: f32,
+    },
+    Shape {
+        outline: Outline,
+    },
     Line,
-    Picture { asset: u64 },
-    Border { style: u8 },
+    Picture {
+        asset: u64,
+    },
+    Border {
+        style: u8,
+    },
     /// A decorative divider or flourish (see raster::ORNAMENT_NAMES),
     /// drawn in the line color with the fill color as its accent.
-    Ornament { style: u8 },
+    Ornament {
+        style: u8,
+    },
 }
 
 /// A stretch of letters (character positions start..end) with its own style.
@@ -349,7 +367,13 @@ pub struct CharStyle {
 }
 
 pub fn char_styles(look: &TextLook, runs: &[Span], n: usize) -> Vec<CharStyle> {
-    let base = CharStyle { bold: look.bold, italic: look.italic, underline: look.underline, color: look.color, size: look.size };
+    let base = CharStyle {
+        bold: look.bold,
+        italic: look.italic,
+        underline: look.underline,
+        color: look.color,
+        size: look.size,
+    };
     let mut v = vec![base; n];
     for r in runs {
         for s in v.iter_mut().take(r.end.min(n)).skip(r.start) {
@@ -379,7 +403,13 @@ pub fn shift_runs(runs: &mut Vec<Span>, old: &str, new: &str) {
     let a: Vec<char> = old.chars().collect();
     let b: Vec<char> = new.chars().collect();
     let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let post = a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count().min(a.len().min(b.len()) - pre);
+    let post = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count()
+        .min(a.len().min(b.len()) - pre);
     let (old_end, new_end) = (a.len() - post, b.len() - post);
     let delta = new_end as isize - old_end as isize;
     let map = |i: usize| -> usize {
@@ -678,11 +708,35 @@ impl Project {
         let panels = kind
             .panel_names()
             .iter()
-            .map(|n| Panel { name: (*n).into(), background: Rgba::WHITE, items: Vec::new(), pattern: 0, pattern_color: pattern_ink(), pattern_scale: 1.0, guides: Vec::new() })
+            .map(|n| Panel {
+                name: (*n).into(),
+                background: Rgba::WHITE,
+                items: Vec::new(),
+                pattern: 0,
+                pattern_color: pattern_ink(),
+                pattern_scale: 1.0,
+                guides: Vec::new(),
+            })
             .collect();
-        let mut p = Self { format: 1, kind, width: w, height: h, landscape, panels, assets: BTreeMap::new(), next_id: 1, notes: Vec::new(), sheet: None, banner: None, drop_on_picture: None };
+        let mut p = Self {
+            format: 1,
+            kind,
+            width: w,
+            height: h,
+            landscape,
+            panels,
+            assets: BTreeMap::new(),
+            next_id: 1,
+            notes: Vec::new(),
+            sheet: None,
+            banner: None,
+            drop_on_picture: None,
+        };
         if kind == Kind::Banner {
-            p.set_banner(BannerSetup { sheets: 4, tall: false });
+            p.set_banner(BannerSetup {
+                sheets: 4,
+                tall: false,
+            });
         }
         if let Some(l) = crate::kinds::sheet_presets(kind).first() {
             p.sheet = Some(l.layout.clone());
@@ -737,7 +791,12 @@ impl Project {
                     it.frame.h = (h - (oh - it.frame.h)).max(0.1);
                     continue;
                 }
-                it.frame = Frame::new(it.frame.x * k + dx, it.frame.y * k + dy, it.frame.w * k, it.frame.h * k);
+                it.frame = Frame::new(
+                    it.frame.x * k + dx,
+                    it.frame.y * k + dy,
+                    it.frame.w * k,
+                    it.frame.h * k,
+                );
                 if let Content::Text { look, runs, .. } = &mut it.content {
                     look.size *= k;
                     for r in runs.iter_mut() {
@@ -750,7 +809,11 @@ impl Project {
                 }
             }
             for g in &mut p.guides {
-                g.at = if g.vertical { g.at * k + dx } else { g.at * k + dy };
+                g.at = if g.vertical {
+                    g.at * k + dx
+                } else {
+                    g.at * k + dy
+                };
             }
         }
     }
@@ -763,7 +826,14 @@ impl Project {
 
     pub fn add_asset(&mut self, name: &str, bytes: Vec<u8>, credit: &str) -> u64 {
         let id = self.fresh_id();
-        self.assets.insert(id, Asset { name: name.into(), bytes, credit: credit.into() });
+        self.assets.insert(
+            id,
+            Asset {
+                name: name.into(),
+                bytes,
+                credit: credit.into(),
+            },
+        );
         id
     }
 
@@ -785,7 +855,9 @@ mod b64 {
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
         let s = String::deserialize(d)?;
-        base64::engine::general_purpose::STANDARD.decode(s).map_err(serde::de::Error::custom)
+        base64::engine::general_purpose::STANDARD
+            .decode(s)
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -818,17 +890,40 @@ mod page_size_tests {
     #[test]
     fn paper_matches_the_page() {
         assert_eq!(Project::new(Kind::Sign, false).paper(), Some((8.5, 11.0)));
-        assert_eq!(Project::new(Kind::CardQuarter, false).paper(), Some((8.5, 11.0)));
-        assert_eq!(Project::new(Kind::CardHalf, false).paper(), Some((11.0, 8.5)));
+        assert_eq!(
+            Project::new(Kind::CardQuarter, false).paper(),
+            Some((8.5, 11.0))
+        );
+        assert_eq!(
+            Project::new(Kind::CardHalf, false).paper(),
+            Some((11.0, 8.5))
+        );
         assert_eq!(Project::new(Kind::Label, false).paper(), None);
     }
 
     #[test]
     fn resizing_scales_and_centres() {
         let mut p = Project::new(Kind::Sign, false);
-        let look = TextLook { size: 20.0, ..Default::default() };
-        p.panels[0].items.push(Item::new(1, Frame::new(1.0, 1.0, 2.0, 2.0), Content::Text { text: "Hi".into(), look, shape: None, fit: false, runs: Vec::new() }));
-        p.panels[0].items.push(Item::new(2, Frame::new(0.25, 0.25, 8.0, 10.5), Content::Border { style: 0 }));
+        let look = TextLook {
+            size: 20.0,
+            ..Default::default()
+        };
+        p.panels[0].items.push(Item::new(
+            1,
+            Frame::new(1.0, 1.0, 2.0, 2.0),
+            Content::Text {
+                text: "Hi".into(),
+                look,
+                shape: None,
+                fit: false,
+                runs: Vec::new(),
+            },
+        ));
+        p.panels[0].items.push(Item::new(
+            2,
+            Frame::new(0.25, 0.25, 8.0, 10.5),
+            Content::Border { style: 0 },
+        ));
         // Letter to Tabloid: twice as tall would overflow sideways, so it grows by 11/8.5 and is centred down the page.
         p.resize_pages(11.0, 17.0, true);
         let k = 11.0 / 8.5;

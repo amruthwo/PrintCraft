@@ -95,7 +95,9 @@ const PAGE_SCRIPT: &str = r#"
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    let url = std::env::args().nth(1).unwrap_or_else(|| "https://images.google.com/".into());
+    let url = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "https://images.google.com/".into());
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         eprintln!("usage: printcraft-web <web address>");
         std::process::exit(2);
@@ -109,11 +111,18 @@ fn main() {
     });
 
     let event_loop = EventLoop::new();
-    let icon = image::load_from_memory(include_bytes!("../../assets/icon_light.png")).ok().and_then(|i| {
-        let i = i.thumbnail(64, 64).to_rgba8();
-        Icon::from_rgba(i.as_raw().clone(), i.width(), i.height()).ok()
-    });
-    let window = match WindowBuilder::new().with_title("PrintCraft – Google Images").with_inner_size(tao::dpi::LogicalSize::new(1120.0, 820.0)).with_window_icon(icon).build(&event_loop) {
+    let icon = image::load_from_memory(include_bytes!("../../assets/icon_light.png"))
+        .ok()
+        .and_then(|i| {
+            let i = i.thumbnail(64, 64).to_rgba8();
+            Icon::from_rgba(i.as_raw().clone(), i.width(), i.height()).ok()
+        });
+    let window = match WindowBuilder::new()
+        .with_title("PrintCraft – Google Images")
+        .with_inner_size(tao::dpi::LogicalSize::new(1120.0, 820.0))
+        .with_window_icon(icon)
+        .build(&event_loop)
+    {
         Ok(w) => w,
         Err(e) => {
             eprintln!("couldn't open the window: {e}");
@@ -133,7 +142,8 @@ fn main() {
     }
     // Keep Google's cookies (its consent choice and "I'm not a robot"
     // check) between uses, in PrintCraft's own data folder.
-    let data = directories::ProjectDirs::from("org", "PrintCraft", "PrintCraft").map(|d| d.data_dir().join("web"));
+    let data = directories::ProjectDirs::from("org", "PrintCraft", "PrintCraft")
+        .map(|d| d.data_dir().join("web"));
     if let Some(d) = &data {
         let _ = std::fs::create_dir_all(d);
     }
@@ -149,7 +159,11 @@ fn main() {
                 std::process::exit(0);
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
-                && v["src"].as_str().is_some_and(|s| s.starts_with("https://") || s.starts_with("http://") || s.starts_with("data:image/"))
+                && v["src"].as_str().is_some_and(|s| {
+                    s.starts_with("https://")
+                        || s.starts_with("http://")
+                        || s.starts_with("data:image/")
+                })
             {
                 let mut out = std::io::stdout().lock();
                 let _ = writeln!(out, "{v}");
@@ -185,7 +199,11 @@ fn main() {
         // The web context lives as long as the window.
         let _ = &context;
         *flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
+        if let Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            ..
+        } = event
+        {
             *flow = ControlFlow::Exit;
         }
     });

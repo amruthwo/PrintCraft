@@ -45,7 +45,11 @@ pub struct FontBook {
 
 /// Key egui knows a face by: family plus style suffix.
 pub fn face_key(family: &str, bold: bool, italic: bool) -> String {
-    format!("{family}|{}{}", if bold { "b" } else { "" }, if italic { "i" } else { "" })
+    format!(
+        "{family}|{}{}",
+        if bold { "b" } else { "" },
+        if italic { "i" } else { "" }
+    )
 }
 
 pub fn user_font_dir() -> Option<PathBuf> {
@@ -78,9 +82,20 @@ impl FontBook {
     }
 
     pub fn families(&self) -> Vec<String> {
-        let mut v = vec![DEFAULT_FAMILY.to_string(), SCRIPT_FAMILY.to_string(), BUILTIN_MONO.to_string()];
+        let mut v = vec![
+            DEFAULT_FAMILY.to_string(),
+            SCRIPT_FAMILY.to_string(),
+            BUILTIN_MONO.to_string(),
+        ];
         let s = self.shared.lock().unwrap();
-        v.extend(s.families.iter().filter(|(k, f)| (f.regular.is_some() || f.bold.is_some()) && k.as_str() != SCRIPT_FAMILY).map(|(k, _)| k.clone()));
+        v.extend(
+            s.families
+                .iter()
+                .filter(|(k, f)| {
+                    (f.regular.is_some() || f.bold.is_some()) && k.as_str() != SCRIPT_FAMILY
+                })
+                .map(|(k, _)| k.clone()),
+        );
         v
     }
 
@@ -106,19 +121,21 @@ impl FontBook {
                 pick.or(f.regular.clone()).or(f.bold.clone())
             })
         };
-        let bytes = path
-            .and_then(|p| std::fs::read(p).ok())
-            .unwrap_or_else(|| {
-                if family == DEFAULT_FAMILY {
-                    SANS[(bold as usize) | ((italic as usize) << 1)].to_vec()
-                } else if family == SCRIPT_FAMILY {
-                    if bold { SCRIPT_BOLD.to_vec() } else { SCRIPT_REGULAR.to_vec() }
-                } else if family == BUILTIN_MONO {
-                    epaint_default_fonts::HACK_REGULAR.to_vec()
+        let bytes = path.and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| {
+            if family == DEFAULT_FAMILY {
+                SANS[(bold as usize) | ((italic as usize) << 1)].to_vec()
+            } else if family == SCRIPT_FAMILY {
+                if bold {
+                    SCRIPT_BOLD.to_vec()
                 } else {
-                    epaint_default_fonts::UBUNTU_LIGHT.to_vec()
+                    SCRIPT_REGULAR.to_vec()
                 }
-            });
+            } else if family == BUILTIN_MONO {
+                epaint_default_fonts::HACK_REGULAR.to_vec()
+            } else {
+                epaint_default_fonts::UBUNTU_LIGHT.to_vec()
+            }
+        });
         let bytes = Arc::new(bytes);
         self.bytes_cache.lock().unwrap().insert(key, bytes.clone());
         bytes
@@ -134,15 +151,23 @@ impl FontBook {
             return !italic;
         }
         let s = self.shared.lock().unwrap();
-        s.families.get(family).is_some_and(|f| match (bold, italic) {
-            (true, true) => f.bold_italic.is_some(),
-            (true, false) => f.bold.is_some(),
-            _ => f.italic.is_some(),
-        })
+        s.families
+            .get(family)
+            .is_some_and(|f| match (bold, italic) {
+                (true, true) => f.bold_italic.is_some(),
+                (true, false) => f.bold.is_some(),
+                _ => f.italic.is_some(),
+            })
     }
 
     /// Make sure egui can draw this face; returns the egui family to use.
-    pub fn ensure(&self, ctx: &egui::Context, family: &str, bold: bool, italic: bool) -> egui::FontFamily {
+    pub fn ensure(
+        &self,
+        ctx: &egui::Context,
+        family: &str,
+        bold: bool,
+        italic: bool,
+    ) -> egui::FontFamily {
         let key = face_key(family, bold, italic);
         let fam = egui::FontFamily::Name(key.clone().into());
         if self.registered.lock().unwrap().contains(&key) {
@@ -154,22 +179,74 @@ impl FontBook {
         let mut reg = self.registered.lock().unwrap();
         reg.insert(key.clone());
         let mut defs = base_definitions();
-        let fallback: Vec<String> = defs.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+        let fallback: Vec<String> = defs
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
         for k in reg.iter() {
             let (f, style) = k.split_once('|').unwrap_or((k, ""));
-            let b = if k == &key { bytes.clone() } else { self.face_bytes(f, style.contains('b'), style.contains('i')) };
-            defs.font_data.insert(k.clone(), Arc::new(egui::FontData::from_owned((*b).clone())));
+            let b = if k == &key {
+                bytes.clone()
+            } else {
+                self.face_bytes(f, style.contains('b'), style.contains('i'))
+            };
+            defs.font_data.insert(
+                k.clone(),
+                Arc::new(egui::FontData::from_owned((*b).clone())),
+            );
             let mut chain = vec![k.clone()];
             chain.extend(fallback.iter().cloned());
-            defs.families.insert(egui::FontFamily::Name(k.clone().into()), chain);
+            defs.families
+                .insert(egui::FontFamily::Name(k.clone().into()), chain);
         }
         ctx.set_fonts(defs);
         fam
     }
 }
 
+/// PrintCraft's own words (menus, buttons, windows) are in Figtree (SIL Open
+/// Font License): regular for everyday text, semibold for headings and
+/// anything marked bold. egui's fonts stay behind them for symbols and emoji.
+const UI_REGULAR: &[u8] = include_bytes!("../assets/fonts/Figtree-Regular.ttf");
+const UI_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Figtree-SemiBold.ttf");
+pub const UI_BOLD: &str = "ui-bold";
+
 pub fn base_definitions() -> egui::FontDefinitions {
-    egui::FontDefinitions::default()
+    let mut defs = egui::FontDefinitions::default();
+    defs.font_data.insert(
+        "figtree".into(),
+        Arc::new(egui::FontData::from_static(UI_REGULAR)),
+    );
+    defs.font_data.insert(
+        "figtree-semibold".into(),
+        Arc::new(egui::FontData::from_static(UI_SEMIBOLD)),
+    );
+    let fallback = defs
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let mut regular = vec!["figtree".to_string()];
+    regular.extend(fallback.iter().cloned());
+    let mut bold = vec!["figtree-semibold".to_string()];
+    bold.extend(fallback.iter().cloned());
+    defs.families
+        .insert(egui::FontFamily::Proportional, regular);
+    defs.families
+        .insert(egui::FontFamily::Name(UI_BOLD.into()), bold);
+    defs
+}
+
+/// `.bold()` on interface text: semibold Figtree in the strong colour.
+pub trait Bold {
+    fn bold(self) -> egui::RichText;
+}
+
+impl Bold for egui::RichText {
+    fn bold(self) -> egui::RichText {
+        self.strong().family(egui::FontFamily::Name(UI_BOLD.into()))
+    }
 }
 
 fn font_dirs() -> Vec<PathBuf> {
@@ -187,7 +264,12 @@ fn font_dirs() -> Vec<PathBuf> {
     // Windows 10 and 11 install fonts for one person here unless
     // "Install for all users" is chosen.
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        v.push(PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts"));
+        v.push(
+            PathBuf::from(local)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Fonts"),
+        );
     }
     if let Some(home) = crate::platform::home_dir() {
         v.push(home.join(".fonts"));
@@ -204,7 +286,9 @@ fn walk(dir: &Path, depth: usize, f: &mut impl FnMut(&Path)) {
     if depth > 6 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -216,12 +300,18 @@ fn walk(dir: &Path, depth: usize, f: &mut impl FnMut(&Path)) {
 }
 
 fn index_file(p: &Path, found: &mut BTreeMap<String, Faces>) {
-    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if ext != "ttf" && ext != "otf" {
         return;
     }
     let Ok(bytes) = std::fs::read(p) else { return };
-    let Ok(face) = ttf_parser::Face::parse(&bytes, 0) else { return };
+    let Ok(face) = ttf_parser::Face::parse(&bytes, 0) else {
+        return;
+    };
     let mut family = None;
     let mut typographic = None;
     for n in face.names() {
@@ -232,7 +322,9 @@ fn index_file(p: &Path, found: &mut BTreeMap<String, Faces>) {
             family = n.to_string();
         }
     }
-    let Some(name) = typographic.or(family) else { return };
+    let Some(name) = typographic.or(family) else {
+        return;
+    };
     let bold = face.is_bold() || face.weight().to_number() >= 600;
     let italic = face.is_italic() || face.is_oblique();
     // Skip very light/heavy variants as the "regular" pick.

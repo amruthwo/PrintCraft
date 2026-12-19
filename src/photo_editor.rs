@@ -4,6 +4,7 @@
 //! The editor works on a small copy of the photo so every change shows at
 //! once; Apply repeats the same changes on a large copy.
 
+use crate::fonts::Bold as _;
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, pos2, vec2};
@@ -18,13 +19,35 @@ const FINAL_SIDE: u32 = 3000;
 const TILE_SIDE: u32 = 140;
 
 /// The tools across the top. Their order matches `Act::Photo(n)`.
-const TOOLS: [(&str, &str); 6] = [("✂", "Crop & Turn"), ("🎨", "Color"), ("☀", "Light & Focus"), ("👁", "Red Eye"), ("✨", "Effects"), ("⭐", "Cut Out")];
+const TOOLS: [(&str, &str); 6] = [
+    ("✂", "Crop & Turn"),
+    ("🎨", "Color"),
+    ("☀", "Light & Focus"),
+    ("👁", "Red Eye"),
+    ("✨", "Effects"),
+    ("⭐", "Cut Out"),
+];
 
 /// Shapes offered for cut-outs.
-const CUT_SHAPES: [Outline; 8] = [Outline::Ellipse, Outline::Rounded, Outline::Heart, Outline::Star, Outline::Diamond, Outline::Hexagon, Outline::Cloud, Outline::Burst];
+const CUT_SHAPES: [Outline; 8] = [
+    Outline::Ellipse,
+    Outline::Rounded,
+    Outline::Heart,
+    Outline::Star,
+    Outline::Diamond,
+    Outline::Hexagon,
+    Outline::Cloud,
+    Outline::Burst,
+];
 
 /// Crop shapes: label and width ÷ height (the long side follows the box).
-const CROP_SHAPES: [(&str, Option<f32>); 5] = [("Free", None), ("Square", Some(1.0)), ("4 × 6", Some(1.5)), ("5 × 7", Some(1.4)), ("8 × 10", Some(1.25))];
+const CROP_SHAPES: [(&str, Option<f32>); 5] = [
+    ("Free", None),
+    ("Square", Some(1.0)),
+    ("4 × 6", Some(1.5)),
+    ("5 × 7", Some(1.4)),
+    ("8 × 10", Some(1.25)),
+];
 
 /// A box being dragged on the picture: which handle (0–3 corners from the
 /// top left going clockwise, 4–7 edges top, right, bottom, left, 8 the whole
@@ -105,10 +128,17 @@ impl PhotoState {
                 self.adjust.shape_rect = [0.15, 0.3, 0.55, 0.95];
             }
             2 => {
-                let w = crate::photo::load(&crate::sample::test_photo(), WORK_SIDE).map(|i| i.to_rgba8());
+                let w = crate::photo::load(&crate::sample::test_photo(), WORK_SIDE)
+                    .map(|i| i.to_rgba8());
                 if let Some(w) = w {
                     let sel = crate::photo::wand(&w, 200, 285, self.tolerance);
-                    self.adjust.mask = Some(Arc::new(crate::photo::combine(None, w.width(), w.height(), &sel, Combine::New)));
+                    self.adjust.mask = Some(Arc::new(crate::photo::combine(
+                        None,
+                        w.width(),
+                        w.height(),
+                        &sel,
+                        Combine::New,
+                    )));
                     self.how = Combine::Add;
                 }
             }
@@ -119,12 +149,21 @@ impl PhotoState {
 
 fn texture(ctx: &egui::Context, name: &str, img: &DynamicImage) -> TextureHandle {
     let rgba = img.to_rgba8();
-    ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()), egui::TextureOptions::LINEAR)
+    ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(
+            [rgba.width() as usize, rgba.height() as usize],
+            rgba.as_raw(),
+        ),
+        egui::TextureOptions::LINEAR,
+    )
 }
 
 /// The largest rectangle of `size`'s shape that fits in `area`, centred.
 fn fit(area: Rect, size: egui::Vec2) -> Rect {
-    let k = (area.width() / size.x).min(area.height() / size.y).max(0.01);
+    let k = (area.width() / size.x)
+        .min(area.height() / size.y)
+        .max(0.01);
     Rect::from_center_size(area.center(), size * k)
 }
 
@@ -134,8 +173,19 @@ fn checkerboard(painter: &egui::Painter, r: Rect) {
     while y < r.bottom() {
         let (mut x, mut col) = (r.left(), 0);
         while x < r.right() {
-            let c = if (row + col) % 2 == 0 { Color32::from_gray(222) } else { Color32::from_gray(250) };
-            painter.rect_filled(Rect::from_min_max(pos2(x, y), pos2((x + cell).min(r.right()), (y + cell).min(r.bottom()))), 0.0, c);
+            let c = if (row + col) % 2 == 0 {
+                Color32::from_gray(222)
+            } else {
+                Color32::from_gray(250)
+            };
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x, y),
+                    pos2((x + cell).min(r.right()), (y + cell).min(r.bottom())),
+                ),
+                0.0,
+                c,
+            );
             x += cell;
             col += 1;
         }
@@ -145,23 +195,47 @@ fn checkerboard(painter: &egui::Painter, r: Rect) {
 }
 
 fn box_rect(r: Rect, b: [f32; 4]) -> Rect {
-    Rect::from_min_max(pos2(r.left() + b[0] * r.width(), r.top() + b[1] * r.height()), pos2(r.left() + b[2] * r.width(), r.top() + b[3] * r.height()))
+    Rect::from_min_max(
+        pos2(r.left() + b[0] * r.width(), r.top() + b[1] * r.height()),
+        pos2(r.left() + b[2] * r.width(), r.top() + b[3] * r.height()),
+    )
 }
 
 fn handle_points(b: Rect) -> [Pos2; 8] {
-    [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.center_top(), b.right_center(), b.center_bottom(), b.left_center()]
+    [
+        b.left_top(),
+        b.right_top(),
+        b.right_bottom(),
+        b.left_bottom(),
+        b.center_top(),
+        b.right_center(),
+        b.center_bottom(),
+        b.left_center(),
+    ]
 }
 
 /// A box over the picture: drag inside to move it, drag a corner or edge to
 /// resize or stretch it (Shift keeps its shape). `aspect` (width ÷ height
 /// in screen terms) fixes the shape. Returns true when the box changed.
-fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], aspect: Option<f32>, drag: &mut Option<BoxDrag>, shape: Option<Outline>, dim: bool) -> bool {
+fn box_editor(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    r: Rect,
+    bx: &mut [f32; 4],
+    aspect: Option<f32>,
+    drag: &mut Option<BoxDrag>,
+    shape: Option<Outline>,
+    dim: bool,
+) -> bool {
     let screen = box_rect(r, *bx);
     let grab = 12.0;
     let corners_only = aspect.is_some();
     let handle_at = |p: Pos2| -> Option<u8> {
         let pts = handle_points(screen);
-        (0..8u8).filter(|&i| !(corners_only && i >= 4)).find(|&i| pts[i as usize].distance(p) < grab).or_else(|| screen.contains(p).then_some(8))
+        (0..8u8)
+            .filter(|&i| !(corners_only && i >= 4))
+            .find(|&i| pts[i as usize].distance(p) < grab)
+            .or_else(|| screen.contains(p).then_some(8))
     };
     if let Some(h) = resp.hover_pos().and_then(handle_at) {
         ui.ctx().set_cursor_icon(match h {
@@ -176,7 +250,11 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
         && let Some(p) = resp.interact_pointer_pos()
         && let Some(h) = handle_at(p)
     {
-        *drag = Some(BoxDrag { handle: h, start: *bx, from: p });
+        *drag = Some(BoxDrag {
+            handle: h,
+            start: *bx,
+            from: p,
+        });
     }
     let mut changed = false;
     if let (Some(d), Some(p)) = (*drag, resp.interact_pointer_pos())
@@ -208,7 +286,11 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
                     n[3] = (s[3] + dy).clamp(s[1] + MIN, 1.0);
                 }
                 // Keep the shape: from the fixed crop shape, or the starting box with Shift.
-                let keep = aspect.or_else(|| (ui.input(|i| i.modifiers.shift) && h < 4).then(|| ((s[2] - s[0]) * r.width()) / ((s[3] - s[1]) * r.height()).max(1e-3)));
+                let keep = aspect.or_else(|| {
+                    (ui.input(|i| i.modifiers.shift) && h < 4).then(|| {
+                        ((s[2] - s[0]) * r.width()) / ((s[3] - s[1]) * r.height()).max(1e-3)
+                    })
+                });
                 if let Some(ar) = keep
                     && h < 4
                 {
@@ -249,26 +331,78 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
     let painter = ui.painter();
     if dim {
         let veil = Color32::from_black_alpha(130);
-        painter.rect_filled(Rect::from_min_max(r.left_top(), pos2(r.right(), screen.top())), 0.0, veil);
-        painter.rect_filled(Rect::from_min_max(pos2(r.left(), screen.bottom()), r.right_bottom()), 0.0, veil);
-        painter.rect_filled(Rect::from_min_max(pos2(r.left(), screen.top()), pos2(screen.left(), screen.bottom())), 0.0, veil);
-        painter.rect_filled(Rect::from_min_max(pos2(screen.right(), screen.top()), pos2(r.right(), screen.bottom())), 0.0, veil);
+        painter.rect_filled(
+            Rect::from_min_max(r.left_top(), pos2(r.right(), screen.top())),
+            0.0,
+            veil,
+        );
+        painter.rect_filled(
+            Rect::from_min_max(pos2(r.left(), screen.bottom()), r.right_bottom()),
+            0.0,
+            veil,
+        );
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(r.left(), screen.top()),
+                pos2(screen.left(), screen.bottom()),
+            ),
+            0.0,
+            veil,
+        );
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(screen.right(), screen.top()),
+                pos2(r.right(), screen.bottom()),
+            ),
+            0.0,
+            veil,
+        );
         // Thirds, a help for placing things.
         for k in [1.0 / 3.0, 2.0 / 3.0] {
             let x = screen.left() + screen.width() * k;
             let y = screen.top() + screen.height() * k;
-            painter.line_segment([pos2(x, screen.top()), pos2(x, screen.bottom())], Stroke::new(1.0, Color32::from_white_alpha(90)));
-            painter.line_segment([pos2(screen.left(), y), pos2(screen.right(), y)], Stroke::new(1.0, Color32::from_white_alpha(90)));
+            painter.line_segment(
+                [pos2(x, screen.top()), pos2(x, screen.bottom())],
+                Stroke::new(1.0, Color32::from_white_alpha(90)),
+            );
+            painter.line_segment(
+                [pos2(screen.left(), y), pos2(screen.right(), y)],
+                Stroke::new(1.0, Color32::from_white_alpha(90)),
+            );
         }
     }
     if let Some(o) = shape {
-        let pts: Vec<Pos2> = crate::raster::outline_points(o, screen.width(), screen.height()).into_iter().map(|(x, y)| pos2(screen.left() + x, screen.top() + y)).collect();
-        painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(3.0, Color32::from_black_alpha(140))));
-        painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, Color32::WHITE)));
-        painter.rect_stroke(screen, 0.0, Stroke::new(1.0, Color32::from_white_alpha(150)), egui::StrokeKind::Middle);
+        let pts: Vec<Pos2> = crate::raster::outline_points(o, screen.width(), screen.height())
+            .into_iter()
+            .map(|(x, y)| pos2(screen.left() + x, screen.top() + y))
+            .collect();
+        painter.add(egui::Shape::closed_line(
+            pts.clone(),
+            Stroke::new(3.0, Color32::from_black_alpha(140)),
+        ));
+        painter.add(egui::Shape::closed_line(
+            pts,
+            Stroke::new(1.5, Color32::WHITE),
+        ));
+        painter.rect_stroke(
+            screen,
+            0.0,
+            Stroke::new(1.0, Color32::from_white_alpha(150)),
+            egui::StrokeKind::Middle,
+        );
     } else {
-        painter.rect_stroke(screen, 0.0, Stroke::new(3.0, Color32::from_black_alpha(140)), egui::StrokeKind::Middle);
-        painter.rect_stroke(screen, 0.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Middle);
+        painter.rect_stroke(
+            screen,
+            0.0,
+            Stroke::new(3.0, Color32::from_black_alpha(140)),
+            egui::StrokeKind::Middle,
+        );
+        painter.rect_stroke(
+            screen,
+            0.0,
+            Stroke::new(1.5, Color32::WHITE),
+            egui::StrokeKind::Middle,
+        );
     }
     for (i, p) in handle_points(screen).iter().enumerate() {
         if corners_only && i >= 4 {
@@ -276,7 +410,12 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
         }
         let h = Rect::from_center_size(*p, vec2(11.0, 11.0));
         painter.rect_filled(h, 2.0, Color32::WHITE);
-        painter.rect_stroke(h, 2.0, Stroke::new(1.0, Color32::from_gray(60)), egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            h,
+            2.0,
+            Stroke::new(1.0, Color32::from_gray(60)),
+            egui::StrokeKind::Inside,
+        );
     }
     changed
 }
@@ -286,20 +425,49 @@ fn box_editor(ui: &egui::Ui, resp: &egui::Response, r: Rect, bx: &mut [f32; 4], 
 fn choice(ui: &mut egui::Ui, on: bool, icon: &str, title: &str, sub: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     let v = ui.visuals();
-    let fill = if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill };
+    let fill = if on {
+        v.selection.bg_fill.gamma_multiply(0.3)
+    } else if resp.hovered() {
+        v.widgets.hovered.weak_bg_fill
+    } else {
+        v.widgets.inactive.weak_bg_fill
+    };
     ui.painter().rect_filled(r, 8.0, fill);
     if on {
-        ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            r,
+            8.0,
+            Stroke::new(1.5, v.selection.bg_fill),
+            egui::StrokeKind::Inside,
+        );
     }
-    ui.painter().text(r.left_center() + vec2(18.0, 0.0), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(18.0), v.text_color());
-    ui.painter().text(r.left_top() + vec2(36.0, 6.0), egui::Align2::LEFT_TOP, title, egui::FontId::proportional(14.0), v.strong_text_color());
-    ui.painter().text(r.left_top() + vec2(36.0, 25.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(11.5), v.weak_text_color());
+    ui.painter().text(
+        r.left_center() + vec2(18.0, 0.0),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(18.0),
+        v.text_color(),
+    );
+    ui.painter().text(
+        r.left_top() + vec2(36.0, 6.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        egui::FontId::proportional(14.0),
+        v.strong_text_color(),
+    );
+    ui.painter().text(
+        r.left_top() + vec2(36.0, 25.0),
+        egui::Align2::LEFT_TOP,
+        sub,
+        egui::FontId::proportional(11.5),
+        v.weak_text_color(),
+    );
     ui.add_space(3.0);
     resp.clicked()
 }
 
 fn heading(ui: &mut egui::Ui, title: &str, help: &str) {
-    ui.label(RichText::new(title).size(17.0).strong());
+    ui.label(RichText::new(title).size(17.0).bold());
     if !help.is_empty() {
         ui.label(RichText::new(help).weak().size(12.5));
     }
@@ -310,18 +478,45 @@ fn heading(ui: &mut egui::Ui, title: &str, help: &str) {
 fn shape_tile(ui: &mut egui::Ui, on: bool, shape: Option<Outline>, tip: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::click());
     let v = ui.visuals();
-    ui.painter().rect_filled(r, 8.0, if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
+    ui.painter().rect_filled(
+        r,
+        8.0,
+        if on {
+            v.selection.bg_fill.gamma_multiply(0.3)
+        } else if resp.hovered() {
+            v.widgets.hovered.weak_bg_fill
+        } else {
+            v.widgets.inactive.weak_bg_fill
+        },
+    );
     if on {
-        ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, v.selection.bg_fill), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            r,
+            8.0,
+            Stroke::new(1.5, v.selection.bg_fill),
+            egui::StrokeKind::Inside,
+        );
     }
     let inner = r.shrink(10.0);
     match shape {
         Some(o) => {
-            let pts: Vec<Pos2> = crate::raster::outline_points(o, inner.width(), inner.height()).into_iter().map(|(x, y)| pos2(inner.left() + x, inner.top() + y)).collect();
-            ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.8, v.text_color())));
+            let pts: Vec<Pos2> = crate::raster::outline_points(o, inner.width(), inner.height())
+                .into_iter()
+                .map(|(x, y)| pos2(inner.left() + x, inner.top() + y))
+                .collect();
+            ui.painter().add(egui::Shape::closed_line(
+                pts,
+                Stroke::new(1.8, v.text_color()),
+            ));
         }
         None => {
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "None", egui::FontId::proportional(12.0), v.text_color());
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                "None",
+                egui::FontId::proportional(12.0),
+                v.text_color(),
+            );
         }
     }
     resp.on_hover_text(tip).clicked()
@@ -334,15 +529,29 @@ fn overlay_image(keep: &[u8], w: u32, h: u32) -> egui::ColorImage {
     for y in 0..h {
         for x in 0..w {
             let k = keep[(y * w + x) as usize];
-            let g = if ((x / 8) + (y / 8)) % 2 == 0 { 222 } else { 252 };
+            let g = if ((x / 8) + (y / 8)) % 2 == 0 {
+                222
+            } else {
+                252
+            };
             let a = ((255 - k) as f32 * 0.8) as u8;
             px.push(Color32::from_rgba_unmultiplied(g, g, g, a));
         }
     }
-    egui::ColorImage { size: [w as usize, h as usize], pixels: px, source_size: vec2(w as f32, h as f32) }
+    egui::ColorImage {
+        size: [w as usize, h as usize],
+        pixels: px,
+        source_size: vec2(w as f32, h as f32),
+    }
 }
 
-pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut bool, close: &mut bool) {
+pub fn show(
+    ctx: &egui::Context,
+    app: &mut App,
+    p: &mut PhotoState,
+    open: &mut bool,
+    close: &mut bool,
+) {
     // A small copy of the photo to work on, read once.
     if p.src.is_none() {
         let Some(asset) = app.doc.assets.get(&p.asset) else {
@@ -372,177 +581,306 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
     let mut apply = false;
     let mut picked: Option<(u32, u32, bool)> = None; // pixel, and "double click"
     let mut lasso_done = false;
-    crate::dialogs::window("Photo Editor").open(open).default_size([1040.0, 700.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
-        // ---- the tools across the top
-        ui.horizontal(|ui| {
-            for (i, (icon, name)) in TOOLS.iter().enumerate() {
-                let on = p.tab == i as u8;
-                let text = RichText::new(format!("{icon}  {name}")).size(14.5);
-                let b = egui::Button::new(if on { text.strong() } else { text }).min_size(vec2(118.0, 34.0)).corner_radius(17.0).selected(on);
-                if ui.add(b).clicked() {
-                    p.tab = i as u8;
-                    p.drag = None;
-                }
-            }
-        });
-        ui.add_space(4.0);
-        ui.separator();
-
-        // ---- the bar under the picture
-        let mut start_over = false;
-        let mut undo = false;
-        let mut comparing = false;
-        egui::Panel::bottom("photo-actions").show(ui, |ui| {
-            ui.add_space(4.0);
+    crate::dialogs::window("Photo Editor")
+        .open(open)
+        .default_size([1040.0, 700.0])
+        .min_size([760.0, 520.0])
+        .show(ctx, |ui| {
+            // ---- the tools across the top
             ui.horizontal(|ui| {
-                undo = ui.add_enabled(!p.history.is_empty(), egui::Button::new("↶ Undo").min_size(vec2(80.0, 30.0))).on_hover_text("Take back the last change (Ctrl+Z)").clicked();
-                start_over = ui.add(egui::Button::new("Start Over").min_size(vec2(90.0, 30.0))).on_hover_text("Go back to the photo as it was").clicked();
-                let cmp = ui.add(egui::Button::new("👁 Hold to Compare").min_size(vec2(140.0, 30.0)).sense(Sense::click_and_drag())).on_hover_text("Press and hold to see the photo as it was");
-                comparing = cmp.is_pointer_button_down_on();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ok = egui::Button::new(RichText::new("✔ Apply").size(15.0).strong().color(ui.visuals().selection.stroke.color)).fill(ui.visuals().selection.bg_fill).min_size(vec2(110.0, 32.0));
-                    if ui.add(ok).on_hover_text("Keep these changes").clicked() {
-                        apply = true;
+                for (i, (icon, name)) in TOOLS.iter().enumerate() {
+                    let on = p.tab == i as u8;
+                    let text = RichText::new(format!("{icon}  {name}")).size(14.5);
+                    let b = egui::Button::new(if on { text.bold() } else { text })
+                        .min_size(vec2(118.0, 34.0))
+                        .corner_radius(17.0)
+                        .selected(on);
+                    if ui.add(b).clicked() {
+                        p.tab = i as u8;
+                        p.drag = None;
                     }
-                    if ui.add(egui::Button::new("Cancel").min_size(vec2(80.0, 32.0))).clicked() {
-                        *close = true;
-                    }
-                });
+                }
             });
-            ui.add_space(2.0);
-        });
-        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
-            undo = true;
-        }
-        if undo && let Some(prev) = p.history.pop() {
-            p.adjust = prev;
-            p.pending = None;
-        }
-        if start_over && p.adjust != Adjust::default() {
-            p.history.push(p.adjust.clone());
-            p.adjust = Adjust::default();
-            p.lasso.clear();
-            p.crop_shape = 0;
-        }
+            ui.add_space(4.0);
+            ui.separator();
 
-        // ---- the side panel for the current tool
-        egui::Panel::left("photo-side").exact_size(300.0).resizable(false).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            // ---- the bar under the picture
+            let mut start_over = false;
+            let mut undo = false;
+            let mut comparing = false;
+            egui::Panel::bottom("photo-actions").show(ui, |ui| {
                 ui.add_space(4.0);
-                side_panel(ui, ctx, p, &src);
+                ui.horizontal(|ui| {
+                    undo = ui
+                        .add_enabled(
+                            !p.history.is_empty(),
+                            egui::Button::new("↶ Undo").min_size(vec2(80.0, 30.0)),
+                        )
+                        .on_hover_text("Take back the last change (Ctrl+Z)")
+                        .clicked();
+                    start_over = ui
+                        .add(egui::Button::new("Start Over").min_size(vec2(90.0, 30.0)))
+                        .on_hover_text("Go back to the photo as it was")
+                        .clicked();
+                    let cmp = ui
+                        .add(
+                            egui::Button::new("👁 Hold to Compare")
+                                .min_size(vec2(140.0, 30.0))
+                                .sense(Sense::click_and_drag()),
+                        )
+                        .on_hover_text("Press and hold to see the photo as it was");
+                    comparing = cmp.is_pointer_button_down_on();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let ok = egui::Button::new(
+                            RichText::new("✔ Apply")
+                                .size(15.0)
+                                .bold()
+                                .color(ui.visuals().selection.stroke.color),
+                        )
+                        .fill(ui.visuals().selection.bg_fill)
+                        .min_size(vec2(110.0, 32.0));
+                        if ui.add(ok).on_hover_text("Keep these changes").clicked() {
+                            apply = true;
+                        }
+                        if ui
+                            .add(egui::Button::new("Cancel").min_size(vec2(80.0, 32.0)))
+                            .clicked()
+                        {
+                            *close = true;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+            });
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
+                undo = true;
+            }
+            if undo && let Some(prev) = p.history.pop() {
+                p.adjust = prev;
+                p.pending = None;
+            }
+            if start_over && p.adjust != Adjust::default() {
+                p.history.push(p.adjust.clone());
+                p.adjust = Adjust::default();
+                p.lasso.clear();
+                p.crop_shape = 0;
+            }
+
+            // ---- the side panel for the current tool
+            egui::Panel::left("photo-side")
+                .exact_size(300.0)
+                .resizable(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.add_space(4.0);
+                        side_panel(ui, ctx, p, &src);
+                    });
+                });
+
+            // ---- the picture
+            egui::CentralPanel::default().show(ui, |ui| {
+                if p.tab == 5 {
+                    ui.horizontal(|ui| {
+                        ui.label("Show:");
+                        ui.selectable_value(
+                            &mut p.finished_view,
+                            false,
+                            "What will be cut (faded)",
+                        );
+                        ui.selectable_value(&mut p.finished_view, true, "The finished picture");
+                    });
+                }
+                let area = ui.available_rect_before_wrap().shrink(12.0);
+                let cutting = p.tab == 5 && !p.finished_view;
+                // Which picture to show: the photo before cropping (crop tool),
+                // before the cut-out (cut-out tool), or the finished result.
+                let mut view = p.adjust.clone();
+                if p.tab == 0 {
+                    view.crop = [0.0; 4];
+                }
+                if p.tab == 0 || cutting {
+                    view.mask = None;
+                    view.shape = None;
+                }
+                if p.shown.as_ref().is_none_or(|(a, _)| *a != view) {
+                    let img = crate::photo::apply_to(&src, &view);
+                    p.shown = Some((view, texture(ctx, "photo-view", &img)));
+                }
+                let tex = if comparing {
+                    p.original.clone()
+                } else {
+                    p.shown.as_ref().map(|(_, t)| t.clone())
+                };
+                let Some(tex) = tex else { return };
+                let r = fit(area, tex.size_vec2());
+                let sense = if comparing {
+                    Sense::hover()
+                } else {
+                    Sense::click_and_drag()
+                };
+                let resp = ui.allocate_rect(r, sense);
+                checkerboard(ui.painter(), r);
+                ui.painter().image(
+                    tex.id(),
+                    r,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                if comparing {
+                    ui.painter().text(
+                        r.left_top() + vec2(10.0, 10.0),
+                        egui::Align2::LEFT_TOP,
+                        "Before",
+                        egui::FontId::proportional(15.0),
+                        Color32::WHITE,
+                    );
+                    return;
+                }
+                match p.tab {
+                    0 => {
+                        // The crop box: what's kept.
+                        let mut b = [
+                            p.adjust.crop[0],
+                            p.adjust.crop[1],
+                            1.0 - p.adjust.crop[2],
+                            1.0 - p.adjust.crop[3],
+                        ];
+                        let aspect = CROP_SHAPES[p.crop_shape].1.map(|k| {
+                            if (b[2] - b[0]) * r.width() >= (b[3] - b[1]) * r.height() {
+                                k
+                            } else {
+                                1.0 / k
+                            }
+                        });
+                        if box_editor(ui, &resp, r, &mut b, aspect, &mut p.drag, None, true) {
+                            p.adjust.crop = [b[0], b[1], 1.0 - b[2], 1.0 - b[3]];
+                        }
+                    }
+                    5 if cutting => {
+                        // Faded checkerboard over what will be cut away.
+                        if let Some((_, w)) = &p.work {
+                            let (ww, wh) = (w.width(), w.height());
+                            let okey: OverlayKey = (
+                                p.adjust
+                                    .mask
+                                    .as_ref()
+                                    .map(|m| Arc::as_ptr(m) as usize)
+                                    .unwrap_or(0),
+                                p.adjust.shape,
+                                p.adjust.shape_rect,
+                                ww,
+                                wh,
+                            );
+                            if p.adjust.mask.is_some() || p.adjust.shape.is_some() {
+                                if p.overlay.as_ref().is_none_or(|(k, _)| *k != okey) {
+                                    let keep = crate::photo::keep_map(&p.adjust, ww, wh);
+                                    p.overlay = Some((
+                                        okey,
+                                        ctx.load_texture(
+                                            "photo-cut",
+                                            overlay_image(&keep, ww, wh),
+                                            egui::TextureOptions::LINEAR,
+                                        ),
+                                    ));
+                                }
+                                if let Some((_, t)) = &p.overlay {
+                                    ui.painter().image(
+                                        t.id(),
+                                        r,
+                                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                        Color32::WHITE,
+                                    );
+                                }
+                            }
+                            match p.tool {
+                                0 => {
+                                    if p.adjust.shape.is_some() {
+                                        let mut b = p.adjust.shape_rect;
+                                        if box_editor(
+                                            ui,
+                                            &resp,
+                                            r,
+                                            &mut b,
+                                            None,
+                                            &mut p.drag,
+                                            p.adjust.shape,
+                                            false,
+                                        ) {
+                                            p.adjust.shape_rect = b;
+                                        }
+                                    }
+                                }
+                                1..=3 => {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                                    let to_px = |q: Pos2| {
+                                        (
+                                            ((q.x - r.left()) / r.width() * ww as f32)
+                                                .clamp(0.0, ww as f32 - 1.0),
+                                            ((q.y - r.top()) / r.height() * wh as f32)
+                                                .clamp(0.0, wh as f32 - 1.0),
+                                        )
+                                    };
+                                    if let Some(pos) = resp.interact_pointer_pos() {
+                                        if resp.clicked() || resp.double_clicked() {
+                                            let (x, y) = to_px(pos);
+                                            picked =
+                                                Some((x as u32, y as u32, resp.double_clicked()));
+                                        } else if p.tool == 1 {
+                                            // Drag around it: a freehand outline.
+                                            let q = to_px(pos);
+                                            if resp.drag_started() {
+                                                p.lasso.clear();
+                                                p.lasso.push(q);
+                                            } else if resp.dragged()
+                                                && p.lasso.last().is_none_or(|l| {
+                                                    (l.0 - q.0).hypot(l.1 - q.1) > 3.0
+                                                })
+                                            {
+                                                p.lasso.push(q);
+                                            }
+                                            if resp.drag_stopped() && p.lasso.len() >= 3 {
+                                                lasso_done = true;
+                                            }
+                                        }
+                                    }
+                                    if p.tool == 1 && !p.lasso.is_empty() {
+                                        let to_screen = |q: &(f32, f32)| {
+                                            pos2(
+                                                r.left() + q.0 / ww as f32 * r.width(),
+                                                r.top() + q.1 / wh as f32 * r.height(),
+                                            )
+                                        };
+                                        let mut pts: Vec<Pos2> =
+                                            p.lasso.iter().map(to_screen).collect();
+                                        if !resp.dragged()
+                                            && let Some(h) = resp.hover_pos()
+                                        {
+                                            pts.push(h);
+                                        }
+                                        ui.painter().add(egui::Shape::line(
+                                            pts.clone(),
+                                            Stroke::new(3.0, Color32::WHITE),
+                                        ));
+                                        ui.painter().add(egui::Shape::line(
+                                            pts,
+                                            Stroke::new(1.5, Color32::from_rgb(222, 64, 160)),
+                                        ));
+                                        ui.painter().circle(
+                                            to_screen(&p.lasso[0]),
+                                            6.0,
+                                            Color32::from_rgb(222, 64, 160),
+                                            Stroke::new(1.5, Color32::WHITE),
+                                        );
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             });
         });
-
-        // ---- the picture
-        egui::CentralPanel::default().show(ui, |ui| {
-            if p.tab == 5 {
-                ui.horizontal(|ui| {
-                    ui.label("Show:");
-                    ui.selectable_value(&mut p.finished_view, false, "What will be cut (faded)");
-                    ui.selectable_value(&mut p.finished_view, true, "The finished picture");
-                });
-            }
-            let area = ui.available_rect_before_wrap().shrink(12.0);
-            let cutting = p.tab == 5 && !p.finished_view;
-            // Which picture to show: the photo before cropping (crop tool),
-            // before the cut-out (cut-out tool), or the finished result.
-            let mut view = p.adjust.clone();
-            if p.tab == 0 {
-                view.crop = [0.0; 4];
-            }
-            if p.tab == 0 || cutting {
-                view.mask = None;
-                view.shape = None;
-            }
-            if p.shown.as_ref().is_none_or(|(a, _)| *a != view) {
-                let img = crate::photo::apply_to(&src, &view);
-                p.shown = Some((view, texture(ctx, "photo-view", &img)));
-            }
-            let tex = if comparing { p.original.clone() } else { p.shown.as_ref().map(|(_, t)| t.clone()) };
-            let Some(tex) = tex else { return };
-            let r = fit(area, tex.size_vec2());
-            let sense = if comparing { Sense::hover() } else { Sense::click_and_drag() };
-            let resp = ui.allocate_rect(r, sense);
-            checkerboard(ui.painter(), r);
-            ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            if comparing {
-                ui.painter().text(r.left_top() + vec2(10.0, 10.0), egui::Align2::LEFT_TOP, "Before", egui::FontId::proportional(15.0), Color32::WHITE);
-                return;
-            }
-            match p.tab {
-                0 => {
-                    // The crop box: what's kept.
-                    let mut b = [p.adjust.crop[0], p.adjust.crop[1], 1.0 - p.adjust.crop[2], 1.0 - p.adjust.crop[3]];
-                    let aspect = CROP_SHAPES[p.crop_shape].1.map(|k| if (b[2] - b[0]) * r.width() >= (b[3] - b[1]) * r.height() { k } else { 1.0 / k });
-                    if box_editor(ui, &resp, r, &mut b, aspect, &mut p.drag, None, true) {
-                        p.adjust.crop = [b[0], b[1], 1.0 - b[2], 1.0 - b[3]];
-                    }
-                }
-                5 if cutting => {
-                    // Faded checkerboard over what will be cut away.
-                    if let Some((_, w)) = &p.work {
-                        let (ww, wh) = (w.width(), w.height());
-                        let okey: OverlayKey = (p.adjust.mask.as_ref().map(|m| Arc::as_ptr(m) as usize).unwrap_or(0), p.adjust.shape, p.adjust.shape_rect, ww, wh);
-                        if p.adjust.mask.is_some() || p.adjust.shape.is_some() {
-                            if p.overlay.as_ref().is_none_or(|(k, _)| *k != okey) {
-                                let keep = crate::photo::keep_map(&p.adjust, ww, wh);
-                                p.overlay = Some((okey, ctx.load_texture("photo-cut", overlay_image(&keep, ww, wh), egui::TextureOptions::LINEAR)));
-                            }
-                            if let Some((_, t)) = &p.overlay {
-                                ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                            }
-                        }
-                        match p.tool {
-                            0 => {
-                                if p.adjust.shape.is_some() {
-                                    let mut b = p.adjust.shape_rect;
-                                    if box_editor(ui, &resp, r, &mut b, None, &mut p.drag, p.adjust.shape, false) {
-                                        p.adjust.shape_rect = b;
-                                    }
-                                }
-                            }
-                            1..=3 => {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-                                let to_px = |q: Pos2| (((q.x - r.left()) / r.width() * ww as f32).clamp(0.0, ww as f32 - 1.0), ((q.y - r.top()) / r.height() * wh as f32).clamp(0.0, wh as f32 - 1.0));
-                                if let Some(pos) = resp.interact_pointer_pos() {
-                                    if resp.clicked() || resp.double_clicked() {
-                                        let (x, y) = to_px(pos);
-                                        picked = Some((x as u32, y as u32, resp.double_clicked()));
-                                    } else if p.tool == 1 {
-                                        // Drag around it: a freehand outline.
-                                        let q = to_px(pos);
-                                        if resp.drag_started() {
-                                            p.lasso.clear();
-                                            p.lasso.push(q);
-                                        } else if resp.dragged() && p.lasso.last().is_none_or(|l| (l.0 - q.0).hypot(l.1 - q.1) > 3.0) {
-                                            p.lasso.push(q);
-                                        }
-                                        if resp.drag_stopped() && p.lasso.len() >= 3 {
-                                            lasso_done = true;
-                                        }
-                                    }
-                                }
-                                if p.tool == 1 && !p.lasso.is_empty() {
-                                    let to_screen = |q: &(f32, f32)| pos2(r.left() + q.0 / ww as f32 * r.width(), r.top() + q.1 / wh as f32 * r.height());
-                                    let mut pts: Vec<Pos2> = p.lasso.iter().map(to_screen).collect();
-                                    if !resp.dragged()
-                                        && let Some(h) = resp.hover_pos()
-                                    {
-                                        pts.push(h);
-                                    }
-                                    ui.painter().add(egui::Shape::line(pts.clone(), Stroke::new(3.0, Color32::WHITE)));
-                                    ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, Color32::from_rgb(222, 64, 160))));
-                                    ui.painter().circle(to_screen(&p.lasso[0]), 6.0, Color32::from_rgb(222, 64, 160), Stroke::new(1.5, Color32::WHITE));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                _ => {}
-            }
-        });
-    });
 
     // Apply a click or a finished outline from the selection tools.
     if let Some((_, w)) = &p.work {
@@ -555,7 +893,10 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
             match p.tool {
                 1 => {
                     let first = p.lasso.first().copied();
-                    let near_first = first.is_some_and(|f| ((f.0 - x as f32).powi(2) + (f.1 - y as f32).powi(2)).sqrt() < ww.max(wh) as f32 * 0.02);
+                    let near_first = first.is_some_and(|f| {
+                        ((f.0 - x as f32).powi(2) + (f.1 - y as f32).powi(2)).sqrt()
+                            < ww.max(wh) as f32 * 0.02
+                    });
                     if (double || near_first) && p.lasso.len() >= 3 {
                         let s = crate::photo::lasso(ww, wh, &p.lasso);
                         p.lasso.clear();
@@ -566,7 +907,11 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                     }
                 }
                 2 => Some(crate::photo::wand(w, x, y, p.tolerance)),
-                _ => Some(crate::photo::color_select(w, w.get_pixel(x, y).0, p.tolerance)),
+                _ => Some(crate::photo::color_select(
+                    w,
+                    w.get_pixel(x, y).0,
+                    p.tolerance,
+                )),
             }
         } else {
             None
@@ -620,8 +965,12 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
     let a = &mut p.adjust;
     match p.tab {
         0 => {
-            heading(ui, "Crop & Turn", "Drag the corners or edges of the box on the photo to trim it. Drag inside the box to move it.");
-            ui.label(RichText::new("Shape of the crop").strong());
+            heading(
+                ui,
+                "Crop & Turn",
+                "Drag the corners or edges of the box on the photo to trim it. Drag inside the box to move it.",
+            );
+            ui.label(RichText::new("Shape of the crop").bold());
             ui.horizontal_wrapped(|ui| {
                 for (i, (name, ratio)) in CROP_SHAPES.iter().enumerate() {
                     if ui.selectable_label(p.crop_shape == i, *name).clicked() {
@@ -636,21 +985,32 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                                 bw = ih * k;
                             }
                             let (fw, fh) = (bw / iw, bh / ih);
-                            a.crop = [(1.0 - fw) / 2.0, (1.0 - fh) / 2.0, (1.0 - fw) / 2.0, (1.0 - fh) / 2.0];
+                            a.crop = [
+                                (1.0 - fw) / 2.0,
+                                (1.0 - fh) / 2.0,
+                                (1.0 - fw) / 2.0,
+                                (1.0 - fh) / 2.0,
+                            ];
                         }
                     }
                 }
             });
             ui.add_space(10.0);
-            ui.label(RichText::new("Turn").strong());
+            ui.label(RichText::new("Turn").bold());
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new("⟲ Turn Left").min_size(vec2(118.0, 30.0))).clicked() {
+                if ui
+                    .add(egui::Button::new("⟲ Turn Left").min_size(vec2(118.0, 30.0)))
+                    .clicked()
+                {
                     a.turns = (a.turns + 3) % 4;
                     for _ in 0..3 {
                         a.crop = crate::photo::turn_crop_clockwise(a.crop);
                     }
                 }
-                if ui.add(egui::Button::new("⟳ Turn Right").min_size(vec2(118.0, 30.0))).clicked() {
+                if ui
+                    .add(egui::Button::new("⟳ Turn Right").min_size(vec2(118.0, 30.0)))
+                    .clicked()
+                {
                     a.turns = (a.turns + 1) % 4;
                     a.crop = crate::photo::turn_crop_clockwise(a.crop);
                 }
@@ -662,15 +1022,25 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             }
         }
         1 => {
-            heading(ui, "Color", "Scroll over a slider, or click it and use the arrow keys, for small steps.");
-            slider(ui, &mut a.saturation, -1.0..=1.0, |s| s.text("Color strength"));
+            heading(
+                ui,
+                "Color",
+                "Scroll over a slider, or click it and use the arrow keys, for small steps.",
+            );
+            slider(ui, &mut a.saturation, -1.0..=1.0, |s| {
+                s.text("Color strength")
+            });
             slider(ui, &mut a.warmth, -1.0..=1.0, |s| s.text("Cool ↔ Warm"));
             ui.add_space(10.0);
-            ui.label(RichText::new("Recolor").strong());
+            ui.label(RichText::new("Recolor").bold());
             ui.label(RichText::new("Turn every color around the color wheel: red becomes orange, then yellow, green, blue…").weak().size(12.0));
-            slider(ui, &mut a.hue, -180.0..=180.0, |s| s.text("Shift colors").suffix("°"));
+            slider(ui, &mut a.hue, -180.0..=180.0, |s| {
+                s.text("Shift colors").suffix("°")
+            });
             for (k, n) in ["More red", "More green", "More blue"].iter().enumerate() {
-                slider(ui, &mut a.rgb[k], -1.0..=1.0, |s| s.text(*n).show_value(false));
+                slider(ui, &mut a.rgb[k], -1.0..=1.0, |s| {
+                    s.text(*n).show_value(false)
+                });
             }
             ui.horizontal_wrapped(|ui| {
                 for (n, h) in [("Warmer", 20.0), ("Cooler", -20.0), ("Opposite", 180.0)] {
@@ -685,7 +1055,11 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             }
         }
         2 => {
-            heading(ui, "Light & Focus", "Lighten a dark photo, add punch, or sharpen a soft one.");
+            heading(
+                ui,
+                "Light & Focus",
+                "Lighten a dark photo, add punch, or sharpen a soft one.",
+            );
             slider(ui, &mut a.brightness, -100..=100, |s| s.text("Brightness"));
             slider(ui, &mut a.contrast, -50.0..=50.0, |s| s.text("Contrast"));
             slider(ui, &mut a.sharpen, 0.0..=1.0, |s| s.text("Sharpen"));
@@ -695,7 +1069,11 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             }
         }
         3 => {
-            heading(ui, "Red Eye", "Turns the red glow in eyes from a camera flash back to a natural dark color.");
+            heading(
+                ui,
+                "Red Eye",
+                "Turns the red glow in eyes from a camera flash back to a natural dark color.",
+            );
             crate::widgets::check(ui, &mut a.red_eye, RichText::new("Fix red eyes").size(15.0));
         }
         4 => {
@@ -713,42 +1091,88 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                     .map(|e| {
                         let mut t = base.clone();
                         t.effect = *e;
-                        texture(ctx, &format!("fx-{e:?}"), &crate::photo::apply_to(small, &t))
+                        texture(
+                            ctx,
+                            &format!("fx-{e:?}"),
+                            &crate::photo::apply_to(small, &t),
+                        )
                     })
                     .collect();
                 p.effect_tiles = Some((base, tiles));
             }
-            egui::Grid::new("effects").spacing([8.0, 8.0]).show(ui, |ui| {
-                for (i, e) in Effect::ALL.iter().enumerate() {
-                    let on = a.effect == *e;
-                    let (r, resp) = ui.allocate_exact_size(vec2(132.0, 118.0), Sense::click());
-                    let v = ui.visuals();
-                    ui.painter().rect_filled(r, 8.0, if on { v.selection.bg_fill.gamma_multiply(0.3) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-                    if on {
-                        ui.painter().rect_stroke(r, 8.0, Stroke::new(2.0, v.selection.bg_fill), egui::StrokeKind::Inside);
+            egui::Grid::new("effects")
+                .spacing([8.0, 8.0])
+                .show(ui, |ui| {
+                    for (i, e) in Effect::ALL.iter().enumerate() {
+                        let on = a.effect == *e;
+                        let (r, resp) = ui.allocate_exact_size(vec2(132.0, 118.0), Sense::click());
+                        let v = ui.visuals();
+                        ui.painter().rect_filled(
+                            r,
+                            8.0,
+                            if on {
+                                v.selection.bg_fill.gamma_multiply(0.3)
+                            } else if resp.hovered() {
+                                v.widgets.hovered.weak_bg_fill
+                            } else {
+                                v.widgets.inactive.weak_bg_fill
+                            },
+                        );
+                        if on {
+                            ui.painter().rect_stroke(
+                                r,
+                                8.0,
+                                Stroke::new(2.0, v.selection.bg_fill),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if let Some(t) = p.effect_tiles.as_ref().and_then(|(_, t)| t.get(i)) {
+                            let img = fit(
+                                Rect::from_min_max(
+                                    r.min + vec2(6.0, 6.0),
+                                    pos2(r.right() - 6.0, r.bottom() - 24.0),
+                                ),
+                                t.size_vec2(),
+                            );
+                            ui.painter().image(
+                                t.id(),
+                                img,
+                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                        }
+                        ui.painter().text(
+                            r.center_bottom() - vec2(0.0, 6.0),
+                            egui::Align2::CENTER_BOTTOM,
+                            e.label(),
+                            egui::FontId::proportional(12.5),
+                            v.text_color(),
+                        );
+                        if resp.clicked() {
+                            a.effect = *e;
+                        }
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
                     }
-                    if let Some(t) = p.effect_tiles.as_ref().and_then(|(_, t)| t.get(i)) {
-                        let img = fit(Rect::from_min_max(r.min + vec2(6.0, 6.0), pos2(r.right() - 6.0, r.bottom() - 24.0)), t.size_vec2());
-                        ui.painter().image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                    }
-                    ui.painter().text(r.center_bottom() - vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, e.label(), egui::FontId::proportional(12.5), v.text_color());
-                    if resp.clicked() {
-                        a.effect = *e;
-                    }
-                    if i % 2 == 1 {
-                        ui.end_row();
-                    }
-                }
-            });
+                });
         }
         _ => {
-            heading(ui, "Cut Out", "Keep part of the photo and make the rest see-through. Faded, checkered areas will be cut away.");
+            heading(
+                ui,
+                "Cut Out",
+                "Keep part of the photo and make the rest see-through. Faded, checkered areas will be cut away.",
+            );
             let tools: [(&str, &str, &str); 5] = [
                 ("⭐", "A shape", "Heart, star, oval… move and stretch it"),
                 ("✏", "Draw around it", "Drag around what you want to keep"),
                 ("✨", "Magic wand", "Click areas of similar color"),
                 ("💧", "Pick a color", "Every part in that color"),
-                ("🖼", "Remove background", "One click, for a plain background"),
+                (
+                    "🖼",
+                    "Remove background",
+                    "One click, for a plain background",
+                ),
             ];
             for (k, (icon, title, sub)) in tools.iter().enumerate() {
                 if choice(ui, p.tool == k as u8, icon, title, sub) {
@@ -760,7 +1184,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             ui.separator();
             match p.tool {
                 0 => {
-                    ui.label(RichText::new("Pick a shape").strong());
+                    ui.label(RichText::new("Pick a shape").bold());
                     ui.horizontal_wrapped(|ui| {
                         if shape_tile(ui, a.shape.is_none(), None, "No shape") {
                             a.shape = None;
@@ -780,12 +1204,17 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                 }
                 4 => {
                     ui.label(RichText::new("PrintCraft looks at the edges of the photo and removes the background color that touches them.").weak().size(12.0));
-                    slider(ui, &mut p.tolerance, 2.0..=60.0, |s| s.text("How much to remove"));
-                    if ui.add(egui::Button::new("✨ Remove Background").min_size(vec2(200.0, 32.0))).clicked()
+                    slider(ui, &mut p.tolerance, 2.0..=60.0, |s| {
+                        s.text("How much to remove")
+                    });
+                    if ui
+                        .add(egui::Button::new("✨ Remove Background").min_size(vec2(200.0, 32.0)))
+                        .clicked()
                         && let Some((_, w)) = &p.work
                     {
                         let keep = crate::photo::remove_background(w, p.tolerance);
-                        let m = crate::photo::combine(None, w.width(), w.height(), &keep, Combine::New);
+                        let m =
+                            crate::photo::combine(None, w.width(), w.height(), &keep, Combine::New);
                         a.mask = Some(Arc::new(crate::photo::feather(&m, p.soft as u32)));
                     }
                 }
@@ -797,9 +1226,12 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                     }).weak().size(12.0));
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut p.how, Combine::New, "Start new").on_hover_text("Replace what's picked");
-                        ui.selectable_value(&mut p.how, Combine::Add, "Add more").on_hover_text("Keep more of the photo");
-                        ui.selectable_value(&mut p.how, Combine::Subtract, "Take away").on_hover_text("Cut away more of the photo");
+                        ui.selectable_value(&mut p.how, Combine::New, "Start new")
+                            .on_hover_text("Replace what's picked");
+                        ui.selectable_value(&mut p.how, Combine::Add, "Add more")
+                            .on_hover_text("Keep more of the photo");
+                        ui.selectable_value(&mut p.how, Combine::Subtract, "Take away")
+                            .on_hover_text("Cut away more of the photo");
                     });
                     if t != 1 {
                         slider(ui, &mut p.tolerance, 2.0..=60.0, |s| s.text("How similar"));
@@ -810,7 +1242,10 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                 ui.add_space(4.0);
                 slider(ui, &mut p.soft, 0.0..=8.0, |s| s.text("Soft edges"));
                 ui.horizontal(|ui| {
-                    if ui.button("Swap kept and cut").on_hover_text("Keep what's cut away now, and cut away what's kept").clicked()
+                    if ui
+                        .button("Swap kept and cut")
+                        .on_hover_text("Keep what's cut away now, and cut away what's kept")
+                        .clicked()
                         && let Some(m) = &a.mask
                     {
                         let mut n: Mask = (**m).clone();
@@ -819,7 +1254,11 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                         }
                         a.mask = Some(Arc::new(n));
                     }
-                    if ui.button("Clear").on_hover_text("Keep the whole photo again").clicked() {
+                    if ui
+                        .button("Clear")
+                        .on_hover_text("Keep the whole photo again")
+                        .clicked()
+                    {
                         a.mask = None;
                         p.lasso.clear();
                         p.how = Combine::New;

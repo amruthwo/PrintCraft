@@ -56,7 +56,9 @@ impl Accent {
     pub const ALL: [Accent; 4] = [Accent::Teal, Accent::Berry, Accent::Blue, Accent::Plum];
 
     pub fn from_name(n: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|a| a.name().eq_ignore_ascii_case(n))
+        Self::ALL
+            .into_iter()
+            .find(|a| a.name().eq_ignore_ascii_case(n))
     }
 
     pub fn name(self) -> &'static str {
@@ -87,7 +89,11 @@ const fn hex(h: u32) -> Color32 {
 /// Mixes `t` of `top` over `base` (for tints of the accent).
 fn mix(base: Color32, top: Color32, t: f32) -> Color32 {
     let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-    Color32::from_rgb(m(base.r(), top.r()), m(base.g(), top.g()), m(base.b(), top.b()))
+    Color32::from_rgb(
+        m(base.r(), top.r()),
+        m(base.g(), top.g()),
+        m(base.b(), top.b()),
+    )
 }
 
 pub fn palette(look: Look) -> Palette {
@@ -134,16 +140,36 @@ pub fn apply(ctx: &egui::Context, look: Look) {
     };
     v.panel_fill = p.panel;
     v.window_fill = p.panel;
-    v.extreme_bg_color = if look == Look::Light { Color32::WHITE } else { hex(0x141413) };
+    v.extreme_bg_color = if look == Look::Light {
+        Color32::WHITE
+    } else {
+        hex(0x141413)
+    };
     v.selection.bg_fill = p.accent.gamma_multiply(0.85);
     v.selection.stroke = Stroke::new(1.0, p.accent_text);
     v.hyperlink_color = p.accent;
     v.window_corner_radius = CornerRadius::same(RADIUS_CARD);
     v.window_stroke = Stroke::new(1.0, p.muted.gamma_multiply(0.3));
-    v.window_shadow = eframe::egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if look == Look::Light { 40 } else { 120 }) };
-    v.popup_shadow = eframe::egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if look == Look::Light { 35 } else { 110 }) };
+    v.window_shadow = eframe::egui::epaint::Shadow {
+        offset: [0, 8],
+        blur: 28,
+        spread: 0,
+        color: Color32::from_black_alpha(if look == Look::Light { 40 } else { 120 }),
+    };
+    v.popup_shadow = eframe::egui::epaint::Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(if look == Look::Light { 35 } else { 110 }),
+    };
     v.menu_corner_radius = CornerRadius::same(RADIUS_MENU);
-    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+        &mut v.widgets.noninteractive,
+    ] {
         w.corner_radius = CornerRadius::same(RADIUS);
         w.expansion = 0.0;
     }
@@ -181,10 +207,14 @@ pub fn apply(ctx: &egui::Context, look: Look) {
         s.spacing.interact_size.y = 28.0;
         s.spacing.slider_width = 180.0;
         s.spacing.combo_height = 320.0;
-        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
-        s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+        s.text_styles
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+        s.text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+        s.text_styles
+            .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
+        s.text_styles
+            .insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
     });
 }
 
@@ -236,8 +266,14 @@ pub fn tones(look: Look) -> Tones {
 struct ButtonTheme;
 
 impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for ButtonTheme {
-    fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::ButtonStyle {
-        let mut st = egui::theme::StyleProvider::<egui::widget_style::ButtonStyle>::style(&mut egui::theme::DefaultStyle, args);
+    fn style(
+        &mut self,
+        args: &egui::widget_style::StyleArgs<'_>,
+    ) -> egui::widget_style::ButtonStyle {
+        let mut st = egui::theme::StyleProvider::<egui::widget_style::ButtonStyle>::style(
+            &mut egui::theme::DefaultStyle,
+            args,
+        );
         // Keep the width, so nothing shifts, but don't draw it.
         st.atom_layout.frame.stroke.color = Color32::TRANSPARENT;
         st
@@ -250,10 +286,19 @@ struct FieldTheme {
 }
 
 impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for FieldTheme {
-    fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::TextEditStyle {
-        let mut st = egui::theme::StyleProvider::<egui::widget_style::TextEditStyle>::style(&mut egui::theme::DefaultStyle, args);
-        if args.state == egui::widget_style::WidgetState::Active && st.atom_layout.frame.fill != Color32::TRANSPARENT {
-            st.atom_layout.frame.stroke = Stroke::new(st.atom_layout.frame.stroke.width.max(1.0), self.accent);
+    fn style(
+        &mut self,
+        args: &egui::widget_style::StyleArgs<'_>,
+    ) -> egui::widget_style::TextEditStyle {
+        let mut st = egui::theme::StyleProvider::<egui::widget_style::TextEditStyle>::style(
+            &mut egui::theme::DefaultStyle,
+            args,
+        );
+        if args.state == egui::widget_style::WidgetState::Active
+            && st.atom_layout.frame.fill != Color32::TRANSPARENT
+        {
+            st.atom_layout.frame.stroke =
+                Stroke::new(st.atom_layout.frame.stroke.width.max(1.0), self.accent);
         }
         st
     }

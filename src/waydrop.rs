@@ -23,14 +23,29 @@ use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
-use smithay_client_toolkit::{delegate_data_device, delegate_registry, delegate_seat, registry_handlers};
+use smithay_client_toolkit::{
+    delegate_data_device, delegate_registry, delegate_seat, registry_handlers,
+};
 use std::io::Read;
 use std::path::PathBuf;
 use wayland_backend::client::{Backend, ObjectId};
 
 /// What we look for in a drag, best first.
-const PICTURES: [&str; 5] = ["image/png", "image/jpeg", "image/gif", "image/bmp", "image/x-bmp"];
-const TEXTS: [&str; 6] = ["text/uri-list", "text/x-moz-url", "text/html", "text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+const PICTURES: [&str; 5] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/bmp",
+    "image/x-bmp",
+];
+const TEXTS: [&str; 6] = [
+    "text/uri-list",
+    "text/x-moz-url",
+    "text/html",
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+];
 
 struct State {
     registry: RegistryState,
@@ -45,16 +60,26 @@ struct State {
 
 impl State {
     fn offer(device: &WlDataDevice) -> Option<DragOffer> {
-        device.data::<smithay_client_toolkit::data_device_manager::data_device::DataDeviceData>()?.drag_offer()
+        device
+            .data::<smithay_client_toolkit::data_device_manager::data_device::DataDeviceData>()?
+            .drag_offer()
     }
 
     /// The first format we'd use, to tell the source we can take it.
     fn wanted(offer: &DragOffer) -> Option<String> {
-        offer.with_mime_types(|types| PICTURES.iter().chain(TEXTS.iter()).find(|m| types.iter().any(|t| t == *m)).map(|m| m.to_string()))
+        offer.with_mime_types(|types| {
+            PICTURES
+                .iter()
+                .chain(TEXTS.iter())
+                .find(|m| types.iter().any(|t| t == *m))
+                .map(|m| m.to_string())
+        })
     }
 
     fn accept(&self, device: &WlDataDevice) {
-        let Some(offer) = Self::offer(device) else { return };
+        let Some(offer) = Self::offer(device) else {
+            return;
+        };
         if offer.surface.id() != self.ours {
             return;
         }
@@ -71,12 +96,21 @@ impl State {
 
 /// Text from a drag: UTF-8, or UTF-16 (Firefox sends some of its formats so).
 pub(crate) fn text(bytes: &[u8]) -> String {
-    let utf16 = bytes.starts_with(&[0xFF, 0xFE]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
+    let utf16 =
+        bytes.starts_with(&[0xFF, 0xFE]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
     if utf16 {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        String::from_utf16_lossy(&units).trim_start_matches('\u{feff}').trim_end_matches('\0').to_string()
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+            .trim_start_matches('\u{feff}')
+            .trim_end_matches('\0')
+            .to_string()
     } else {
-        String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string()
+        String::from_utf8_lossy(bytes)
+            .trim_end_matches('\0')
+            .to_string()
     }
 }
 
@@ -101,10 +135,18 @@ fn percent_decode(s: &str) -> String {
 
 /// Files and web addresses from a text/uri-list.
 pub(crate) fn uri_list(list: &str, d: &mut Dropped) {
-    for line in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    for line in list
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
         if let Some(path) = line.strip_prefix("file://") {
             // file://host/path: drop the host part if there is one
-            let path = if path.starts_with('/') { path } else { path.find('/').map_or(path, |i| &path[i..]) };
+            let path = if path.starts_with('/') {
+                path
+            } else {
+                path.find('/').map_or(path, |i| &path[i..])
+            };
             d.files.push(PathBuf::from(percent_decode(path)));
         } else if d.url.is_none() {
             d.url = Some(line.to_string());
@@ -113,7 +155,15 @@ pub(crate) fn uri_list(list: &str, d: &mut Dropped) {
 }
 
 impl DataDeviceHandler for State {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, x: f64, y: f64, _surface: &WlSurface) {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        device: &WlDataDevice,
+        x: f64,
+        y: f64,
+        _surface: &WlSurface,
+    ) {
         self.at = Some((x as f32, y as f32));
         self.accept(device);
     }
@@ -122,7 +172,14 @@ impl DataDeviceHandler for State {
         crate::drop::set_hover(false);
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, x: f64, y: f64) {
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        device: &WlDataDevice,
+        x: f64,
+        y: f64,
+    ) {
         self.at = Some((x as f32, y as f32));
         self.accept(device);
     }
@@ -130,7 +187,9 @@ impl DataDeviceHandler for State {
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _device: &WlDataDevice) {}
 
     fn drop_performed(&mut self, conn: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
-        let Some(offer) = Self::offer(device) else { return };
+        let Some(offer) = Self::offer(device) else {
+            return;
+        };
         if offer.surface.id() != self.ours {
             return;
         }
@@ -146,10 +205,16 @@ impl DataDeviceHandler for State {
                 asks.push(t);
             }
         }
-        if let Some(t) = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"].iter().find(|m| has(m)) {
+        if let Some(t) = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]
+            .iter()
+            .find(|m| has(m))
+        {
             asks.push(t);
         }
-        let pipes: Vec<(&str, _)> = asks.iter().filter_map(|m| offer.receive(m.to_string()).ok().map(|p| (*m, p))).collect();
+        let pipes: Vec<(&str, _)> = asks
+            .iter()
+            .filter_map(|m| offer.receive(m.to_string()).ok().map(|p| (*m, p)))
+            .collect();
         let _ = conn.flush();
         let mut d = Dropped::default();
         for (mime, mut pipe) in pipes {
@@ -167,7 +232,11 @@ impl DataDeviceHandler for State {
                 // address, then the title on the next line
                 "text/x-moz-url" => {
                     if d.url.is_none() {
-                        d.url = text(&bytes).lines().next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                        d.url = text(&bytes)
+                            .lines()
+                            .next()
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
                     }
                 }
                 "text/html" => d.html = Some(text(&bytes)),
@@ -177,7 +246,9 @@ impl DataDeviceHandler for State {
                         uri_list(&t, &mut d);
                     } else {
                         let trimmed = t.trim();
-                        if (trimmed.starts_with("http://") || trimmed.starts_with("https://")) && !trimmed.contains(char::is_whitespace) {
+                        if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+                            && !trimmed.contains(char::is_whitespace)
+                        {
                             if d.url.is_none() {
                                 d.url = Some(trimmed.to_string());
                             }
@@ -196,16 +267,44 @@ impl DataDeviceHandler for State {
 }
 
 impl DataOfferHandler for State {
-    fn source_actions(&mut self, _: &Connection, _: &QueueHandle<Self>, offer: &mut DragOffer, _actions: DndAction) {
+    fn source_actions(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        offer: &mut DragOffer,
+        _actions: DndAction,
+    ) {
         offer.set_actions(DndAction::Copy, DndAction::Copy);
     }
-    fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _offer: &mut DragOffer, _actions: DndAction) {}
+    fn selected_action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _offer: &mut DragOffer,
+        _actions: DndAction,
+    ) {
+    }
 }
 
 // We never start drags, but the data device needs these.
 impl DataSourceHandler for State {
-    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
-    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: String, _: WritePipe) {}
+    fn accept_mime(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataSource,
+        _: Option<String>,
+    ) {
+    }
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataSource,
+        _: String,
+        _: WritePipe,
+    ) {
+    }
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
     fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
     fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
@@ -220,7 +319,14 @@ impl SeatHandler for State {
         self.devices.push(self.manager.get_data_device(qh, &seat));
     }
     fn new_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, _: Capability) {}
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, _: Capability) {}
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: WlSeat,
+        _: Capability,
+    ) {
+    }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
 }
 
@@ -238,8 +344,14 @@ delegate_data_device!(State);
 /// Starts listening for drags on our window (Wayland only).
 pub fn install(cc: &eframe::CreationContext<'_>) {
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
-    let (Ok(display), Ok(window)) = (cc.display_handle(), cc.window_handle()) else { return };
-    let (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) = (display.as_raw(), window.as_raw()) else { return };
+    let (Ok(display), Ok(window)) = (cc.display_handle(), cc.window_handle()) else {
+        return;
+    };
+    let (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) =
+        (display.as_raw(), window.as_raw())
+    else {
+        return;
+    };
     // Raw pointers aren't Send; they stay valid while the window lives.
     let display_ptr = d.display.as_ptr() as usize;
     let surface_ptr = w.surface.as_ptr() as usize;
@@ -248,16 +360,32 @@ pub fn install(cc: &eframe::CreationContext<'_>) {
         .spawn(move || {
             let backend = unsafe { Backend::from_foreign_display(display_ptr as *mut _) };
             let conn = Connection::from_backend(backend);
-            let Ok((globals, mut queue)) = registry_queue_init::<State>(&conn) else { return };
+            let Ok((globals, mut queue)) = registry_queue_init::<State>(&conn) else {
+                return;
+            };
             let qh = queue.handle();
             let Ok(manager) = DataDeviceManagerState::bind(&globals, &qh) else {
                 crate::gfx::log("Drag and drop: this desktop doesn't offer it.");
                 return;
             };
-            let Ok(ours) = (unsafe { ObjectId::from_ptr(WlSurface::interface(), surface_ptr as *mut _) }) else { return };
+            let Ok(ours) =
+                (unsafe { ObjectId::from_ptr(WlSurface::interface(), surface_ptr as *mut _) })
+            else {
+                return;
+            };
             let seats = SeatState::new(&globals, &qh);
-            let devices = seats.seats().map(|s| manager.get_data_device(&qh, &s)).collect();
-            let mut state = State { registry: RegistryState::new(&globals), seats, manager, devices, ours, at: None };
+            let devices = seats
+                .seats()
+                .map(|s| manager.get_data_device(&qh, &s))
+                .collect();
+            let mut state = State {
+                registry: RegistryState::new(&globals),
+                seats,
+                manager,
+                devices,
+                ours,
+                at: None,
+            };
             crate::gfx::log("Drag and drop: ready for files and pictures from web browsers.");
             while queue.blocking_dispatch(&mut state).is_ok() {}
             // The display is gone (PrintCraft is closing): releasing our
@@ -276,8 +404,17 @@ mod tests {
     #[test]
     fn reads_uri_lists() {
         let mut d = Dropped::default();
-        uri_list("# comment\r\nfile:///srv/My%20Pictures/cat.png\r\nfile://host/tmp/a.png\r\n", &mut d);
-        assert_eq!(d.files, vec![PathBuf::from("/srv/My Pictures/cat.png"), PathBuf::from("/tmp/a.png")]);
+        uri_list(
+            "# comment\r\nfile:///srv/My%20Pictures/cat.png\r\nfile://host/tmp/a.png\r\n",
+            &mut d,
+        );
+        assert_eq!(
+            d.files,
+            vec![
+                PathBuf::from("/srv/My Pictures/cat.png"),
+                PathBuf::from("/tmp/a.png")
+            ]
+        );
         let mut d = Dropped::default();
         uri_list("https://example.com/cat.jpg\n", &mut d);
         assert_eq!(d.url.as_deref(), Some("https://example.com/cat.jpg"));
@@ -285,7 +422,10 @@ mod tests {
 
     #[test]
     fn reads_utf16_text() {
-        let bytes: Vec<u8> = "\u{feff}https://a/b\nTitle".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let bytes: Vec<u8> = "\u{feff}https://a/b\nTitle"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
         assert_eq!(text(&bytes), "https://a/b\nTitle");
         assert_eq!(text(b"plain"), "plain");
     }

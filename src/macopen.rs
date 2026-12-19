@@ -21,8 +21,15 @@ use std::sync::{Mutex, OnceLock};
 static WAITING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CTX: OnceLock<egui::Context> = OnceLock::new();
 
-unsafe extern "C-unwind" fn open_urls(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject, urls: *mut NSArray<NSURL>) {
-    let Some(urls) = (unsafe { urls.as_ref() }) else { return };
+unsafe extern "C-unwind" fn open_urls(
+    _this: *mut AnyObject,
+    _cmd: Sel,
+    _app: *mut AnyObject,
+    urls: *mut NSArray<NSURL>,
+) {
+    let Some(urls) = (unsafe { urls.as_ref() }) else {
+        return;
+    };
     let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
     for i in 0..urls.count() {
         if let Some(path) = urls.objectAtIndex(i).to_file_path() {
@@ -37,10 +44,29 @@ unsafe extern "C-unwind" fn open_urls(_this: *mut AnyObject, _cmd: Sel, _app: *m
 
 /// Call once, before the event loop starts.
 pub fn install() {
-    let Some(class) = AnyClass::get(c"NSObject") else { return };
-    let imp: Imp = unsafe { std::mem::transmute(open_urls as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut NSArray<NSURL>)) };
+    let Some(class) = AnyClass::get(c"NSObject") else {
+        return;
+    };
+    let imp: Imp = unsafe {
+        std::mem::transmute(
+            open_urls
+                as unsafe extern "C-unwind" fn(
+                    *mut AnyObject,
+                    Sel,
+                    *mut AnyObject,
+                    *mut NSArray<NSURL>,
+                ),
+        )
+    };
     // v = returns nothing; @ self, : selector, @ the application, @ the URLs
-    unsafe { objc2::ffi::class_addMethod(class as *const AnyClass as *mut AnyClass, sel!(application:openURLs:), imp, c"v@:@@".as_ptr()) };
+    unsafe {
+        objc2::ffi::class_addMethod(
+            class as *const AnyClass as *mut AnyClass,
+            sel!(application:openURLs:),
+            imp,
+            c"v@:@@".as_ptr(),
+        )
+    };
 }
 
 /// Lets a file opened while PrintCraft is idle wake it up.

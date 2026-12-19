@@ -5,7 +5,11 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-const AGENT: &str = concat!("PrintCraft/", env!("CARGO_PKG_VERSION"), " (open-source design app; https://github.com/amruthwo/PrintCraft)");
+const AGENT: &str = concat!(
+    "PrintCraft/",
+    env!("CARGO_PKG_VERSION"),
+    " (open-source design app; https://github.com/amruthwo/PrintCraft)"
+);
 
 #[derive(Clone, Debug)]
 pub struct WebPicture {
@@ -22,7 +26,10 @@ pub enum Reply {
     FontPreview(String, Vec<u8>),
     /// A picture chosen in the Google Images window: its address (or the
     /// picture itself as a data: address) and Google's description.
-    WebPick { src: String, alt: String },
+    WebPick {
+        src: String,
+        alt: String,
+    },
 }
 
 pub struct Online {
@@ -40,7 +47,14 @@ pub struct Online {
 impl Default for Online {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Self { tx, rx, busy: false, web_window: None, web_words: String::new(), web_keep: false }
+        Self {
+            tx,
+            rx,
+            busy: false,
+            web_window: None,
+            web_words: String::new(),
+            web_keep: false,
+        }
     }
 }
 
@@ -62,11 +76,18 @@ fn friendly(e: &str) -> String {
     } else if e.contains("dns") || e.contains("resolve") || e.contains("onnect") {
         "PrintCraft couldn't reach the internet. Check the connection and try again.".into()
     } else {
-        let code = e.split("status code ").nth(1).unwrap_or("").trim_end_matches(|c: char| !c.is_ascii_digit()).to_string();
+        let code = e
+            .split("status code ")
+            .nth(1)
+            .unwrap_or("")
+            .trim_end_matches(|c: char| !c.is_ascii_digit())
+            .to_string();
         if code.is_empty() {
             "The picture service didn't answer. Please try again in a moment.".into()
         } else {
-            format!("The picture service is busy or unavailable right now (code {code}). Please try again in a moment.")
+            format!(
+                "The picture service is busy or unavailable right now (code {code}). Please try again in a moment."
+            )
         }
     }
 }
@@ -84,7 +105,11 @@ impl Online {
     /// program beside PrintCraft that uses the computer's web engine).
     /// Fails when the companion or the web engine isn't there.
     #[cfg(target_arch = "wasm32")]
-    pub fn google_window(&mut self, _url: &str, _ctx: &eframe::egui::Context) -> Result<(), String> {
+    pub fn google_window(
+        &mut self,
+        _url: &str,
+        _ctx: &eframe::egui::Context,
+    ) -> Result<(), String> {
         Err(crate::platform::DESKTOP_ONLY.into())
     }
 
@@ -98,11 +123,21 @@ impl Online {
             let _ = c.wait();
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let helper = exe.with_file_name(if cfg!(windows) { "printcraft-web.exe" } else { "printcraft-web" });
+        let helper = exe.with_file_name(if cfg!(windows) {
+            "printcraft-web.exe"
+        } else {
+            "printcraft-web"
+        });
         if !helper.exists() {
             return Err("The Google Images window isn't installed beside PrintCraft.".into());
         }
-        let mut child = Command::new(&helper).arg(url).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        let mut child = Command::new(&helper)
+            .arg(url)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
         let out = child.stdout.take().ok_or("no output")?;
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -111,7 +146,10 @@ impl Online {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line)
                     && let Some(src) = v["src"].as_str()
                 {
-                    let _ = tx.send(Reply::WebPick { src: src.to_string(), alt: v["alt"].as_str().unwrap_or("").to_string() });
+                    let _ = tx.send(Reply::WebPick {
+                        src: src.to_string(),
+                        alt: v["alt"].as_str().unwrap_or("").to_string(),
+                    });
                     ctx.request_repaint();
                 }
             }
@@ -119,7 +157,9 @@ impl Online {
         // If the web engine is missing the companion stops at once.
         std::thread::sleep(std::time::Duration::from_millis(400));
         if let Ok(Some(status)) = child.try_wait() {
-            return Err(format!("The Google Images window couldn't start ({status})."));
+            return Err(format!(
+                "The Google Images window couldn't start ({status})."
+            ));
         }
         self.web_window = Some(child);
         Ok(())
@@ -131,7 +171,8 @@ impl Online {
         let ctx = ctx.clone();
         crate::platform::spawn(move || {
             let r = get_as(&pic.full_url, BROWSER).and_then(|b| {
-                image::guess_format(&b).map_err(|_| "That address didn't give a picture.".to_string())?;
+                image::guess_format(&b)
+                    .map_err(|_| "That address didn't give a picture.".to_string())?;
                 Ok((pic, b))
             });
             let _ = tx.send(Reply::Full(r));
@@ -150,8 +191,17 @@ impl Online {
                     .cloned()
                     .unwrap_or_default()
                     .iter()
-                    .filter(|f| f["subsets"].as_array().is_some_and(|s| s.iter().any(|x| x == "latin")))
-                    .filter_map(|f| Some((f["id"].as_str()?.to_string(), f["family"].as_str()?.to_string())))
+                    .filter(|f| {
+                        f["subsets"]
+                            .as_array()
+                            .is_some_and(|s| s.iter().any(|x| x == "latin"))
+                    })
+                    .filter_map(|f| {
+                        Some((
+                            f["id"].as_str()?.to_string(),
+                            f["family"].as_str()?.to_string(),
+                        ))
+                    })
                     .collect())
             });
             let _ = tx.send(Reply::Fonts(r));
@@ -164,7 +214,9 @@ impl Online {
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         crate::platform::spawn(move || {
-            let url = format!("https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/latin-400-normal.ttf");
+            let url = format!(
+                "https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/latin-400-normal.ttf"
+            );
             let bytes = get(&url).unwrap_or_default();
             let _ = tx.send(Reply::FontPreview(id, bytes));
             ctx.request_repaint();
@@ -181,16 +233,28 @@ impl Online {
                 let dir = crate::fonts::user_font_dir().ok_or("No place to keep fonts.")?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 let mut got = 0;
-                for (weight, style) in [(400, "normal"), (700, "normal"), (400, "italic"), (700, "italic")] {
-                    let url = format!("https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/latin-{weight}-{style}.ttf");
+                for (weight, style) in [
+                    (400, "normal"),
+                    (700, "normal"),
+                    (400, "italic"),
+                    (700, "italic"),
+                ] {
+                    let url = format!(
+                        "https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/latin-{weight}-{style}.ttf"
+                    );
                     if let Ok(b) = get(&url)
                         && ttf_parser::Face::parse(&b, 0).is_ok()
                     {
-                        std::fs::write(dir.join(format!("{id}-{weight}-{style}.ttf")), b).map_err(|e| e.to_string())?;
+                        std::fs::write(dir.join(format!("{id}-{weight}-{style}.ttf")), b)
+                            .map_err(|e| e.to_string())?;
                         got += 1;
                     }
                 }
-                if got == 0 { Err(format!("{family} couldn't be downloaded.")) } else { Ok(family.clone()) }
+                if got == 0 {
+                    Err(format!("{family} couldn't be downloaded."))
+                } else {
+                    Ok(family.clone())
+                }
             })();
             let _ = tx.send(Reply::FontSaved(r));
             ctx.request_repaint();

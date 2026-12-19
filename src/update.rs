@@ -4,6 +4,7 @@
 //! checks it against GitHub's SHA-256, and installs it where that can be
 //! done safely. Desktop only; the browser version is always current.
 
+use crate::fonts::Bold as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,11 +70,22 @@ pub fn detect() -> Install {
         if dir.join("uninstall.exe").exists() || dir.join("Uninstall.exe").exists() {
             return Install::WindowsSetup;
         }
-        let program_files = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"].iter().filter_map(|v| std::env::var(v).ok()).any(|p| text.to_lowercase().starts_with(&p.to_lowercase()));
-        return if program_files { Install::WindowsMsi } else { Install::WindowsPortable };
+        let program_files = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+            .iter()
+            .filter_map(|v| std::env::var(v).ok())
+            .any(|p| text.to_lowercase().starts_with(&p.to_lowercase()));
+        return if program_files {
+            Install::WindowsMsi
+        } else {
+            Install::WindowsPortable
+        };
     }
     if cfg!(target_os = "macos") {
-        return if text.contains(".app/Contents/MacOS") { Install::MacApp } else { Install::Other };
+        return if text.contains(".app/Contents/MacOS") {
+            Install::MacApp
+        } else {
+            Install::Other
+        };
     }
     if std::env::var_os("APPIMAGE").is_some() {
         return Install::AppImage;
@@ -85,7 +97,11 @@ pub fn detect() -> Install {
         if std::path::Path::new("/var/lib/dpkg/info/printcraft.list").exists() {
             return Install::Deb;
         }
-        if std::process::Command::new("rpm").args(["-q", "printcraft"]).output().is_ok_and(|o| o.status.success()) {
+        if std::process::Command::new("rpm")
+            .args(["-q", "printcraft"])
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
             return Install::Rpm;
         }
         return Install::Deb;
@@ -132,13 +148,25 @@ pub struct Release {
 impl Release {
     /// The file for this install, if the release has one.
     pub fn asset_for(&self, install: Install) -> Option<Asset> {
-        wanted(install).iter().find_map(|end| self.assets.iter().find(|a| a.name.ends_with(end.as_str())).cloned())
+        wanted(install).iter().find_map(|end| {
+            self.assets
+                .iter()
+                .find(|a| a.name.ends_with(end.as_str()))
+                .cloned()
+        })
     }
 }
 
 /// "0.1.10" → [0, 1, 10], ignoring a leading v and anything after a dash.
 fn version_parts(v: &str) -> Vec<u64> {
-    v.trim().trim_start_matches('v').split('-').next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect()
+    v.trim()
+        .trim_start_matches('v')
+        .split('-')
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
 }
 
 pub fn is_newer(candidate: &str, current: &str) -> bool {
@@ -154,7 +182,8 @@ pub fn latest() -> Result<Release, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let agent = concat!("PrintCraft/", env!("CARGO_PKG_VERSION"), " (update check)");
     let body = crate::platform::http_get(&url, agent, 20).map_err(|e| if e == crate::platform::DESKTOP_ONLY { e } else { "PrintCraft couldn't reach GitHub to check for updates. Check the internet connection and try again.".into() })?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "GitHub's answer couldn't be read.".to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| "GitHub's answer couldn't be read.".to_string())?;
     let tag = v["tag_name"].as_str().ok_or("No release found.")?;
     let assets = v["assets"]
         .as_array()
@@ -184,7 +213,10 @@ pub enum Stage {
     Checking,
     UpToDate,
     Available(Release),
-    Downloading { got: Arc<AtomicU64>, total: u64 },
+    Downloading {
+        got: Arc<AtomicU64>,
+        total: u64,
+    },
     /// Downloaded and checked; what to do next depends on the install.
     Ready(PathBuf),
     Done(String),
@@ -195,7 +227,9 @@ pub enum Stage {
 pub type Slot = Arc<Mutex<Option<Stage>>>;
 
 pub fn due(settings: &crate::settings::Settings) -> bool {
-    !crate::platform::WEB && settings.check_updates && crate::platform::now_ms().saturating_sub(settings.last_update_check) > DAY_MS
+    !crate::platform::WEB
+        && settings.check_updates
+        && crate::platform::now_ms().saturating_sub(settings.last_update_check) > DAY_MS
 }
 
 /// Start a check in the background.
@@ -216,7 +250,9 @@ pub fn check(ctx: &eframe::egui::Context) -> Slot {
 
 /// Where downloads go: the Downloads folder (or PrintCraft's own folder).
 fn download_dir() -> PathBuf {
-    crate::platform::downloads_dir().or_else(crate::platform::data_dir).unwrap_or_else(|| PathBuf::from("."))
+    crate::platform::downloads_dir()
+        .or_else(crate::platform::data_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Download in the background, counting bytes into `got`.
@@ -235,12 +271,20 @@ pub fn download(asset: Asset, got: Arc<AtomicU64>, ctx: &eframe::egui::Context) 
 }
 
 #[cfg(target_arch = "wasm32")]
-fn fetch_to_file(_asset: &Asset, _got: &AtomicU64, _ctx: &eframe::egui::Context) -> Result<PathBuf, String> {
+fn fetch_to_file(
+    _asset: &Asset,
+    _got: &AtomicU64,
+    _ctx: &eframe::egui::Context,
+) -> Result<PathBuf, String> {
     Err(crate::platform::DESKTOP_ONLY.into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fetch_to_file(asset: &Asset, got: &AtomicU64, ctx: &eframe::egui::Context) -> Result<PathBuf, String> {
+fn fetch_to_file(
+    asset: &Asset,
+    got: &AtomicU64,
+    ctx: &eframe::egui::Context,
+) -> Result<PathBuf, String> {
     use sha2::Digest;
     use std::io::{Read, Write};
     let dir = download_dir();
@@ -248,28 +292,44 @@ fn fetch_to_file(asset: &Asset, got: &AtomicU64, ctx: &eframe::egui::Context) ->
     let path = dir.join(&asset.name);
     let part = dir.join(format!("{}.part", asset.name));
     let agent = concat!("PrintCraft/", env!("CARGO_PKG_VERSION"), " (update)");
-    let resp = ureq::get(&asset.url).set("User-Agent", agent).timeout(std::time::Duration::from_secs(600)).call().map_err(|_| "The download couldn't start. Check the internet connection and try again.".to_string())?;
+    let resp = ureq::get(&asset.url)
+        .set("User-Agent", agent)
+        .timeout(std::time::Duration::from_secs(600))
+        .call()
+        .map_err(|_| {
+            "The download couldn't start. Check the internet connection and try again.".to_string()
+        })?;
     let mut reader = resp.into_reader();
-    let mut file = std::fs::File::create(&part).map_err(|e| format!("Couldn't save the download: {e}"))?;
+    let mut file =
+        std::fs::File::create(&part).map_err(|e| format!("Couldn't save the download: {e}"))?;
     let mut hash = sha2::Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        let n = reader.read(&mut buf).map_err(|_| "The download stopped part way. Please try again.".to_string())?;
+        let n = reader
+            .read(&mut buf)
+            .map_err(|_| "The download stopped part way. Please try again.".to_string())?;
         if n == 0 {
             break;
         }
-        file.write_all(&buf[..n]).map_err(|e| format!("Couldn't save the download: {e}"))?;
+        file.write_all(&buf[..n])
+            .map_err(|e| format!("Couldn't save the download: {e}"))?;
         hash.update(&buf[..n]);
         got.fetch_add(n as u64, Ordering::Relaxed);
         ctx.request_repaint();
     }
     drop(file);
     let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if let Some(expected) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:"))
+    if let Some(expected) = asset
+        .digest
+        .as_deref()
+        .and_then(|d| d.strip_prefix("sha256:"))
         && !expected.eq_ignore_ascii_case(&sum)
     {
         let _ = std::fs::remove_file(&part);
-        return Err("The download didn't match GitHub's checksum, so it wasn't used. Please try again.".into());
+        return Err(
+            "The download didn't match GitHub's checksum, so it wasn't used. Please try again."
+                .into(),
+        );
     }
     std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
     Ok(path)
@@ -289,16 +349,30 @@ pub fn install(install: Install, file: &std::path::Path) -> Result<(String, bool
     let shown = file.display().to_string();
     match install {
         Install::WindowsSetup => {
-            Command::new(file).spawn().map_err(|e| format!("The installer couldn't start: {e}"))?;
-            Ok(("The installer is starting. PrintCraft will close so it can be updated.".into(), true))
+            Command::new(file)
+                .spawn()
+                .map_err(|e| format!("The installer couldn't start: {e}"))?;
+            Ok((
+                "The installer is starting. PrintCraft will close so it can be updated.".into(),
+                true,
+            ))
         }
         Install::WindowsMsi => {
-            Command::new("msiexec").arg("/i").arg(file).spawn().map_err(|e| format!("The installer couldn't start: {e}"))?;
-            Ok(("The installer is starting. PrintCraft will close so it can be updated.".into(), true))
+            Command::new("msiexec")
+                .arg("/i")
+                .arg(file)
+                .spawn()
+                .map_err(|e| format!("The installer couldn't start: {e}"))?;
+            Ok((
+                "The installer is starting. PrintCraft will close so it can be updated.".into(),
+                true,
+            ))
         }
         Install::AppImage => {
             // Swap the AppImage file in place; the new one runs next time.
-            let target = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("Couldn't find the AppImage file.")?);
+            let target = PathBuf::from(
+                std::env::var_os("APPIMAGE").ok_or("Couldn't find the AppImage file.")?,
+            );
             let tmp = target.with_extension("new");
             std::fs::copy(file, &tmp).map_err(|e| format!("Couldn't replace the AppImage: {e}"))?;
             #[cfg(unix)]
@@ -306,24 +380,49 @@ pub fn install(install: Install, file: &std::path::Path) -> Result<(String, bool
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
             }
-            std::fs::rename(&tmp, &target).map_err(|e| format!("Couldn't replace the AppImage: {e}"))?;
+            std::fs::rename(&tmp, &target)
+                .map_err(|e| format!("Couldn't replace the AppImage: {e}"))?;
             let _ = std::fs::remove_file(file);
-            Ok(("Updated. Close PrintCraft and open it again to use the new version.".into(), false))
+            Ok((
+                "Updated. Close PrintCraft and open it again to use the new version.".into(),
+                false,
+            ))
         }
         Install::Flatpak => {
-            let ok = Command::new("flatpak-spawn").args(["--host", "flatpak", "install", "--user", "-y", "--bundle"]).arg(file).status().is_ok_and(|s| s.success());
+            let ok = Command::new("flatpak-spawn")
+                .args(["--host", "flatpak", "install", "--user", "-y", "--bundle"])
+                .arg(file)
+                .status()
+                .is_ok_and(|s| s.success());
             if ok {
-                Ok(("Updated. Close PrintCraft and open it again to use the new version.".into(), false))
+                Ok((
+                    "Updated. Close PrintCraft and open it again to use the new version.".into(),
+                    false,
+                ))
             } else {
                 crate::platform::open_path(file.parent().unwrap_or(file));
-                Ok((format!("The update was downloaded to {shown}. Install it with: flatpak install --user {shown}"), false))
+                Ok((
+                    format!(
+                        "The update was downloaded to {shown}. Install it with: flatpak install --user {shown}"
+                    ),
+                    false,
+                ))
             }
         }
         Install::Deb | Install::Rpm => {
             // The system's software installer asks for the password.
             crate::platform::open_path(file);
-            let cmd = if install == Install::Deb { "sudo apt install" } else { "sudo dnf install" };
-            Ok((format!("The update opened in your software installer. If it didn't, run: {cmd} {shown}"), false))
+            let cmd = if install == Install::Deb {
+                "sudo apt install"
+            } else {
+                "sudo dnf install"
+            };
+            Ok((
+                format!(
+                    "The update opened in your software installer. If it didn't, run: {cmd} {shown}"
+                ),
+                false,
+            ))
         }
         Install::MacApp => {
             crate::platform::open_path(file);
@@ -331,9 +430,17 @@ pub fn install(install: Install, file: &std::path::Path) -> Result<(String, bool
         }
         Install::WindowsPortable | Install::Tarball => {
             crate::platform::open_path(file.parent().unwrap_or(file));
-            Ok((format!("The new version was saved to {shown}. Unpack it over your PrintCraft folder (close PrintCraft first)."), false))
+            Ok((
+                format!(
+                    "The new version was saved to {shown}. Unpack it over your PrintCraft folder (close PrintCraft first)."
+                ),
+                false,
+            ))
         }
-        Install::Other => Err("This copy of PrintCraft wasn't installed from a release, so it can't update itself.".into()),
+        Install::Other => Err(
+            "This copy of PrintCraft wasn't installed from a release, so it can't update itself."
+                .into(),
+        ),
     }
 }
 
@@ -351,12 +458,37 @@ mod tests {
 
     #[test]
     fn picks_the_matching_file() {
-        let names = ["printcraft-0.2.0-windows-x86_64-setup.exe", "printcraft-0.2.0-windows-arm64-setup.exe", "printcraft-0.2.0-linux-x86_64.AppImage", "printcraft-0.2.0-linux-arm64.deb", "printcraft-0.2.0-macos-universal.dmg"];
-        let r = Release { version: "0.2.0".into(), notes: String::new(), page: String::new(), assets: names.iter().map(|n| Asset { name: (*n).into(), url: String::new(), size: 0, digest: None }).collect() };
-        assert_eq!(r.asset_for(Install::MacApp).map(|a| a.name), Some("printcraft-0.2.0-macos-universal.dmg".into()));
+        let names = [
+            "printcraft-0.2.0-windows-x86_64-setup.exe",
+            "printcraft-0.2.0-windows-arm64-setup.exe",
+            "printcraft-0.2.0-linux-x86_64.AppImage",
+            "printcraft-0.2.0-linux-arm64.deb",
+            "printcraft-0.2.0-macos-universal.dmg",
+        ];
+        let r = Release {
+            version: "0.2.0".into(),
+            notes: String::new(),
+            page: String::new(),
+            assets: names
+                .iter()
+                .map(|n| Asset {
+                    name: (*n).into(),
+                    url: String::new(),
+                    size: 0,
+                    digest: None,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            r.asset_for(Install::MacApp).map(|a| a.name),
+            Some("printcraft-0.2.0-macos-universal.dmg".into())
+        );
         // No arm64 .msi: falls back to the setup .exe.
         if arch() == "arm64" {
-            assert_eq!(r.asset_for(Install::WindowsMsi).map(|a| a.name), Some("printcraft-0.2.0-windows-arm64-setup.exe".into()));
+            assert_eq!(
+                r.asset_for(Install::WindowsMsi).map(|a| a.name),
+                Some("printcraft-0.2.0-windows-arm64-setup.exe".into())
+            );
         }
         assert!(r.asset_for(Install::Other).is_none());
     }
@@ -374,11 +506,21 @@ pub struct UpdateState {
 impl UpdateState {
     /// A check the person asked for.
     pub fn checking(ctx: &eframe::egui::Context) -> Self {
-        Self { stage: Stage::Checking, slot: Some(check(ctx)), install: detect(), save_first: false }
+        Self {
+            stage: Stage::Checking,
+            slot: Some(check(ctx)),
+            install: detect(),
+            save_first: false,
+        }
     }
     /// A new version found by the daily check.
     pub fn found(r: Release) -> Self {
-        Self { stage: Stage::Available(r), slot: None, install: detect(), save_first: false }
+        Self {
+            stage: Stage::Available(r),
+            slot: None,
+            install: detect(),
+            save_first: false,
+        }
     }
 }
 
@@ -388,7 +530,11 @@ fn plain_notes(md: &str) -> String {
         .map(|l| {
             let l = l.trim_end();
             let l = l.trim_start_matches('#').trim_start();
-            let l = if let Some(rest) = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) { format!("•  {rest}") } else { l.to_string() };
+            let l = if let Some(rest) = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) {
+                format!("•  {rest}")
+            } else {
+                l.to_string()
+            };
             l.replace("**", "").replace('`', "")
         })
         .filter(|l| !l.starts_with("> [!"))
@@ -396,9 +542,18 @@ fn plain_notes(md: &str) -> String {
         .join("\n")
 }
 
-pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut UpdateState, open: &mut bool, close: &mut bool) {
+pub fn window(
+    ctx: &eframe::egui::Context,
+    app: &mut crate::app::App,
+    st: &mut UpdateState,
+    open: &mut bool,
+    close: &mut bool,
+) {
     use eframe::egui::{self, RichText};
-    let arrived = st.slot.as_ref().and_then(|slot| slot.lock().unwrap().take());
+    let arrived = st
+        .slot
+        .as_ref()
+        .and_then(|slot| slot.lock().unwrap().take());
     if let Some(stage) = arrived {
         if !matches!(stage, Stage::Failed(_)) {
             app.settings.last_update_check = crate::platform::now_ms();
@@ -408,8 +563,10 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
         st.slot = None;
     }
     let mut next: Option<Stage> = None;
-    crate::dialogs::window("PrintCraft Updates").open(open).default_size([520.0, 420.0]).show(ctx, |ui| {
-        match &st.stage {
+    crate::dialogs::window("PrintCraft Updates")
+        .open(open)
+        .default_size([520.0, 420.0])
+        .show(ctx, |ui| match &st.stage {
             Stage::Checking => {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -417,30 +574,54 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                 });
             }
             Stage::UpToDate => {
-                ui.label(RichText::new(format!("You have the newest version of PrintCraft ({}).", current_version())).size(15.0));
+                ui.label(
+                    RichText::new(format!(
+                        "You have the newest version of PrintCraft ({}).",
+                        current_version()
+                    ))
+                    .size(15.0),
+                );
                 if ui.button("OK").clicked() {
                     *close = true;
                 }
             }
             Stage::Available(r) => {
-                ui.label(RichText::new(format!("PrintCraft {} is ready", r.version)).size(18.0).strong());
+                ui.label(
+                    RichText::new(format!("PrintCraft {} is ready", r.version))
+                        .size(18.0)
+                        .bold(),
+                );
                 ui.label(format!("You have version {}.", current_version()));
                 ui.add_space(6.0);
                 if !r.notes.trim().is_empty() {
-                    ui.label(RichText::new("What's new").strong());
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                        ui.label(plain_notes(&r.notes));
-                    });
+                    ui.label(RichText::new("What's new").bold());
+                    egui::ScrollArea::vertical()
+                        .max_height(200.0)
+                        .show(ui, |ui| {
+                            ui.label(plain_notes(&r.notes));
+                        });
                     ui.add_space(6.0);
                 }
                 match r.asset_for(st.install) {
                     Some(asset) => {
                         let mb = asset.size as f64 / 1_000_000.0;
                         ui.horizontal(|ui| {
-                            if ui.add(egui::Button::new(RichText::new("Download and Install").size(15.0)).min_size(egui::vec2(180.0, 32.0))).on_hover_text(asset.name.clone()).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Download and Install").size(15.0),
+                                    )
+                                    .min_size(egui::vec2(180.0, 32.0)),
+                                )
+                                .on_hover_text(asset.name.clone())
+                                .clicked()
+                            {
                                 let got = Arc::new(AtomicU64::new(0));
                                 st.slot = Some(download(asset.clone(), got.clone(), ctx));
-                                next = Some(Stage::Downloading { got, total: asset.size });
+                                next = Some(Stage::Downloading {
+                                    got,
+                                    total: asset.size,
+                                });
                             }
                             ui.label(RichText::new(format!("{mb:.0} MB")).weak());
                         });
@@ -457,7 +638,11 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                     if ui.button("Remind Me Later").clicked() {
                         *close = true;
                     }
-                    if ui.button("Skip This Version").on_hover_text("Don't remind me about this version again").clicked() {
+                    if ui
+                        .button("Skip This Version")
+                        .on_hover_text("Don't remind me about this version again")
+                        .clicked()
+                    {
                         app.settings.skip_version = r.version.clone();
                         app.settings.save();
                         *close = true;
@@ -466,18 +651,34 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
             }
             Stage::Downloading { got, total } => {
                 let n = got.load(Ordering::Relaxed);
-                let k = if *total > 0 { n as f32 / *total as f32 } else { 0.0 };
+                let k = if *total > 0 {
+                    n as f32 / *total as f32
+                } else {
+                    0.0
+                };
                 ui.label("Downloading the new version…");
                 ui.add(egui::ProgressBar::new(k).show_percentage());
             }
             Stage::Ready(path) => {
                 ui.label(RichText::new("The new version is downloaded and checked.").size(15.0));
                 if st.save_first {
-                    ui.colored_label(ui.visuals().warn_fg_color, "Please save your projects first (File > Save), then click Install Now.");
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Please save your projects first (File > Save), then click Install Now.",
+                    );
                 }
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Install Now").size(15.0)).min_size(egui::vec2(140.0, 32.0))).clicked() {
-                        let closes = matches!(st.install, Install::WindowsSetup | Install::WindowsMsi | Install::MacApp);
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Install Now").size(15.0))
+                                .min_size(egui::vec2(140.0, 32.0)),
+                        )
+                        .clicked()
+                    {
+                        let closes = matches!(
+                            st.install,
+                            Install::WindowsSetup | Install::WindowsMsi | Install::MacApp
+                        );
                         if closes && !app.unsaved().is_empty() {
                             st.save_first = true;
                         } else {
@@ -515,8 +716,7 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                     }
                 });
             }
-        }
-    });
+        });
     if let Some(n) = next {
         st.stage = n;
     }
