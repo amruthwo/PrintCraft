@@ -452,3 +452,54 @@ fn sweep_selection_bar() {
         assert!(bar < window, "{layout}: windows should cover the bar");
     }
 }
+
+/// Touch Up and zoom in the Photo Editor, with the mouse: a drag on the
+/// photo paints one touch-up (and the right button doesn't paint), Ctrl +
+/// scroll zooms in, and a right-button drag moves around.
+#[test]
+#[ignore]
+fn sweep_touch_up_and_zoom() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let ctx = h.ctx.clone();
+    h.shell.app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", &ctx);
+    h.shell.app.toast = None;
+    h.shell.app.run(Act::Photo(6), &ctx);
+    h.frames(4);
+    let photo = |h: &Harness| -> (usize, f32, Vec<(f32, f32)>) {
+        let p = h.shell.app.dialogs.iter().find_map(|d| if let Dialog::Photo(p) = d { Some(p) } else { None }).expect("the Photo Editor");
+        (p.adjust.touchups.len(), p.zoom(), p.adjust.touchups.last().map(|t| t.pts.clone()).unwrap_or_default())
+    };
+    let window = h.ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle).and_then(|l| m.area_rect(l.id))).expect("the Photo Editor window");
+    // On the photo: left of the side panel, halfway down.
+    let at = pos2(window.left() + window.width() * 0.33, window.center().y);
+    let drag = |h: &mut Harness, button: PointerButton, steps: &[egui::Vec2]| {
+        h.frame(vec![Event::PointerMoved(at)]);
+        h.frame(vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: Modifiers::NONE }]);
+        let mut p = at;
+        for d in steps {
+            p += *d;
+            h.frame(vec![Event::PointerMoved(p)]);
+        }
+        h.frame(vec![Event::PointerButton { pos: p, button, pressed: false, modifiers: Modifiers::NONE }]);
+        h.frames(3);
+    };
+    let path = [vec2(20.0, 0.0), vec2(20.0, 5.0), vec2(20.0, 5.0), vec2(20.0, 0.0)];
+    drag(&mut h, PointerButton::Primary, &path);
+    let (n, _, pts) = photo(&h);
+    assert_eq!(n, 1, "a drag on the photo should paint one touch-up");
+    assert!(pts.len() >= 3, "the touch-up should follow the drag ({} points)", pts.len());
+    assert!(pts.iter().all(|p| (0.0..=1.0).contains(&p.0) && (0.0..=1.0).contains(&p.1)));
+
+    // Ctrl + scroll zooms in.
+    h.frame(vec![Event::PointerMoved(at)]);
+    h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 240.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::CTRL }]);
+    h.frames(10);
+    let (_, zoom, _) = photo(&h);
+    assert!(zoom > 1.2, "Ctrl + scroll should zoom in (zoom {zoom})");
+
+    // A right-button drag moves around, and doesn't paint.
+    drag(&mut h, PointerButton::Secondary, &path);
+    let (n, _, _) = photo(&h);
+    assert_eq!(n, 1, "the right button shouldn't paint");
+}

@@ -21,8 +21,10 @@
   Images search (in a PrintCraft window or the browser), My Art library,
   files, paste, drag and drop, optional AI pictures.
 - Photo Editor: crop, turn, color, recolor, brightness, sharpen, red eye,
-  effects, cut out by shape, own outline, magic wand, color pick, background
-  removal (with New / Add / Subtract, tolerance, soft edges).
+  touch up (paint over a spot to fill it from its surroundings), effects,
+  cut out by shape, own outline, magic wand, color pick, background
+  removal (with New / Add / Subtract, tolerance, soft edges), and a
+  preview that zooms.
 - Printing: printer choice, copies, page ranges, quality, black and white,
   shrink to printable area, cut marks, two-sided, test page, preview.
 - Safety copies every few minutes with recovery after a crash; save

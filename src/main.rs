@@ -49,6 +49,7 @@ mod kinds;
 mod legacy;
 mod model;
 mod online;
+mod heal;
 mod photo;
 mod photo_editor;
 mod merge;

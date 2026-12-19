@@ -118,7 +118,7 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
 | `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
-| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
+| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
 
 A check picture never changes anything outside the app: settings aren't
 saved, and web pages, folders, file pickers, printers and the clipboard are
@@ -139,6 +139,11 @@ app without a window (`src/sweep.rs`, a few minutes):
 - **every look**: each tool's window in both looks, with every accent, in
   both layouts.
 - **Tab**: with a window open, Tab stays inside it.
+- **the bar over the selection**: its buttons answer a mouse click, and
+  windows cover it, in both layouts.
+- **Touch Up and zoom**: in the Photo Editor, a drag paints one touch-up
+  (the right button doesn't), Ctrl + scroll zooms, and a right-button drag
+  moves around.
 
 `SWEEP_ONLY=<words>` limits the clicking to tools whose names have those
 words; `SWEEP_VERBOSE=1` prints each click. The sweep finds controls the

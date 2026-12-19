@@ -89,6 +89,7 @@ pub fn sections() -> Vec<Section> {
                 ("Adjust Color & Recolor", Act::Photo(1), "Richer, softer, warmer, or change its colors"),
                 ("Adjust Brightness & Focus", Act::Photo(2), "Lighten, darken or sharpen"),
                 ("Fix Red Eye", Act::Photo(3), "Remove red eye"),
+                ("Touch Up Spots & Marks", Act::Photo(6), "Paint over a spot or a date stamp to remove it"),
                 ("Apply Photo Effects", Act::Photo(4), "Black & white, sepia and more"),
                 ("Cut Out & Remove Background", Act::Photo(5), "Shapes, custom outline, magic wand, background removal"),
             ],
@@ -352,6 +353,7 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         item(ui, app, "Adjust Color & Recolor...", Act::Photo(1), out);
         item(ui, app, "Adjust Brightness & Focus...", Act::Photo(2), out);
         item(ui, app, "Fix Red Eye...", Act::Photo(3), out);
+        item(ui, app, "Touch Up Spots & Marks...", Act::Photo(6), out);
         item(ui, app, "Apply Photo Effects...", Act::Photo(4), out);
         item(ui, app, "Cut Out & Remove Background...", Act::Photo(5), out);
     });
@@ -1117,7 +1119,8 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("save") { Icon::Save }
     else if has("google") { Icon::Search }
     else if has("ai") && (has("picture") || has("create")) { Icon::Sparkle }
-    else if has("from file") { Icon::Open }
+    else if has("from file") || has("my computer") { Icon::Open }
+    else if has("touch up") { Icon::Bandage }
     else if has("border") { Icon::Border }
     else if has("backdrop") || has("page color") { Icon::FillColor }
     else if has("text box") { Icon::TextBox }

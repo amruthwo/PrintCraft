@@ -19,8 +19,15 @@ const WORK_SIDE: u32 = 700;
 const FINAL_SIDE: u32 = 3000;
 const TILE_SIDE: u32 = 140;
 
-/// The tools across the top. Their order matches `Act::Photo(n)`.
-const TOOLS: [(Icon, &str); 6] = [(Icon::Crop, "Crop & Turn"), (Icon::Palette, "Color"), (Icon::Sun, "Light & Focus"), (Icon::Eye, "Red Eye"), (Icon::Sparkle, "Effects"), (Icon::Cut, "Cut Out")];
+/// The tools across the top. Their place in this list is their number in
+/// `Act::Photo(n)`; `TOOL_ORDER` is the order they're shown in.
+const TOOLS: [(Icon, &str); 7] = [(Icon::Crop, "Crop & Turn"), (Icon::Palette, "Color"), (Icon::Sun, "Light & Focus"), (Icon::Eye, "Red Eye"), (Icon::Sparkle, "Effects"), (Icon::Cut, "Cut Out"), (Icon::Bandage, "Touch Up")];
+const TOOL_ORDER: [usize; 7] = [0, 1, 2, 3, 6, 4, 5];
+/// The tabs whose preview can be zoomed: Cut Out and Touch Up.
+fn zoomable(tab: u8) -> bool {
+    tab == 5 || tab == 6
+}
+const MAX_ZOOM: f32 = 8.0;
 
 /// Shapes offered for cut-outs.
 const CUT_SHAPES: [Outline; 8] = [Outline::Ellipse, Outline::Rounded, Outline::Heart, Outline::Star, Outline::Diamond, Outline::Hexagon, Outline::Cloud, Outline::Burst];
@@ -66,6 +73,16 @@ pub struct PhotoState {
     crop_shape: usize,
     /// Cut Out: show the finished picture instead of the faded preview.
     finished_view: bool,
+    /// Touch Up: brush size (screen points across), and the stroke being
+    /// painted (fractions of the picture as shown).
+    brush: f32,
+    painting: Vec<(f32, f32)>,
+    /// The photo with its touch-ups filled in, kept so other changes don't
+    /// fill them again.
+    healed: Option<(Vec<crate::heal::Stroke>, DynamicImage)>,
+    /// Preview zoom (1 = fit) and how far it's moved from the middle.
+    zoom: f32,
+    pan: egui::Vec2,
 }
 
 impl PhotoState {
@@ -92,14 +109,36 @@ impl PhotoState {
             drag: None,
             crop_shape: 0,
             finished_view: false,
+            brush: 24.0,
+            painting: Vec::new(),
+            healed: None,
+            zoom: 1.0,
+            pan: egui::Vec2::ZERO,
         }
     }
 }
 
 impl PhotoState {
+    /// The preview's zoom (1 = the whole picture fits), for tests.
+    #[cfg(test)]
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
     /// For checking the look (PRINTCRAFT_OPEN=photo:5:<tool>): start with a
-    /// heart shape (tool 0) or a magic-wand pick on the red ball (tool 2).
+    /// heart shape (tool 0) or a magic-wand pick on the red ball (tool 2);
+    /// photo:6:<n> starts Touch Up with the blue ball touched out (and
+    /// zoomed in, for n = 2).
     pub fn preset_for_check(&mut self, tool: u8) {
+        if self.tab == 6 {
+            // Touch Up: the blue ball touched out (any tool number).
+            self.adjust.touchups.push(crate::heal::Stroke { pts: vec![(0.654, 0.75)], radius: 0.085 });
+            // photo:6:2 also zooms in, on the red ball.
+            if tool == 2 {
+                (self.zoom, self.pan) = (2.5, vec2(300.0, -150.0));
+            }
+            return;
+        }
         self.tool = tool;
         match tool {
             0 => {
@@ -348,18 +387,34 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
         p.small = p.src.as_ref().map(|s| s.thumbnail(TILE_SIDE, TILE_SIDE));
         p.original = p.src.as_ref().map(|s| texture(ctx, "photo-original", s));
     }
-    let Some(src) = p.src.clone() else {
+    let Some(original) = p.src.as_ref() else {
         app.notify("This picture couldn't be opened in the Photo Editor.", ctx);
         *close = true;
         return;
     };
+    // Everything below works on the photo with its touch-ups filled in.
+    let mut fresh = false;
+    if p.healed.as_ref().is_none_or(|(k, _)| *k != p.adjust.touchups) {
+        let t = &p.adjust.touchups;
+        // Just added to: fill only the new strokes.
+        let img = match &p.healed {
+            Some((done, img)) if t.len() > done.len() && t.starts_with(done) => crate::photo::touched_up(img, &t[done.len()..]),
+            _ => crate::photo::touched_up(original, t),
+        };
+        p.small = Some(img.thumbnail(TILE_SIDE, TILE_SIDE));
+        p.healed = Some((p.adjust.touchups.clone(), img));
+        fresh = true;
+    }
+    let src = p.healed.as_ref().map(|(_, i)| i.clone()).unwrap_or_else(|| original.clone());
     // The cropped, turned picture the selection tools work on.
     let key = (p.adjust.crop, p.adjust.turns);
-    if p.work.as_ref().is_none_or(|(k, _)| *k != key) {
-        if p.work.is_some() {
+    if fresh || p.work.as_ref().is_none_or(|(k, _)| *k != key) {
+        if p.work.as_ref().is_some_and(|(k, _)| *k != key) {
             // The picture changed shape; an old selection no longer fits.
             p.adjust.mask = None;
             p.lasso.clear();
+            p.zoom = 1.0;
+            p.pan = egui::Vec2::ZERO;
         }
         p.work = Some((key, crate::photo::turn_and_crop(&src, &p.adjust).to_rgba8()));
     }
@@ -367,14 +422,17 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
     let mut apply = false;
     let mut picked: Option<(u32, u32, bool)> = None; // pixel, and "double click"
     let mut lasso_done = false;
-    crate::dialogs::window("Photo Editor").open(open).default_size([1040.0, 700.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
+    let mut touched: Option<crate::heal::Stroke> = None;
+    crate::dialogs::window("Photo Editor").open(open).default_size([1040.0, 790.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
         // ---- the tools across the top, in one pill row
         ui.vertical_centered(|ui| {
             crate::widgets::pill_group(ui, |ui| {
-                for (i, (icon, name)) in TOOLS.iter().enumerate() {
-                    if crate::widgets::toggle(ui, crate::widgets::Face::IconWords(*icon, name), p.tab == i as u8, name).clicked() {
+                for i in TOOL_ORDER {
+                    let (icon, name) = TOOLS[i];
+                    if crate::widgets::toggle(ui, crate::widgets::Face::IconWords(icon, name), p.tab == i as u8, name).clicked() {
                         p.tab = i as u8;
                         p.drag = None;
+                        p.painting.clear();
                     }
                 }
             });
@@ -424,12 +482,15 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
 
         // ---- the picture
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-            if p.tab == 5 {
+            if zoomable(p.tab) {
                 ui.horizontal(|ui| {
-                    let mut v = usize::from(p.finished_view);
-                    if crate::widgets::segmented(ui, &mut v, &["What will be cut", "The finished picture"]) {
-                        p.finished_view = v == 1;
+                    if p.tab == 5 {
+                        let mut v = usize::from(p.finished_view);
+                        if crate::widgets::segmented(ui, &mut v, &["What will be cut", "The finished picture"]) {
+                            p.finished_view = v == 1;
+                        }
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| zoom_controls(ui, p));
                 });
                 ui.add_space(8.0);
             }
@@ -444,20 +505,32 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
             if p.tab == 0 {
                 view.crop = [0.0; 4];
             }
-            if p.tab == 0 || cutting {
+            if p.tab == 0 || cutting || p.tab == 6 {
                 view.mask = None;
                 view.shape = None;
             }
+            // `src` already has the touch-ups filled in.
+            view.touchups.clear();
             if p.shown.as_ref().is_none_or(|(a, _)| *a != view) {
                 let img = crate::photo::apply_to(&src, &view);
                 p.shown = Some((view, texture(ctx, "photo-view", &img)));
             }
             let tex = if comparing { p.original.clone() } else { p.shown.as_ref().map(|(_, t)| t.clone()) };
             let Some(tex) = tex else { return };
-            let r = fit(area, tex.size_vec2());
+            let fitted = fit(area, tex.size_vec2());
+            if !zoomable(p.tab) {
+                (p.zoom, p.pan) = (1.0, egui::Vec2::ZERO);
+            }
+            let r = zoomed(fitted, area, p.zoom, &mut p.pan);
+            // Zoomed in, the picture is bigger than the stage: show only
+            // what's on the stage.
+            ui.set_clip_rect(ui.clip_rect().intersect(stage));
             let sense = if comparing { Sense::hover() } else { Sense::click_and_drag() };
-            let resp = ui.allocate_rect(r, sense);
-            checkerboard(ui.painter(), r);
+            let resp = ui.allocate_rect(r.intersect(area), sense);
+            if zoomable(p.tab) {
+                zoom_and_move(ui, &resp, fitted, area, r, p);
+            }
+            checkerboard(ui.painter(), r.shrink(1.0));
             ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             if comparing {
                 ui.painter().text(r.left_top() + vec2(10.0, 10.0), egui::Align2::LEFT_TOP, "Before", egui::FontId::proportional(15.0), Color32::WHITE);
@@ -505,13 +578,13 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                                     } else if p.tool == 1 {
                                         // Drag around it: a freehand outline.
                                         let q = to_px(pos);
-                                        if resp.drag_started() {
+                                        if resp.drag_started_by(egui::PointerButton::Primary) {
                                             p.lasso.clear();
                                             p.lasso.push(q);
-                                        } else if resp.dragged() && p.lasso.last().is_none_or(|l| (l.0 - q.0).hypot(l.1 - q.1) > 3.0) {
+                                        } else if resp.dragged_by(egui::PointerButton::Primary) && p.lasso.last().is_none_or(|l| (l.0 - q.0).hypot(l.1 - q.1) > 3.0) {
                                             p.lasso.push(q);
                                         }
-                                        if resp.drag_stopped() && p.lasso.len() >= 3 {
+                                        if resp.drag_stopped_by(egui::PointerButton::Primary) && p.lasso.len() >= 3 {
                                             lasso_done = true;
                                         }
                                     }
@@ -533,10 +606,16 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                         }
                     }
                 }
+                6 => {
+                    touched = paint_touch_up(ui, &resp, r, p, (src.width(), src.height()));
+                }
                 _ => {}
             }
         });
     });
+    if let Some(t) = touched {
+        p.adjust.touchups.push(t);
+    }
 
     // Apply a click or a finished outline from the selection tools.
     if let Some((_, w)) = &p.work {
@@ -688,6 +767,25 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                 (a.brightness, a.contrast, a.sharpen) = (0, 0.0, 0.0);
             }
         }
+        6 => {
+            heading(ui, "Touch Up", "Paint over a spot, a date stamp or a mark you don't want. When you let go, PrintCraft fills it in from the picture around it.");
+            slider(ui, &mut p.brush, 6.0..=120.0, |s| s.text("Brush size").show_value(false));
+            ui.add_space(6.0);
+            ui.label(RichText::new("Works best on small marks over plain areas, like sky, walls or grass. Paint a big mark a bit at a time, and zoom in for small details.").weak().size(12.0));
+            ui.add_space(10.0);
+            let n = a.touchups.len();
+            if n > 0 {
+                ui.label(RichText::new(if n == 1 { "1 touch-up".to_string() } else { format!("{n} touch-ups") }).weak());
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(n > 0, egui::Button::new("Undo Last")).on_hover_text("Take back the last touch-up").clicked() {
+                    a.touchups.pop();
+                }
+                if ui.add_enabled(n > 0, egui::Button::new("Clear All")).on_hover_text("Take back every touch-up").clicked() {
+                    a.touchups.clear();
+                }
+            });
+        }
         3 => {
             heading(ui, "Red Eye", "Turns the red glow in eyes from a camera flash back to a natural dark color.");
             crate::widgets::switch(ui, &mut a.red_eye, "Fix red eyes");
@@ -825,4 +923,126 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
 fn turned_size(src: &DynamicImage, turns: u8) -> (f32, f32) {
     let (w, h) = (src.width() as f32, src.height() as f32);
     if turns % 2 == 1 { (h, w) } else { (w, h) }
+}
+
+/// − / zoom / + / Fit above a zoomable preview (laid out right to left).
+fn zoom_controls(ui: &mut egui::Ui, p: &mut PhotoState) {
+    use crate::widgets::{self as w, Face};
+    let how = "Hold Ctrl and scroll, or pinch, to zoom where the pointer is. Scroll, or drag with the right mouse button, to move around.";
+    if ui.add_enabled_ui(p.zoom > 1.0, |ui| w::toggle(ui, Face::Words("Fit"), false, "Show the whole picture")).inner.clicked() {
+        (p.zoom, p.pan) = (1.0, egui::Vec2::ZERO);
+    }
+    let mut to = None;
+    if ui.add_enabled_ui(p.zoom < MAX_ZOOM, |ui| w::toggle(ui, Face::Icon(Icon::Plus), false, "Zoom in")).inner.clicked() {
+        to = Some(p.zoom * 1.5);
+    }
+    ui.label(RichText::new(format!("{:.0}%", p.zoom * 100.0)).weak()).on_hover_text(how);
+    if ui.add_enabled_ui(p.zoom > 1.0, |ui| w::toggle(ui, Face::Icon(Icon::Minus), false, "Zoom out")).inner.clicked() {
+        to = Some(p.zoom / 1.5);
+    }
+    if let Some(z) = to {
+        // The buttons zoom about the middle of what's shown.
+        let z = z.clamp(1.0, MAX_ZOOM);
+        p.pan *= z / p.zoom;
+        p.zoom = z;
+    }
+}
+
+/// Where the picture sits at this zoom: `fitted` scaled up and moved by
+/// `pan`, kept so the stage is covered (and centered on an axis where it's
+/// smaller than the stage). `pan` is corrected to match.
+fn zoomed(fitted: Rect, area: Rect, zoom: f32, pan: &mut egui::Vec2) -> Rect {
+    let size = fitted.size() * zoom;
+    let mut c = fitted.center() + *pan;
+    let keep = |c: f32, s: f32, lo: f32, hi: f32| if s <= hi - lo { (lo + hi) / 2.0 } else { c.clamp(hi - s / 2.0, lo + s / 2.0) };
+    c.x = keep(c.x, size.x, area.left(), area.right());
+    c.y = keep(c.y, size.y, area.top(), area.bottom());
+    *pan = c - fitted.center();
+    Rect::from_center_size(c, size)
+}
+
+/// Ctrl + scroll or pinch zooms about the pointer; scroll, or a right- or
+/// middle-button drag, moves around. Takes effect next frame.
+fn zoom_and_move(ui: &egui::Ui, resp: &egui::Response, fitted: Rect, area: Rect, r: Rect, p: &mut PhotoState) {
+    if !ui.rect_contains_pointer(area) && !resp.dragged() {
+        return;
+    }
+    let (zoom_by, scroll, at) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
+    let before = (p.zoom, p.pan);
+    if (zoom_by - 1.0).abs() > 1e-4 {
+        if let Some(at) = at {
+            let z = (p.zoom * zoom_by).clamp(1.0, MAX_ZOOM);
+            let k = (at - r.min) / r.size();
+            let size = fitted.size() * z;
+            let c = at - (k - vec2(0.5, 0.5)) * size;
+            p.pan = c - fitted.center();
+            p.zoom = z;
+        }
+    } else if p.zoom > 1.0 && scroll != egui::Vec2::ZERO {
+        p.pan += scroll;
+    }
+    if resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
+        p.pan += resp.drag_delta();
+    }
+    if (p.zoom, p.pan) != before {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Touch Up on the preview: a brush circle follows the pointer; pressing
+/// and dragging paints a stroke, and letting go hands it back to be filled.
+fn paint_touch_up(ui: &mut egui::Ui, resp: &egui::Response, r: Rect, p: &mut PhotoState, size: (u32, u32)) -> Option<crate::heal::Stroke> {
+    let pink = Color32::from_rgba_unmultiplied(222, 64, 160, 130);
+    let frac = |q: Pos2| (((q.x - r.left()) / r.width()).clamp(0.0, 1.0), ((q.y - r.top()) / r.height()).clamp(0.0, 1.0));
+    let screen = |f: &(f32, f32)| pos2(r.left() + f.0 * r.width(), r.top() + f.1 * r.height());
+    let (pressed, down, released, pos) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.pointer.latest_pos()));
+    let mut done = None;
+    if pressed && resp.hovered() && let Some(q) = pos {
+        p.painting = vec![frac(q)];
+    } else if down && !p.painting.is_empty() && let Some(q) = pos {
+        let f = frac(q);
+        if p.painting.last().is_some_and(|l| screen(l).distance(screen(&f)) > 2.0) {
+            p.painting.push(f);
+        }
+    }
+    if (released || !down) && !p.painting.is_empty() {
+        // From the picture as shown (cropped and turned) to the photo as it
+        // was opened, where the strokes are kept.
+        let c = p.adjust.crop;
+        let pts = p
+            .painting
+            .drain(..)
+            .map(|(u, v)| {
+                let (mut x, mut y) = (c[0] + u * (1.0 - c[0] - c[2]), c[1] + v * (1.0 - c[1] - c[3]));
+                for _ in 0..p.adjust.turns % 4 {
+                    (x, y) = (y, 1.0 - x);
+                }
+                (x, y)
+            })
+            .collect();
+        // The brush across, in pixels of the photo, then as a share of its
+        // longer side.
+        let shown_w = p.work.as_ref().map_or(size.0, |(_, w)| w.width()) as f32;
+        let radius = p.brush / 2.0 / r.width() * shown_w / size.0.max(size.1) as f32;
+        done = Some(crate::heal::Stroke { pts, radius });
+    }
+    let painter = ui.painter();
+    if !p.painting.is_empty() {
+        let pts: Vec<Pos2> = p.painting.iter().map(screen).collect();
+        if pts.len() > 1 {
+            painter.add(egui::Shape::line(pts.clone(), Stroke::new(p.brush, pink)));
+        }
+        painter.circle_filled(pts[0], p.brush / 2.0, pink);
+        if let Some(last) = pts.last()
+            && pts.len() > 1
+        {
+            painter.circle_filled(*last, p.brush / 2.0, pink);
+        }
+    }
+    if let Some(h) = resp.hover_pos() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+        painter.circle_stroke(h, p.brush / 2.0, Stroke::new(2.5, Color32::from_black_alpha(140)));
+        painter.circle_stroke(h, p.brush / 2.0, Stroke::new(1.2, Color32::WHITE));
+    }
+    done
 }

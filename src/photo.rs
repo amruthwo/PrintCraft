@@ -41,6 +41,8 @@ pub struct Adjust {
     pub hue: f32,
     pub rgb: [f32; 3],
     pub mask: Option<std::sync::Arc<Mask>>,
+    /// Touch Up: spots painted over, filled from the picture around them.
+    pub touchups: Vec<crate::heal::Stroke>,
 }
 
 impl Default for Adjust {
@@ -60,6 +62,7 @@ impl Default for Adjust {
             hue: 0.0,
             rgb: [0.0; 3],
             mask: None,
+            touchups: Vec::new(),
         }
     }
 }
@@ -290,9 +293,28 @@ pub fn apply(bytes: &[u8], a: &Adjust, max_side: u32) -> Option<DynamicImage> {
     Some(apply_to(&load(bytes, max_side)?, a))
 }
 
-/// Every change in order: turn and crop, light, color, red eye, effect,
+/// The photo with its touch-ups filled in (before turning: the strokes are
+/// placed on the photo as it was opened).
+pub fn touched_up(src: &DynamicImage, strokes: &[crate::heal::Stroke]) -> DynamicImage {
+    let mut img = src.to_rgba8();
+    // One stroke at a time, in order, so the editor can fill just the newest
+    // and still match the finished picture.
+    for s in strokes {
+        crate::heal::heal(&mut img, std::slice::from_ref(s));
+    }
+    DynamicImage::ImageRgba8(img)
+}
+
+/// Every change in order: touch-ups, turn and crop, light, color, red eye, effect,
 /// then the cut-out (selection and shape), trimmed to the shape's box.
 pub fn apply_to(src: &DynamicImage, a: &Adjust) -> DynamicImage {
+    let healed;
+    let src = if a.touchups.is_empty() {
+        src
+    } else {
+        healed = touched_up(src, &a.touchups);
+        &healed
+    };
     let mut img = turn_and_crop(src, a);
     if a.brightness != 0 {
         img = img.brighten(a.brightness);
