@@ -682,7 +682,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             heading(ui, "Light & Focus", "Lighten a dark photo, add punch, or sharpen a soft one.");
             slider(ui, &mut a.brightness, -100..=100, |s| s.text("Brightness"));
             slider(ui, &mut a.contrast, -50.0..=50.0, |s| s.text("Contrast"));
-            slider(ui, &mut a.sharpen, 0.0..=1.0, |s| s.text("Sharpen"));
+            slider(ui, &mut a.sharpen, 0.0..=1.0, |s| s.text("Sharpen").custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|t| t.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)));
             ui.add_space(10.0);
             if ui.button("Reset Light & Focus").clicked() {
                 (a.brightness, a.contrast, a.sharpen) = (0, 0.0, 0.0);
@@ -771,7 +771,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
                 }
                 4 => {
                     ui.label(RichText::new("PrintCraft looks at the edges of the photo and removes the background color that touches them.").weak().size(12.0));
-                    slider(ui, &mut p.tolerance, 2.0..=60.0, |s| s.text("How much to remove"));
+                    slider(ui, &mut p.tolerance, 2.0..=60.0, |s| s.text("Strength")).on_hover_text("How much of the background color to remove");
                     if crate::widgets::icon_text_button(ui, Icon::RemoveBg, "Remove Background").clicked()
                         && let Some((_, w)) = &p.work
                     {

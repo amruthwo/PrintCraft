@@ -198,10 +198,21 @@ pub fn tertiary(ui: &mut egui::Ui, text: &str) -> Response {
 }
 
 /// A round icon button with a gray wash on hover, and the accent when `on`.
+/// Give a drawn control its kind, name and state, for screen readers
+/// (and the test sweep, which finds controls that way).
+pub fn named(resp: &Response, kind: egui::WidgetType, selected: Option<bool>, label: &str) {
+    let enabled = resp.enabled();
+    resp.widget_info(|| match selected {
+        Some(on) => egui::WidgetInfo::selected(kind, enabled, on, label),
+        None => egui::WidgetInfo::labeled(kind, enabled, label),
+    });
+}
+
 pub fn icon_button(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &str) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, Some(on), tip);
     let fill = if on {
         pal.section_open
     } else if resp.is_pointer_button_down_on() {
@@ -238,6 +249,7 @@ pub fn segmented_icons(ui: &mut egui::Ui, value: &mut usize, choices: &[(Option<
     for (i, ((icon, c), w)) in choices.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(egui::pos2(x, track.top() + 3.0), vec2(*w, 28.0));
         let resp = ui.interact(r, ui.scope_id().with(("seg", c)), Sense::click());
+        named(&resp, egui::WidgetType::RadioButton, Some(i == *value), c);
         if i == *value {
             ui.painter().rect_filled(r.translate(vec2(0.0, 1.0)), CornerRadius::same(theme::RADIUS), Color32::from_black_alpha(18));
             ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS), t.field);
@@ -270,6 +282,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> Response {
     let font = egui::FontId::proportional(13.5);
     let w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 26.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, Some(on), text);
     let (fill, ink) = if on {
         (pal.text, pal.panel)
     } else if resp.hovered() {
@@ -289,6 +302,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     let resp = ui
         .horizontal(|ui| {
             let (rect, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
+            named(&resp, egui::WidgetType::Switch, Some(*on), label);
             let k = ui.ctx().animate_bool(resp.id, *on);
             let track = if *on { pal.text } else { t.edge };
             ui.painter().rect_filled(rect, CornerRadius::same(12), track);
@@ -331,6 +345,7 @@ pub fn swatch(ui: &mut egui::Ui, color: Color32, on: bool, tip: &str) -> Respons
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, Some(on), tip);
     let c = rect.center();
     if on {
         ui.painter().circle_stroke(c, 13.5, Stroke::new(2.0, pal.text));
@@ -383,6 +398,7 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, Some(open), title);
     if !open && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(14), t.button);
     }
@@ -400,6 +416,7 @@ pub fn section_bar(ui: &mut egui::Ui, icon: crate::icons::Icon, hue: Color32, ti
 pub fn tool_row(ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str, enabled: bool) -> Response {
     let pal = theme::palette(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), if enabled { Sense::click() } else { Sense::hover() });
+    named(&resp, egui::WidgetType::Button, None, label);
     if enabled && resp.hovered() {
         let fill = if resp.is_pointer_button_down_on() { theme::tones(look(ui)).button_hover } else { pal.panel };
         ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
@@ -431,6 +448,7 @@ pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Respons
         Face::IconWords(_, w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 56.0,
     };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, Some(on), tip);
     let fill = if on {
         if enabled { pal.text } else { pal.muted }
     } else if enabled && resp.is_pointer_button_down_on() {
@@ -487,6 +505,7 @@ pub fn field_button(ui: &mut egui::Ui, text: RichText, width: f32) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
+    named(&resp, egui::WidgetType::ComboBox, None, text.text());
     let enabled = ui.is_enabled();
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     let edge = if open { pal.accent } else if enabled && resp.hovered() { t.edge_hover } else { t.edge };
@@ -545,6 +564,7 @@ pub fn round_text_button(ui: &mut egui::Ui, text: &str) -> Response {
     let t = theme::tones(look(ui));
     let pal = theme::palette(look(ui));
     let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, None, text);
     let fill = if resp.is_pointer_button_down_on() { t.button_press } else if resp.hovered() { t.button_hover } else { t.button };
     ui.painter().circle_filled(rect.center(), 18.0, fill);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::new(16.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
@@ -568,6 +588,7 @@ pub fn nav_item(ui: &mut egui::Ui, icon: crate::icons::Icon, name: &str, on: boo
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    named(&resp, egui::WidgetType::Tab, Some(on), name);
     let fill = if on {
         if resp.hovered() { theme::mix(pal.text, pal.panel, 0.12) } else { pal.text }
     } else if resp.hovered() {
@@ -635,6 +656,7 @@ pub fn choice_card(ui: &mut egui::Ui, icon: crate::icons::Icon, title: &str, sub
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
+    named(&resp, egui::WidgetType::Button, None, title);
     let fill = if resp.is_pointer_button_down_on() { t.button_press } else if resp.hovered() { t.button_hover } else { t.button };
     ui.painter().rect_filled(r, CornerRadius::same(theme::RADIUS_CARD), fill);
     let c = r.left_center() + vec2(34.0, 0.0);

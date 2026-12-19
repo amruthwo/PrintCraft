@@ -97,6 +97,9 @@ impl Online {
             let _ = c.kill();
             let _ = c.wait();
         }
+        if crate::platform::offline() || crate::platform::held_back(format!("open the Google Images window at {url}")) {
+            return Err("The Google Images window isn't available in a test run.".into());
+        }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let helper = exe.with_file_name(if cfg!(windows) { "printcraft-web.exe" } else { "printcraft-web" });
         if !helper.exists() {

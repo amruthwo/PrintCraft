@@ -426,7 +426,7 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
     // The whole bar moves the window. It is set up before the menus and
     // buttons, so they still get their own clicks; anywhere else (the gap
     // after the menus included) picks up the window.
-    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::click_and_drag());
+    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::CLICK | Sense::DRAG); // not a Tab stop
     if handle.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }

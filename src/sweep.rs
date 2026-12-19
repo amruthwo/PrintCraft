@@ -1,0 +1,403 @@
+//! The test sweep: the whole app without a window. Every tool and menu
+//! item is run with nothing selected and with each kind of item selected;
+//! every window that opens has each of its buttons, chips and switches
+//! clicked in turn (each from a fresh start) and text typed into each
+//! field. Crashes fail the sweep; buttons that overlap or fall outside the
+//! screen, and Cancel/Close/Done/OK buttons that don't close their window,
+//! are reported.
+//!
+//! It takes several minutes, so it only runs when asked:
+//! `cargo test sweep -- --ignored --nocapture --test-threads=1`
+//!
+//! Nothing leaves the app (platform::DRY_RUN and OFFLINE), and home,
+//! settings and data folders point at a fresh scratch folder, so the
+//! sweep never touches real settings, pictures or printers.
+
+use std::collections::BTreeSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Mutex;
+
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, accesskit, pos2, vec2};
+
+use crate::Shell;
+use crate::app::{Act, App};
+use crate::dialogs::Dialog;
+use crate::theme::{self, Accent, Look};
+
+const SCREEN: egui::Vec2 = vec2(1440.0, 900.0);
+
+/// Something the sweep can click or type into.
+#[derive(Clone, Debug, PartialEq)]
+struct Target {
+    label: String,
+    role: accesskit::Role,
+    rect: Rect,
+}
+
+impl Target {
+    fn name(&self) -> String {
+        if self.label.is_empty() { format!("{:?} at {:.0},{:.0}", self.role, self.rect.center().x, self.rect.center().y) } else { format!("\"{}\"", self.label) }
+    }
+    fn is_text(&self) -> bool {
+        matches!(self.role, accesskit::Role::TextInput | accesskit::Role::MultilineTextInput | accesskit::Role::SearchInput)
+    }
+}
+
+struct Harness {
+    shell: Shell,
+    ctx: egui::Context,
+    time: f64,
+    targets: Vec<Target>,
+}
+
+static PANIC: Mutex<Option<String>> = Mutex::new(None);
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Point home, settings and data at a fresh scratch folder and stop
+/// anything leaving the app. Returns the lock that keeps sweeps apart.
+fn sandbox() -> std::sync::MutexGuard<'static, ()> {
+    let lock = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("printcraft-sweep-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    // SAFETY: the sweep runs alone (`--test-threads=1` and the lock above);
+    // nothing else reads the environment while these change.
+    unsafe {
+        std::env::set_var("HOME", &dir);
+        std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
+        std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+        std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+        std::env::remove_var("XDG_PICTURES_DIR");
+    }
+    assert!(crate::platform::data_dir().is_some_and(|d| d.starts_with(&dir)), "the data folder must be inside the scratch folder");
+    crate::platform::DRY_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+    std::panic::set_hook(Box::new(|info| {
+        let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        eprintln!("panic: {msg} ({at})");
+        *PANIC.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{msg} ({at})"));
+    }));
+    lock
+}
+
+impl Harness {
+    fn new(look: Look, accent: Accent, modern: bool) -> Harness {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::new(&ctx, None, None);
+        app.settings.look = look;
+        app.settings.accent = accent;
+        app.settings.modern = modern;
+        app.settings.legacy_pages = false;
+        app.settings.tile_pages = false;
+        theme::set_accent(accent);
+        theme::apply(&ctx, look);
+        let shell = Shell { app, shot: Default::default(), icon: None, icon_dark: None, shown_look: Some(look), frames: 3 };
+        let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new() };
+        h.reset(None);
+        h
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 1.0 / 30.0;
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(self.time), events, focused: true, ..Default::default() };
+        let ctx = self.ctx.clone();
+        let shell = &mut self.shell;
+        let mut out = ctx.run_ui(input, |ui| shell.draw(ui));
+        // No renderer to hand new textures to.
+        out.textures_delta.clear();
+        if let Some(u) = out.platform_output.accesskit_update.take() {
+            self.targets = u
+                .nodes
+                .iter()
+                .filter(|(_, n)| !n.is_disabled() && !n.is_hidden())
+                .filter(|(_, n)| n.supports_action(accesskit::Action::Click) || matches!(n.role(), accesskit::Role::TextInput | accesskit::Role::MultilineTextInput | accesskit::Role::SearchInput))
+                .filter_map(|(_, n)| {
+                    let b = n.bounds()?;
+                    let rect = Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32));
+                    (rect.width() >= 1.0 && rect.height() >= 1.0).then(|| Target { label: n.label().unwrap_or_default().trim().to_string(), role: n.role(), rect })
+                })
+                .collect();
+        }
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.frame(Vec::new());
+        }
+    }
+
+    /// Back to the sample poster, nothing open, `select` chosen.
+    fn reset(&mut self, select: Option<u64>) {
+        let app = &mut self.shell.app;
+        app.dialogs.clear();
+        app.doc = crate::sample::poster();
+        app.selected = select.into_iter().collect();
+        app.editing = None;
+        app.drag = None;
+        app.toast = None;
+        app.modern_drawer = None;
+        app.quit = false;
+        self.ctx.memory_mut(|m| *m = Default::default());
+        self.ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        self.frames(3);
+    }
+
+    fn click(&mut self, at: Pos2) {
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        self.frame(vec![Event::PointerGone]);
+        self.frames(3);
+    }
+
+    fn type_text(&mut self, at: Pos2) {
+        self.click(at);
+        self.frame(vec![Event::Text("Test 123 ünïcödé".into())]);
+        self.frame(vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        self.frames(3);
+    }
+
+    fn open_count(&self) -> usize {
+        self.shell.app.dialogs.len()
+    }
+}
+
+/// Run `f`, turning a crash into an error message.
+fn guarded(f: impl FnOnce()) -> Result<(), String> {
+    *PANIC.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    catch_unwind(AssertUnwindSafe(f)).map_err(|_| PANIC.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| "crashed".into()))
+}
+
+/// One item of each kind on the sample poster.
+fn one_of_each(app: &App) -> Vec<(String, u64)> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for it in &app.doc.panels[0].items {
+        let kind = format!("{:?}", it.content).split([' ', '(', '{']).next().unwrap_or("").to_string();
+        if seen.insert(kind.clone()) {
+            out.push((kind, it.id));
+        }
+    }
+    out
+}
+
+/// Every tool and menu item, once each.
+fn every_act() -> Vec<(String, Act)> {
+    let mut out: Vec<(String, Act)> = Vec::new();
+    for (name, act, _) in crate::chrome::search_index() {
+        if !out.iter().any(|(_, a)| *a == act) {
+            out.push((name.split(" — ").next().unwrap_or(&name).to_string(), act));
+        }
+    }
+    out
+}
+
+/// Windows that no tool opens directly, made fresh each time.
+type Maker = fn(&App) -> Dialog;
+fn other_windows() -> Vec<(&'static str, Maker)> {
+    vec![
+        ("Save changes?", |_| Dialog::ConfirmCloseTab(0)),
+        ("Quit", |_| Dialog::ConfirmQuit),
+        ("Rename tab", |_| Dialog::RenameTab { index: 0, name: "Poster".into() }),
+        ("Rename page", |_| Dialog::RenamePage { index: 0, name: "Front".into() }),
+        ("Recover", |a| Dialog::Recover(vec![(1, "Lost poster".into(), a.doc.clone())])),
+        ("Replace Picture", |_| Dialog::ReplacePicture),
+        ("Message", |_| Dialog::Message { title: "A message".into(), body: "Something to say.".into() }),
+        ("Choose a Shape", |_| Dialog::TextShape),
+        ("Welcome", |_| Dialog::Welcome),
+    ]
+}
+
+/// What a sweep found besides crashes.
+#[derive(Default)]
+struct Findings {
+    crashes: Vec<String>,
+    notes: BTreeSet<String>,
+    clicks: usize,
+}
+
+const CLOSERS: [&str; 6] = ["Cancel", "Close", "Done", "OK", "Not Now", "Later"];
+
+/// Open one thing (`open` runs on a fresh harness), then click each new
+/// target in turn from a fresh start.
+fn sweep_window(h: &mut Harness, f: &mut Findings, what: &str, select: Option<u64>, open: &dyn Fn(&mut Harness)) {
+    h.reset(select);
+    let before: Vec<Target> = h.targets.clone();
+    if let Err(e) = guarded(|| {
+        open(h);
+        h.frames(4);
+    }) {
+        f.crashes.push(format!("{what}: opening it crashed: {e}"));
+        return;
+    }
+    let opened = h.open_count();
+    let fresh: Vec<Target> = h.targets.iter().filter(|t| !before.contains(t)).cloned().collect();
+    // Layout: buttons on top of each other, or off the screen.
+    let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
+    for t in &fresh {
+        if !screen.expand(1.0).contains_rect(t.rect) {
+            f.notes.insert(format!("{what}: {} reaches outside the screen ({:?})", t.name(), t.rect));
+        }
+    }
+    for (i, a) in fresh.iter().enumerate() {
+        for b in &fresh[i + 1..] {
+            let o = a.rect.intersect(b.rect);
+            let nested = a.rect.contains_rect(b.rect) || b.rect.contains_rect(a.rect);
+            if o.is_positive() && o.area() > 6.0 && !nested {
+                f.notes.insert(format!("{what}: {} and {} overlap", a.name(), b.name()));
+            }
+        }
+    }
+    for t in fresh {
+        h.reset(select);
+        let r = guarded(|| {
+            open(h);
+            h.frames(3);
+            // Find it again: the same label in about the same place.
+            let Some(now) = h.targets.iter().find(|n| n.label == t.label && n.role == t.role && n.rect.center().distance(t.rect.center()) < 2.0).cloned() else { return };
+            if now.is_text() {
+                h.type_text(now.rect.center());
+            } else {
+                h.click(now.rect.center());
+            }
+            h.frames(2);
+        });
+        f.clicks += 1;
+        if std::env::var("SWEEP_VERBOSE").is_ok() {
+            println!("  {what}: {} -> {} open", t.name(), h.open_count());
+        }
+        match r {
+            Err(e) => f.crashes.push(format!("{what}: clicking {} crashed: {e}", t.name())),
+            Ok(()) => {
+                if opened > 0 && CLOSERS.contains(&t.label.as_str()) && h.open_count() >= opened {
+                    f.notes.insert(format!("{what}: {} didn't close the window", t.name()));
+                }
+            }
+        }
+    }
+}
+
+fn report(f: &Findings, title: &str) {
+    println!("\n== {title}: {} clicks, {} crashes, {} notes", f.clicks, f.crashes.len(), f.notes.len());
+    for c in &f.crashes {
+        println!("CRASH {c}");
+    }
+    for n in &f.notes {
+        println!("note  {n}");
+    }
+    let outside: BTreeSet<String> = crate::platform::OUTSIDE.lock().map(|v| v.iter().map(|w| w.split(" at http").next().unwrap_or(w).chars().take(90).collect()).collect()).unwrap_or_default();
+    println!("(held back {} kinds of thing that would have left the app)", outside.len());
+    for o in outside {
+        println!("held  {o}");
+    }
+}
+
+/// Every tool with each kind of selection, and every button in every
+/// window, in the light look.
+#[test]
+#[ignore]
+fn sweep_every_click() {
+    let _lock = sandbox();
+    let only = std::env::var("SWEEP_ONLY").ok().map(|s| s.to_lowercase());
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let mut f = Findings::default();
+    let kinds = one_of_each(&h.shell.app);
+    let started = std::time::Instant::now();
+    for (name, act) in every_act() {
+        if only.as_ref().is_some_and(|o| !name.to_lowercase().contains(o)) {
+            continue;
+        }
+        // Nothing selected, then each kind of item: a crash anywhere fails,
+        // the clicking is done with the first selection that opens a window.
+        let mut clicked = false;
+        for (kind, sel) in std::iter::once(("nothing".to_string(), None)).chain(kinds.iter().map(|(k, id)| (k.clone(), Some(*id)))) {
+            let what = format!("{name} (with {kind} selected)");
+            h.reset(sel);
+            let a = act.clone();
+            let r = guarded(|| {
+                h.shell.app.run(a, &h.ctx.clone());
+                h.frames(4);
+            });
+            if let Err(e) = r {
+                f.crashes.push(format!("{what}: {e}"));
+                h = Harness::new(Look::Light, Accent::Teal, false);
+                continue;
+            }
+            if !clicked && h.open_count() > 0 {
+                clicked = true;
+                let a = act.clone();
+                sweep_window(&mut h, &mut f, &name, sel, &move |h: &mut Harness| {
+                    let ctx = h.ctx.clone();
+                    h.shell.app.run(a.clone(), &ctx);
+                });
+            }
+        }
+        println!("{name}: done ({:.0} s so far)", started.elapsed().as_secs_f32());
+    }
+    if only.is_none() {
+        let first = kinds.first().map(|k| k.1);
+        for (name, make) in other_windows() {
+            sweep_window(&mut h, &mut f, name, first, &move |h: &mut Harness| {
+                let d = make(&h.shell.app);
+                h.shell.app.dialogs.push(d);
+            });
+        }
+        // The main screen itself: every button on it.
+        sweep_window(&mut h, &mut f, "Main screen", first, &|_| {});
+    }
+    report(&f, "Every click");
+    assert!(f.crashes.is_empty(), "{} crashes", f.crashes.len());
+}
+
+/// Every tool's window opened in both looks with every accent, in both
+/// layouts: drawing must never crash whatever the colors.
+#[test]
+#[ignore]
+fn sweep_every_look() {
+    let _lock = sandbox();
+    let mut f = Findings::default();
+    for modern in [false, true] {
+        for look in [Look::Light, Look::Dark] {
+            for accent in Accent::ALL {
+                let mut h = Harness::new(look, accent, modern);
+                let first = one_of_each(&h.shell.app).first().map(|k| k.1);
+                for (name, act) in every_act() {
+                    h.reset(first);
+                    if let Err(e) = guarded(|| {
+                        let ctx = h.ctx.clone();
+                        h.shell.app.run(act, &ctx);
+                        h.frames(4);
+                    }) {
+                        f.crashes.push(format!("{name} ({look:?}, {accent:?}, modern {modern}): {e}"));
+                        h = Harness::new(look, accent, modern);
+                    }
+                    f.clicks += 1;
+                }
+            }
+        }
+    }
+    report(&f, "Every look");
+    assert!(f.crashes.is_empty(), "{} crashes", f.crashes.len());
+}
+
+/// Moving by keyboard with a window open: Tab stays inside the window,
+/// and a ring shows where the focus is.
+#[test]
+#[ignore]
+fn sweep_tab_stays_in_the_window() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let ctx = h.ctx.clone();
+    h.shell.app.run(Act::PageSetup, &ctx);
+    h.frames(3);
+    let front = h.ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)).expect("the Page Setup window");
+    for i in 0..6 {
+        h.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        h.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+        let focused = h.ctx.memory(|m| m.focused()).and_then(|id| h.ctx.read_response(id));
+        let layer = focused.map(|r| r.layer_id);
+        assert_eq!(layer, Some(front), "Tab {} left the window", i + 1);
+    }
+    assert_eq!(h.ctx.data(|d| d.get_temp::<bool>(egui::Id::new("focus-ring-shown"))), Some(true), "the focus ring should show");
+}

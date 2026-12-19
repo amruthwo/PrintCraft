@@ -16,6 +16,36 @@ use eframe::egui;
 /// True in the browser version.
 pub const WEB: bool = cfg!(target_arch = "wasm32");
 
+/// A dry run (screenshots and the automatic test sweep): nothing leaves
+/// the app. Web pages, folders and printers aren't opened, file pickers
+/// come back empty, settings aren't saved and the clipboard is left alone;
+/// what would have happened is noted in `OUTSIDE` instead.
+pub static DRY_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// No internet either (the test sweep).
+pub static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What a dry run would have done, newest last.
+pub static OUTSIDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn dry_run() -> bool {
+    DRY_RUN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn offline() -> bool {
+    OFFLINE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// In a dry run, note `what` and return true (so the caller skips it).
+pub fn held_back(what: impl Into<String>) -> bool {
+    if dry_run() {
+        if let Ok(mut v) = OUTSIDE.lock() {
+            v.push(what.into());
+        }
+        true
+    } else {
+        false
+    }
+}
+
 /// Said when something only works in the desktop app.
 pub const DESKTOP_ONLY: &str = "This needs the PrintCraft desktop app (it can't be done from a web browser).";
 
@@ -127,6 +157,9 @@ mod imp {
     }
 
     pub fn store_settings(bytes: &[u8]) {
+        if held_back("save settings") {
+            return;
+        }
         if let Some(f) = settings_file() {
             if let Some(dir) = f.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -147,16 +180,25 @@ mod imp {
 
     /// Open a web address in the person's browser.
     pub fn open_url(url: &str) {
+        if held_back(format!("open {url}")) {
+            return;
+        }
         let _ = std::process::Command::new(opener()).arg(url).spawn();
     }
 
     /// Show a folder (or open a file) with the computer's own program.
     pub fn open_path(path: &Path) {
+        if held_back(format!("show {}", path.display())) {
+            return;
+        }
         let _ = std::process::Command::new(opener()).arg(path).spawn();
     }
 
     /// Ask for a file to open; it arrives through `take_picked`.
     pub fn pick_file(want: Want, filter: &str, exts: &[&str], _ctx: &egui::Context) {
+        if held_back(format!("ask for a file ({filter})")) {
+            return;
+        }
         let mut d = rfd::FileDialog::new();
         if !exts.is_empty() {
             // Accept upper-case extensions too (older files often use them).
@@ -176,12 +218,18 @@ mod imp {
     }
 
     pub fn pick_folder() -> Option<PathBuf> {
+        if held_back("ask for a folder") {
+            return None;
+        }
         rfd::FileDialog::new().pick_folder()
     }
 
     /// Ask where to save, then write what `make` produces for the chosen
     /// file's extension. `Ok(None)` when the person canceled.
     pub fn save_file(name: &str, filters: &[(&str, &[&str])], make: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Result<Option<Saved>, String> {
+        if held_back(format!("ask where to save {name}")) {
+            return Ok(None);
+        }
         let mut d = rfd::FileDialog::new().set_file_name(name);
         for (label, exts) in filters {
             d = d.add_filter(*label, exts);
@@ -204,22 +252,34 @@ mod imp {
     }
 
     pub fn clipboard_text() -> Option<String> {
+        if dry_run() {
+            return None;
+        }
         arboard::Clipboard::new().ok()?.get_text().ok()
     }
 
     /// Files copied in the file manager (Windows File Explorer puts no text
     /// beside them).
     pub fn clipboard_files() -> Vec<PathBuf> {
+        if dry_run() {
+            return Vec::new();
+        }
         arboard::Clipboard::new().ok().and_then(|mut c| c.get().file_list().ok()).unwrap_or_default()
     }
 
     /// A picture on the clipboard: width, height, RGBA.
     pub fn clipboard_image() -> Option<(u32, u32, Vec<u8>)> {
+        if dry_run() {
+            return None;
+        }
         let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
         Some((img.width as u32, img.height as u32, img.bytes.into_owned()))
     }
 
     pub fn set_clipboard_text(_ctx: &egui::Context, text: &str) {
+        if held_back("copy to the clipboard") {
+            return;
+        }
         if let Ok(mut cb) = arboard::Clipboard::new() {
             let _ = cb.set_text(text);
         }
@@ -227,6 +287,9 @@ mod imp {
 
     /// Download from the internet (at most 60 MB), with a time limit.
     pub fn http_get(url: &str, agent: &str, seconds: u64) -> Result<Vec<u8>, String> {
+        if offline() {
+            return Err("offline (test)".into());
+        }
         let resp = ureq::get(url).set("User-Agent", agent).timeout(std::time::Duration::from_secs(seconds)).call().map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), 60_000_000), &mut out).map_err(|e| e.to_string())?;
@@ -243,6 +306,9 @@ mod imp {
 
     /// Send JSON and read the JSON answer.
     pub fn http_post_json(url: &str, auth: Option<&str>, body: serde_json::Value, seconds: u64) -> Result<serde_json::Value, PostError> {
+        if offline() {
+            return Err(PostError::Unreachable);
+        }
         let mut req = ureq::post(url).set("Content-Type", "application/json").timeout(std::time::Duration::from_secs(seconds));
         if let Some(a) = auth {
             req = req.set("Authorization", &format!("Bearer {a}"));

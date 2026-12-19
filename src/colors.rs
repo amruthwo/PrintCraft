@@ -125,14 +125,24 @@ fn dot(ui: &mut egui::Ui, c: Rgba, size: f32, on: bool, tip: &str) -> bool {
     } else {
         ui.painter().circle_filled(pos, rad, c32(c));
     }
-    ui.painter().circle_stroke(pos, rad, Stroke::new(1.0, Color32::from_rgba_unmultiplied(128, 128, 128, 110)));
+    ui.painter().circle_stroke(pos, rad, Stroke::new(1.0, edge_on(ui, if c.is_clear() { Color32::WHITE } else { c32(c) })));
     if on {
         ui.painter().circle_stroke(pos, size / 2.0 - 1.0, Stroke::new(2.0, ui.visuals().text_color()));
     } else if resp.hovered() {
         ui.painter().circle_stroke(pos, size / 2.0 - 0.5, Stroke::new(1.0, ui.visuals().weak_text_color()));
     }
-    let resp = if tip.is_empty() { resp.on_hover_text(if c.is_clear() { "No color".to_string() } else { hex(c) }) } else { resp.on_hover_text(format!("{tip} ({})", hex(c))) };
+    let name = if c.is_clear() { "No color".to_string() } else if tip.is_empty() { hex(c) } else { format!("{tip} ({})", hex(c)) };
+    crate::widgets::named(&resp, egui::WidgetType::Button, Some(on), &name);
+    let resp = resp.on_hover_text(name);
     resp.clicked()
+}
+
+/// The edge for a swatch of color `c`: faint when the swatch stands out
+/// from the window anyway, a clear gray when it nearly matches it (black
+/// in the dark look, white in the light one).
+fn edge_on(ui: &egui::Ui, c: Color32) -> Color32 {
+    let bg = ui.visuals().window_fill;
+    if crate::theme::contrast(c, bg) < 1.6 { ui.visuals().weak_text_color() } else { Color32::from_rgba_unmultiplied(128, 128, 128, 90) }
 }
 
 fn same(a: Rgba, b: Rgba) -> bool {
@@ -349,7 +359,7 @@ pub fn button(ui: &mut egui::Ui, id: &str, label: &str, c: &mut Rgba, settings: 
         if c.is_clear() {
             ui.painter().line_segment([r.left_bottom() + vec2(10.0, -6.0), r.right_top() + vec2(-10.0, 6.0)], Stroke::new(2.0, Color32::from_rgb(0xD1, 0x2B, 0x2B)));
         }
-        let edge = if resp.hovered() { ui.visuals().text_color() } else { Color32::from_black_alpha(70) };
+        let edge = if resp.hovered() { ui.visuals().text_color() } else { edge_on(ui, if c.is_clear() { Color32::WHITE } else { c32(*c) }) };
         ui.painter().rect_stroke(r, 14.0, Stroke::new(if resp.hovered() { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Inside);
         egui::Popup::from_toggle_button_response(&resp.on_hover_text("Choose a color")).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             match chooser(ui, id, label, *c, settings, true) {

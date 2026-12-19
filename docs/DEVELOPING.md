@@ -117,7 +117,38 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
+| `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
 | `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick) |
+
+A check picture never changes anything outside the app: settings aren't
+saved, and web pages, folders, file pickers, printers and the clipboard are
+left alone (`platform::DRY_RUN`).
+
+### The test sweep
+
+`cargo test sweep -- --ignored --nocapture --test-threads=1` runs the whole
+app without a window (`src/sweep.rs`, a few minutes):
+
+- **every click**: each tool and menu item with nothing selected and with
+  each kind of item selected; in every window that opens, each button,
+  chip, switch and tab is clicked in turn (each from a fresh start) and
+  text is typed into each field. Crashes fail it. It also lists buttons
+  that overlap or reach off the screen, and Cancel/Close/Done/OK buttons
+  that leave their window open; items in scrolling lists show up there
+  too, so read those notes with screenshots at hand.
+- **every look**: each tool's window in both looks, with every accent, in
+  both layouts.
+- **Tab**: with a window open, Tab stays inside it.
+
+`SWEEP_ONLY=<words>` limits the clicking to tools whose names have those
+words; `SWEEP_VERBOSE=1` prints each click. The sweep finds controls the
+way screen readers do, so drawn controls need `widgets::named`. It points
+home, settings and data at a scratch folder and turns on
+`platform::DRY_RUN` and `OFFLINE`, so it never touches real settings,
+pictures, printers or the internet.
+
+The color pairs in `theme.rs`'s contrast test cover both looks and every
+accent; add a pair there when a new combination of colors appears.
 
 `printcraft --design-sheet out.png` draws every ready-made design on one
 picture, for checking them after a change.

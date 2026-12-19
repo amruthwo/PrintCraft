@@ -29,7 +29,7 @@ pub fn top_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHand
     let mut out = None;
     let pal = theme::palette(app.settings.look);
     let bar = ui.max_rect();
-    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::click_and_drag());
+    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::CLICK | Sense::DRAG); // not a Tab stop
     if handle.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }

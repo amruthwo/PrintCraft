@@ -114,7 +114,7 @@ pub fn palette(look: Look) -> Palette {
             accent: on_light,
             accent_text: Color32::WHITE,
             text: hex(0x1C1B1B),
-            muted: hex(0x636361),
+            muted: hex(0x5D5D5B),
             ruler: hex(0xF5F4ED),
             ruler_text: hex(0x636361),
             page_shadow: Color32::from_black_alpha(40),
@@ -315,7 +315,18 @@ mod contrast_tests {
         let t = tones(look);
         let ctx = egui::Context::default();
         apply(&ctx, look);
-        let weak = ctx.global_style().visuals.weak_text_color();
+        let style = ctx.global_style();
+        let weak = style.visuals.weak_text_color();
+        let window = style.visuals.window_fill;
+        // A highlight over the field, as egui draws it.
+        let sel_bg = {
+            let b = style.visuals.selection.bg_fill;
+            let a = b.a() as f32 / 255.0;
+            let over = |x: u8, y: u8| (x as f32 * a + y as f32 * (1.0 - a)).round() as u8;
+            if a < 1.0 { Color32::from_rgb(over(b.r(), t.field.r()), over(b.g(), t.field.g()), over(b.b(), t.field.b())) } else { b }
+        };
+        // egui recolors highlighted words (text_selection/visuals.rs).
+        let sel_ink = style.visuals.selection.stroke.color;
         let mut v = vec![
             ("text on panel", p.text, p.panel, 4.5),
             ("text on chrome", p.text, p.chrome, 4.5),
@@ -341,6 +352,19 @@ mod contrast_tests {
             ("open-section bar", p.accent, p.section_open, 3.0),
             ("selection on a white page", p.selection, Color32::WHITE, 3.0),
             ("a selected toggle", p.panel, p.text, 4.5),
+            ("a hovered selected toggle", p.panel, mix(p.text, p.panel, 0.18), 4.5),
+            ("an unavailable selected toggle", p.panel, p.muted, 3.0),
+            ("chosen ring on a tile", p.text, t.button, 3.0),
+            ("chosen ring on a hovered tile", p.text, t.button_hover, 3.0),
+            ("muted on a hovered button", p.muted, t.button_hover, 4.5),
+            ("words on Delete", Color32::WHITE, Color32::from_rgb(0xC4, 0x2B, 0x1C), 4.5),
+            ("text in a window", p.text, window, 4.5),
+            ("muted in a window", p.muted, window, 4.5),
+            ("links in a window", p.accent, window, 4.5),
+            ("unavailable text in a window", weak, window, 3.0),
+            ("selected words in a field", sel_ink, sel_bg, 4.5),
+            ("keyboard focus ring", p.text, window, 3.0),
+            ("keyboard focus ring on chrome", p.text, p.chrome, 3.0),
         ];
         v
     }

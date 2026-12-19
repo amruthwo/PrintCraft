@@ -278,6 +278,8 @@ impl App {
     pub fn new(ctx: &egui::Context, screenshot: Option<PathBuf>, open: Option<PathBuf>) -> Self {
         let mut settings = Settings::load();
         if screenshot.is_some() {
+            // A check picture never changes the person's settings or files.
+            crate::platform::DRY_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
             settings.look = if std::env::var("PRINTCRAFT_LOOK").is_ok_and(|v| v == "dark") { Look::Dark } else { Look::Light };
             settings.accent = std::env::var("PRINTCRAFT_ACCENT").ok().and_then(|v| crate::theme::Accent::from_name(&v)).unwrap_or_default();
             // The check picture always shows the standard layout.
@@ -1150,6 +1152,12 @@ impl App {
 
     pub fn run(&mut self, act: Act, ctx: &egui::Context) {
         if !self.enabled(&act) {
+            // Say why, unless it's an everyday key press (Ctrl+Z with
+            // nothing to undo, Delete with nothing picked).
+            let quiet = matches!(act, Act::Undo | Act::Redo | Act::Delete | Act::Cut | Act::Copy | Act::Paste | Act::Duplicate | Act::SelectAll);
+            if !quiet && let Some(why) = self.why_disabled(&act) {
+                self.notify(format!("{why}."), ctx);
+            }
             return;
         }
         match act {

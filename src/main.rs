@@ -60,6 +60,8 @@ mod sample;
 mod templates;
 mod settings;
 mod theme;
+#[cfg(test)]
+mod sweep;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -353,6 +355,56 @@ impl Shell {
         }
     }
 
+    /// Moving by keyboard with a window open: if the focus has landed on
+    /// the screen behind it, move it to the window's first control.
+    fn focus_into_front_window(&self, ctx: &egui::Context) {
+        let shown = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("focus-ring-shown"))).unwrap_or(false);
+        if !shown || self.app.dialogs.is_empty() {
+            return;
+        }
+        let Some(front) = ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)) else { return };
+        if let Some(id) = ctx.memory(|m| m.focused())
+            && let Some(r) = ctx.read_response(id)
+            && r.layer_id.order <= egui::Order::Middle
+            && r.layer_id != front
+        {
+            ctx.memory_mut(|m| {
+                m.surrender_focus(id);
+                m.move_focus(egui::FocusDirection::Next);
+            });
+        }
+    }
+
+    /// Moving around with Tab rings the control that has the keyboard
+    /// focus, whatever kind it is; a click puts the ring away again.
+    fn focus_ring(&self, ctx: &egui::Context) {
+        let key = egui::Id::new("focus-ring-shown");
+        let mut shown = ctx.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
+            shown = true;
+        }
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            shown = false;
+        }
+        ctx.data_mut(|d| d.insert_temp(key, shown));
+        if shown
+            && let Some(id) = ctx.memory(|m| m.focused())
+            && let Some(r) = ctx.read_response(id)
+        {
+            // While moving by keyboard, Tab stays inside the front window.
+            if !self.app.dialogs.is_empty()
+                && let Some(front) = ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle))
+            {
+                ctx.memory_mut(|m| m.set_modal_layer(front));
+            }
+            let ink = theme::palette(self.app.settings.look).text;
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("focus-ring")));
+            painter.rect_stroke(r.rect.expand(3.0), 10.0, egui::Stroke::new(2.0, ink), egui::StrokeKind::Outside);
+            ctx.request_repaint();
+        }
+    }
+
     fn screenshot_step(&mut self, ctx: &egui::Context) {
         let Some((path, frames)) = self.app.screenshot.as_mut() else { return };
         *frames += 1;
@@ -537,7 +589,28 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+
+    /// For checking the focus ring's look: PRINTCRAFT_TABS=<n> presses Tab
+    /// n times in a check picture.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some((_, frames)) = &self.app.screenshot
+            && let Some(n) = std::env::var("PRINTCRAFT_TABS").ok().and_then(|v| v.parse::<u32>().ok())
+            && (6..6 + 2 * n).contains(frames)
+        {
+            let pressed = frames % 2 == 0;
+            raw_input.events.push(egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        }
+    }
+}
+
+impl Shell {
+    /// One frame of the whole app. The test sweep (sweep.rs) calls this
+    /// without a window.
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.focus_into_front_window(&ctx);
         // Files opened from Finder (double-click, Open With, the Dock icon)
         #[cfg(target_os = "macos")]
         for path in macopen::take() {
@@ -697,6 +770,7 @@ impl eframe::App for Shell {
         {
             self.app.fonts.ensure(&ctx, &l.family, l.bold, l.italic);
         }
+        self.focus_ring(&ctx);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.app.title()));
         if self.app.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

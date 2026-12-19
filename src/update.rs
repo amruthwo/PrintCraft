@@ -249,6 +249,9 @@ fn fetch_to_file(asset: &Asset, got: &AtomicU64, ctx: &eframe::egui::Context) ->
     let path = dir.join(&asset.name);
     let part = dir.join(format!("{}.part", asset.name));
     let agent = concat!("PrintCraft/", env!("CARGO_PKG_VERSION"), " (update)");
+    if crate::platform::offline() {
+        return Err("offline (test)".into());
+    }
     let resp = ureq::get(&asset.url).set("User-Agent", agent).timeout(std::time::Duration::from_secs(600)).call().map_err(|_| "The download couldn't start. Check the internet connection and try again.".to_string())?;
     let mut reader = resp.into_reader();
     let mut file = std::fs::File::create(&part).map_err(|e| format!("Couldn't save the download: {e}"))?;
@@ -287,6 +290,9 @@ pub fn install(_install: Install, _file: &std::path::Path) -> Result<(String, bo
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(install: Install, file: &std::path::Path) -> Result<(String, bool), String> {
     use std::process::Command;
+    if crate::platform::held_back(format!("install {}", file.display())) {
+        return Err("Not installed in a test run.".into());
+    }
     let shown = file.display().to_string();
     match install {
         Install::WindowsSetup => {

@@ -430,6 +430,10 @@ pub fn print_with(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintO
         crate::platform::save_file("PrintCraft printout.pdf", &[("PDF", &["pdf"])], |_| pdf_bytes(p, fonts, pics, o))?;
         return Ok("Your printout was downloaded as a PDF. Open it and print from there.".into());
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::platform::held_back(format!("print {} copies on {}", o.copies, o.printer.clone().unwrap_or_else(|| "the default printer".into()))) {
+        return Ok("Sent to the printer.".into());
+    }
     // Windows: straight to the printer; the PDF viewer is only a fallback.
     #[cfg(target_os = "windows")]
     let direct_failed = {
