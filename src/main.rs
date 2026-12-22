@@ -30,6 +30,7 @@ mod export;
 mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 mod gfx;
+mod gradient;
 mod icons;
 #[cfg(target_os = "macos")]
 mod macdrop;
@@ -58,6 +59,7 @@ mod report;
 mod update;
 mod raster;
 mod sample;
+mod table;
 mod templates;
 mod settings;
 mod theme;
@@ -772,8 +774,8 @@ impl Shell {
         self.app.check_replace_target();
         self.report_step(&ctx);
         // Make sure fonts used on this page are loaded for typing.
-        if let Some((id, _)) = &self.app.editing
-            && let Some(l) = self.app.item(*id).and_then(|i| i.look().cloned())
+        if self.app.editing.is_some()
+            && let Some(l) = self.app.shown_look()
         {
             self.app.fonts.ensure(&ctx, &l.family, l.bold, l.italic);
         }

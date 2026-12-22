@@ -138,7 +138,9 @@ impl Harness {
     fn reset(&mut self, select: Option<u64>) {
         let app = &mut self.shell.app;
         app.dialogs.clear();
-        app.doc = crate::sample::poster();
+        app.doc = poster();
+        app.cell_pick = None;
+        app.edit_cell = None;
         app.selected = select.into_iter().collect();
         app.editing = None;
         app.drag = None;
@@ -181,6 +183,18 @@ fn guarded(f: impl FnOnce()) -> Result<(), String> {
     *PANIC.lock().unwrap_or_else(|e| e.into_inner()) = None;
     catch_unwind(AssertUnwindSafe(f)).map_err(|_| PANIC.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| "crashed".into()))
 }
+
+/// The sample poster, with a table on it too.
+fn poster() -> crate::model::Project {
+    use crate::model::{Content, Item, Rgba, TextLook};
+    let mut p = crate::sample::poster();
+    let id = p.fresh_id();
+    let mut it = Item::new(id, TABLE, Content::Table(Box::new(crate::table::Table::new(2, 3, TextLook::default()))));
+    crate::table::dress(&mut it, 1, Rgba::hex("#2f6fb0"));
+    p.panels[0].items.push(it);
+    p
+}
+const TABLE: crate::model::Frame = crate::model::Frame { x: 2.0, y: 8.8, w: 4.5, h: 1.0 };
 
 /// One item of each kind on the sample poster.
 fn one_of_each(app: &App) -> Vec<(String, u64)> {
@@ -261,6 +275,106 @@ fn drawn_text(shape: &egui::Shape, clip: Rect, out: &mut Vec<(String, Rect)>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Tables the way a person uses them: click, type, Tab, Shift+click, drag a
+/// line, undo.
+#[test]
+#[ignore]
+fn sweep_table_typing() {
+    let _lock = sandbox();
+    for modern in [false, true] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, modern);
+        let id = h.shell.app.doc.panels[0].items.last().unwrap().id;
+        let table = |h: &Harness| h.shell.app.item(id).unwrap().table().unwrap().clone();
+        // Where a point on the page is on the screen.
+        let (scale, origin, _, _): (f32, Pos2, usize, usize) = h.ctx.data(|d| d.get_temp(egui::Id::new("canvas-memo"))).unwrap();
+        let at = move |x: f32, y: f32| origin + vec2(TABLE.x + x, TABLE.y + y) * scale;
+        let key = |key: Key, modifiers: Modifiers| vec![Event::ModifiersChanged(modifiers), Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }, Event::ModifiersChanged(Modifiers::NONE)];
+        let (first, last) = (at(0.7, 0.25), at(4.0, 0.75));
+        h.click(first);
+        assert_eq!((h.shell.app.selected.clone(), h.shell.app.editing.is_some()), (vec![id], false), "the first click selects");
+        h.time += 1.0;
+        h.click(first);
+        assert_eq!(h.shell.app.edit_cell, Some(0), "the second click types");
+        h.frame(vec![Event::Text("One".into())]);
+        h.frame(key(Key::Tab, Modifiers::NONE));
+        h.frames(2);
+        h.frame(vec![Event::Text("Two".into())]);
+        h.frames(2);
+        assert_eq!((table(&h).cells[0].text.as_str(), table(&h).cells[1].text.as_str()), ("One", "Two"));
+        h.frame(key(Key::Tab, Modifiers::SHIFT));
+        h.frames(2);
+        assert_eq!(h.shell.app.edit_cell, Some(0), "Shift+Tab goes back");
+        // Another cell, straight from typing; Tab in the last one adds a row.
+        h.time += 1.0;
+        h.click(last);
+        assert_eq!(h.shell.app.edit_cell, Some(5));
+        h.frame(key(Key::Tab, Modifiers::NONE));
+        h.frames(2);
+        assert_eq!((table(&h).rows.len(), h.shell.app.edit_cell), (3, Some(6)));
+        // Long words make the row taller, not spill out.
+        let tall = h.shell.app.item(id).unwrap().frame.h;
+        h.frame(vec![Event::Text("Several words that need more than one line in here".into())]);
+        h.frames(2);
+        assert!(h.shell.app.item(id).unwrap().frame.h > tall + 0.2);
+        h.frame(key(Key::Escape, Modifiers::NONE));
+        h.frames(2);
+        assert_eq!((h.shell.app.editing.is_some(), h.shell.app.selected.clone()), (false, vec![id]), "Esc stops typing and keeps the table");
+        // Shift+click chooses several cells; Merge joins them.
+        h.shell.app.cell_pick = Some(crate::table::Pick { item: id, from: 0, to: 0 });
+        let two = at(1.8, 0.25);
+        h.frame(vec![Event::ModifiersChanged(Modifiers::SHIFT), Event::PointerMoved(two)]);
+        for pressed in [true, false] {
+            h.frame(vec![Event::ModifiersChanged(Modifiers::SHIFT), Event::PointerButton { pos: two, button: PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT }]);
+        }
+        h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        assert_eq!(h.shell.app.chosen_block(), Some((0, 0, 0, 1)));
+        assert!(h.shell.app.editing.is_none());
+        let ctx = h.ctx.clone();
+        h.shell.app.run(Act::Table(crate::table::Op::Merge), &ctx);
+        assert_eq!((table(&h).cells[0].across, table(&h).cells[0].text.as_str()), (2, "One\nTwo"));
+        h.shell.app.run(Act::Undo, &ctx);
+        assert_eq!(table(&h).cells[0].across, 1);
+        // Drag the first upright line to the right.
+        h.shell.app.selected = vec![id];
+        h.frames(2);
+        let (a, b) = (at(1.5, 0.2), at(2.0, 0.2));
+        h.frame(vec![Event::PointerMoved(a)]);
+        h.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        h.frame(vec![Event::PointerMoved(b)]);
+        h.frame(vec![Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        h.frames(2);
+        assert!((table(&h).xs(TABLE.w)[1] - 2.0).abs() < 0.03, "{:?}", table(&h).xs(TABLE.w));
+        assert_eq!(h.shell.app.item(id).unwrap().frame.x, TABLE.x, "the table itself stays");
+    }
+}
+
+/// The Gradient window changes the page as it goes, in one undo step.
+#[test]
+#[ignore]
+fn sweep_gradient_window() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let ctx = h.ctx.clone();
+    let shape = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Shape").unwrap().1;
+    for (act, select) in [(Act::Gradient, vec![shape]), (Act::PageGradient, vec![])] {
+        h.reset(select.first().copied());
+        h.shell.app.undo.clear();
+        let before = h.shell.app.doc.clone();
+        h.shell.app.run(act, &ctx);
+        h.frames(3);
+        for name in ["Sunset", "Round", "Rose", "Mesh (4 corners)", "Done"] {
+            let t = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("no {name}")).rect.center();
+            h.click(t);
+        }
+        let app = &h.shell.app;
+        let g = if select.is_empty() { app.page().blend.clone() } else { app.item(shape).unwrap().blend.clone() }.expect("a gradient");
+        assert_eq!((g.style, g.stops.len()), (crate::gradient::Style::Corners, 4));
+        assert!(app.dialogs.is_empty());
+        assert_eq!(app.undo.len(), 1);
+        assert!(app.undo[0] == before);
     }
 }
 

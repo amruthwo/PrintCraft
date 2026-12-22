@@ -119,6 +119,8 @@ pub enum Icon {
     Share,
     Elements,
     Grid,
+    Table,
+    Gradient,
     Arrow,
     Lightning,
 }
@@ -226,6 +228,8 @@ pub const ALL: &[Icon] = &[
     Icon::Share,
     Icon::Elements,
     Icon::Grid,
+    Icon::Table,
+    Icon::Gradient,
     Icon::Arrow,
     Icon::Lightning,
 ];
@@ -357,6 +361,8 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Bulb => vec![Line("M9 17 Q9 14.8 7.4 13.3 Q5.5 11.5 5.5 9 Q5.5 3 12 3 Q18.5 3 18.5 9 Q18.5 11.5 16.6 13.3 Q15 14.8 15 17 Z"), Line("M9.5 20.5 H14.5")],
         Icon::Share => vec![Line("M12 3.5 V14.5 M7.5 8 L12 3.5 L16.5 8"), Line("M5 11.5 V18.5 Q5 20.5 7 20.5 H17 Q19 20.5 19 18.5 V11.5")],
         Icon::Elements => vec![Box(3.5, 3.5, 7.5, 7.5, 1.0), Line("M17 3.5 L21 10.5 H13 Z"), Ring(7.25, 16.75, 3.75), Ring(17.0, 17.0, 3.75)],
+        Icon::Table => vec![Box(3.5, 5.0, 17.0, 14.0, 2.0), Line("M3.5 9.7 H20.5 M3.5 14.3 H20.5 M9.2 9.7 V19 M14.8 9.7 V19")],
+        Icon::Gradient => vec![Box(3.5, 3.5, 17.0, 17.0, 2.5), Dot(7.8, 8.0, 1.8), Dot(7.8, 12.0, 1.8), Dot(7.8, 16.0, 1.8), Dot(12.2, 8.0, 1.2), Dot(12.2, 12.0, 1.2), Dot(12.2, 16.0, 1.2), Dot(16.3, 8.0, 0.7), Dot(16.3, 12.0, 0.7), Dot(16.3, 16.0, 0.7)],
         Icon::Grid => vec![Box(3.5, 3.5, 7.0, 7.0, 1.5), Box(13.5, 3.5, 7.0, 7.0, 1.5), Box(3.5, 13.5, 7.0, 7.0, 1.5), Box(13.5, 13.5, 7.0, 7.0, 1.5)],
         Icon::Arrow => vec![Line("M3.5 9 H13 V4.5 L20.5 12 L13 19.5 V15 H3.5 Z")],
         Icon::Lightning => vec![Line("M13.5 2.5 L5 13.5 H11.5 L10.5 21.5 L19 10.5 H12.5 Z")],

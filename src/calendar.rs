@@ -157,7 +157,7 @@ pub fn fill(p: &mut Project, o: &CalendarOptions, people: &[(u32, u32, String)])
     for k in 0..o.months.clamp(1, 12) {
         let idx = (o.month as i32 - 1) + k as i32;
         let (y, m) = (o.year + idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u32);
-        let mut panel = Panel { name: format!("{} {y}", MONTHS[m as usize - 1]), background: Rgba::WHITE, items: Vec::new(), pattern: 0, pattern_color: Rgba::hex("#dddddd"), pattern_scale: 1.0, guides: Vec::new() };
+        let mut panel = Panel { name: format!("{} {y}", MONTHS[m as usize - 1]), background: Rgba::WHITE, blend: None, items: Vec::new(), pattern: 0, pattern_color: Rgba::hex("#dddddd"), pattern_scale: 1.0, guides: Vec::new() };
         let mut add = |p: &mut Project, f: Frame, c: Content, style: &dyn Fn(&mut Item)| {
             let id = p.fresh_id();
             let mut it = Item::new(id, f, c);

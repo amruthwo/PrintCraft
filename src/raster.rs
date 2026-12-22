@@ -7,11 +7,12 @@ use std::sync::{Arc, Mutex};
 
 use ab_glyph::{Font, FontRef, OutlineCurve};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient,
+    Color, FillRule, FilterQuality, GradientStop, LinearGradient, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, Point, RadialGradient,
     Shader, SpreadMode, Stroke, Transform,
 };
 
 use crate::fonts::FontBook;
+use crate::gradient::{Gradient, Style};
 use crate::model::*;
 
 /// Decoded pictures, shared between threads.
@@ -311,6 +312,60 @@ fn poly_path(pts: &[(f32, f32)], dx: f32, dy: f32) -> Option<tiny_skia::Path> {
     pb.finish()
 }
 
+/// Hands `f` the paint for a gradient over `area` (x, y, width, height).
+fn with_blend(g: &Gradient, area: (f32, f32, f32, f32), tint: f32, f: impl FnOnce(&Paint)) {
+    let (x, y, w, h) = (area.0, area.1, area.2.max(1e-3), area.3.max(1e-3));
+    let stops = || g.ordered().iter().map(|s| GradientStop::new(s.at, color(s.color, tint))).collect::<Vec<_>>();
+    let small;
+    let shader = match g.style {
+        Style::Straight => {
+            let (a, b) = g.line(w, h);
+            LinearGradient::new(Point::from_xy(x + a.0, y + a.1), Point::from_xy(x + b.0, y + b.1), stops(), SpreadMode::Pad, Transform::identity())
+        }
+        Style::Round => {
+            let (rx, ry) = g.reach(w, h);
+            let at = Transform::from_row(rx, 0.0, 0.0, ry, x + g.center.0 * w, y + g.center.1 * h);
+            RadialGradient::new(Point::zero(), Point::zero(), 1.0, stops(), SpreadMode::Pad, at)
+        }
+        Style::Corners => {
+            // Four corners blend so smoothly that a small picture of them,
+            // stretched, looks the same as working out every dot.
+            const N: usize = 128;
+            let dots: Vec<u8> = g
+                .pixels(N, N)
+                .iter()
+                .flat_map(|c| {
+                    let c = color(*c, tint).to_color_u8();
+                    [c.red(), c.green(), c.blue(), c.alpha()]
+                })
+                .collect();
+            small = rgba_to_pixmap(N as u32, N as u32, &dots);
+            small.as_ref().map(|pm| Pattern::new(pm.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, Transform::from_row(w / N as f32, 0.0, 0.0, h / N as f32, x, y)))
+        }
+    };
+    let plain = Shader::SolidColor(color(g.ordered()[0].color, tint));
+    f(&Paint { shader: shader.unwrap_or(plain), anti_alias: true, ..Default::default() });
+}
+
+/// Fills a path with the item's gradient, or else with `fill`.
+fn fill_with_color(pm: &mut Pixmap, path: &tiny_skia::Path, rule: FillRule, item: &Item, fill: Rgba, area: (f32, f32, f32, f32)) {
+    match &item.blend {
+        Some(g) => with_blend(g, area, item.tint, |p| pm.fill_path(path, p, rule, Transform::identity(), None)),
+        None if fill.is_clear() => {}
+        None => pm.fill_path(path, &solid(color(fill, item.tint)), rule, Transform::identity(), None),
+    }
+}
+
+/// The page's color, gradient and pattern.
+fn paint_background(pm: &mut Pixmap, p: &Panel, ppi: f32) {
+    pm.fill(color(p.background, 1.0));
+    let (w, h) = (pm.width() as f32, pm.height() as f32);
+    if let (Some(g), Some(r)) = (&p.blend, tiny_skia::Rect::from_xywh(0.0, 0.0, w, h)) {
+        with_blend(g, (0.0, 0.0, w, h), 1.0, |paint| pm.fill_rect(r, paint, Transform::identity(), None));
+    }
+    draw_pattern(pm, p.pattern, p.pattern_color, ppi * p.pattern_scale.clamp(0.25, 4.0));
+}
+
 /// Rendered item plus how much room effects took around the frame.
 pub struct Rendered {
     pub pixmap: Pixmap,
@@ -343,9 +398,7 @@ pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &Pict
         Content::Shape { outline } => {
             let pts = outline_points(*outline, w, h);
             if let Some(path) = poly_path(&pts, pad, pad) {
-                if !item.fill.is_clear() {
-                    pm.fill_path(&path, &solid(color(item.fill, item.tint)), FillRule::Winding, Transform::identity(), None);
-                }
+                fill_with_color(&mut pm, &path, FillRule::Winding, item, item.fill, (pad, pad, w, h));
                 if !item.stroke.is_clear() {
                     let moved: Vec<(f32, f32)> = pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
                     styled_stroke(&mut pm, &moved, true, item.line_style, stroke_px, color(item.stroke, item.tint));
@@ -382,40 +435,29 @@ pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &Pict
                 let pts = outline_points(*o, w, h);
                 if let Some(path) = poly_path(&pts, pad, pad) {
                     let fill = if item.fill.is_clear() { Rgba::WHITE } else { item.fill };
-                    pm.fill_path(&path, &solid(color(fill, item.tint)), FillRule::EvenOdd, Transform::identity(), None);
+                    fill_with_color(&mut pm, &path, FillRule::EvenOdd, item, fill, (pad, pad, w, h));
                     let sc = if item.stroke.is_clear() { Rgba::BLACK } else { item.stroke };
                     let moved: Vec<(f32, f32)> = pts.iter().map(|(x, y)| (x + pad, y + pad)).collect();
                     styled_stroke(&mut pm, &moved, true, item.line_style, stroke_px, color(sc, item.tint));
                 }
                 outline = Some(pts);
             } else {
-                if !item.fill.is_clear() {
-                    let r = tiny_skia::Rect::from_xywh(pad, pad, w, h)?;
-                    pm.fill_rect(r, &solid(color(item.fill, item.tint)), Transform::identity(), None);
-                }
+                let r = tiny_skia::Rect::from_xywh(pad, pad, w, h)?;
+                fill_with_color(&mut pm, &PathBuilder::from_rect(r), FillRule::Winding, item, item.fill, (pad, pad, w, h));
                 frame_stroke(&mut pm, item, pad, w, h, stroke_px);
             }
-            let bytes: Vec<_> = [(false, false), (true, false), (false, true), (true, true)].iter().map(|(b, i)| fonts.face_bytes(&look.family, *b, *i)).collect();
-            let faces: Vec<FontRef> = bytes.iter().filter_map(|b| FontRef::try_from_slice(b).ok()).collect();
-            if faces.len() == 4 {
-                let inset = (0.06 * ppi).max(stroke_px) + 2.0;
-                let chars: Vec<char> = text.chars().collect();
-                let styles = char_styles(look, runs, chars.len());
-                let (has_b, has_i) = (fonts.has_face(&look.family, true, false), fonts.has_face(&look.family, false, true));
-                let fake = [(false, false), (true, false), (false, true), (true, true)].map(|(b, i)| (b && !has_b, i && !has_i));
-                let block = TextBlock { faces: [&faces[0], &faces[1], &faces[2], &faces[3]], fake, chars, styles, look, w, h, inset, outline: outline.as_deref() };
+            let inset = (0.06 * ppi).max(stroke_px) + 2.0;
+            with_block(fonts, text, look, runs, (w, h, inset), outline.as_deref(), |block| {
                 let size_px = if *fit { block.fit_size(ppi) } else { look.size / 72.0 * ppi };
                 block.draw(&mut pm, size_px, (pad, pad), item.tint);
-            }
+            });
         }
         Content::Group { items, base_w, base_h } => {
             let (sx, sy) = (item.frame.w / base_w.max(0.01), item.frame.h / base_h.max(0.01));
             for child in items {
                 let mut c = child.clone();
                 c.frame = Frame::new(c.frame.x * sx, c.frame.y * sy, c.frame.w * sx, c.frame.h * sy);
-                if let Some(l) = c.look_mut() {
-                    l.size *= sx.min(sy);
-                }
+                c.scale_text(sx.min(sy));
                 c.tint *= item.tint;
                 compose(&mut pm, &c, project, fonts, pics, ppi, (pad, pad));
             }
@@ -427,10 +469,11 @@ pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &Pict
             }
             let bytes = fonts.face_bytes(&look.family, look.bold, look.italic);
             if let Ok(font) = FontRef::try_from_slice(&bytes) {
-                draw_headline(&mut pm, &font, text, look, (*flair, *warp, *stretch, *bend, *bulge), *second, *outline, item.tint, (pad, pad, w, h));
+                draw_headline(&mut pm, &font, text, look, (*flair, *warp, *stretch, *bend, *bulge), *second, *outline, item.tint, (pad, pad, w, h), item.blend.as_ref());
             }
         }
         Content::Border { style } => draw_border(&mut pm, *style, item, (pad, pad, w, h), ppi),
+        Content::Table(t) => draw_table(&mut pm, t, item, fonts, (pad, pad, w, h), ppi),
     }
     draw_frame(&mut pm, item, pad, w, h, ppi);
     if let Some(g) = item.glow
@@ -446,6 +489,93 @@ pub fn render_item(item: &Item, project: &Project, fonts: &FontBook, pics: &Pict
         add_halo(&mut pm, s.color, dx * ppi, dy * ppi, blur * ppi, 1.0);
     }
     Some(Rendered { pixmap: pm, pad })
+}
+
+/// Hands `f` some words laid out in a box: (width, height, inset).
+fn with_block<R>(fonts: &FontBook, text: &str, look: &TextLook, runs: &[Span], (w, h, inset): (f32, f32, f32), outline: Option<&[(f32, f32)]>, f: impl FnOnce(&TextBlock) -> R) -> Option<R> {
+    const FACES: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
+    let bytes = FACES.map(|(b, i)| fonts.face_bytes(&look.family, b, i));
+    let faces: Vec<FontRef> = bytes.iter().filter_map(|b| FontRef::try_from_slice(b).ok()).collect();
+    let [a, b, c, d] = faces.as_slice() else { return None };
+    let chars: Vec<char> = text.chars().collect();
+    let styles = char_styles(look, runs, chars.len());
+    let (has_b, has_i) = (fonts.has_face(&look.family, true, false), fonts.has_face(&look.family, false, true));
+    let fake = FACES.map(|(b, i)| (b && !has_b, i && !has_i));
+    Some(f(&TextBlock { faces: [a, b, c, d], fake, chars, styles, look, w, h, inset, outline }))
+}
+
+/// How much of a font's full height its em is. Screen text is sized by the
+/// em; the page is drawn by the full height.
+pub fn em_share(bytes: &[u8]) -> f32 {
+    FontRef::try_from_slice(bytes).ok().and_then(|f| Some(f.units_per_em()? / f.height_unscaled())).filter(|k| (0.2..2.0).contains(k)).unwrap_or(1.0)
+}
+
+/// Room between a cell's edge and its words, in inches.
+pub fn cell_inset(stroke_pt: f32) -> f32 {
+    0.05 + stroke_pt / 72.0 / 2.0
+}
+
+/// How tall a cell has to be for its words, in inches.
+pub fn cell_height(c: &crate::table::Cell, w: f32, stroke_pt: f32, fonts: &FontBook) -> f32 {
+    const PPI: f32 = 100.0;
+    let inset = cell_inset(stroke_pt) * PPI;
+    let words = with_block(fonts, &c.text, &c.look, &c.runs, (w * PPI, 1e6, inset), None, |b| b.layout(c.look.size / 72.0 * PPI, 0.0).0.iter().map(|l| l.height).sum::<f32>());
+    (words.unwrap_or(0.0) + 2.0 * inset) / PPI
+}
+
+fn draw_table(pm: &mut Pixmap, t: &crate::table::Table, item: &Item, fonts: &FontBook, (px, py, w, h): (f32, f32, f32, f32), ppi: f32) {
+    use crate::table::Lines;
+    let owners = t.owners();
+    let stroke_pt = if item.stroke.is_clear() || t.lines == Lines::None { 0.0 } else { item.stroke_pt };
+    let inset = cell_inset(stroke_pt) * ppi;
+    let shown = || t.cells.iter().enumerate().filter(|(i, _)| owners[*i] == *i);
+    for (i, c) in shown().filter(|(_, c)| !c.fill.is_clear()) {
+        let f = t.cell_frame(i, w, h);
+        // whole dots, so no hairline shows between neighbors
+        let edge = |v: f32| v.round();
+        if let Some(r) = tiny_skia::Rect::from_ltrb(edge(px + f.x), edge(py + f.y), edge(px + f.x + f.w), edge(py + f.y + f.h)) {
+            pm.fill_rect(r, &solid(color(c.fill, item.tint)), Transform::identity(), None);
+        }
+    }
+    let width = stroke_pt / 72.0 * ppi;
+    if width > 0.0 {
+        let ink = color(item.stroke, item.tint);
+        let (xs, ys) = (t.xs(w), t.ys(h));
+        let (rows, cols) = (t.rows.len(), t.cols.len());
+        // A line between cells, left out where a merged cell crosses it.
+        let mut runs = |edges: &[f32], open: &dyn Fn(usize) -> bool, at: &dyn Fn(f32) -> (f32, f32)| {
+            let mut k = 0;
+            while k + 1 < edges.len() {
+                let from = k;
+                while k + 1 < edges.len() && open(k) {
+                    k += 1;
+                }
+                if k > from {
+                    styled_stroke(pm, &[at(edges[from]), at(edges[k])], false, item.line_style, width, ink);
+                } else {
+                    k += 1;
+                }
+            }
+        };
+        if matches!(t.lines, Lines::All | Lines::Rows) {
+            let ends = t.lines == Lines::Rows;
+            for r in (if ends { 0 } else { 1 })..(if ends { rows + 1 } else { rows }) {
+                runs(&xs, &|c| r == 0 || r == rows || owners[t.index(r - 1, c)] != owners[t.index(r, c)], &|x| (px + x, py + ys[r]));
+            }
+        }
+        if t.lines == Lines::All {
+            for c in 1..cols {
+                runs(&ys, &|r| owners[t.index(r, c - 1)] != owners[t.index(r, c)], &|y| (px + xs[c], py + y));
+            }
+        }
+        if matches!(t.lines, Lines::All | Lines::Outside) {
+            styled_stroke(pm, &[(px, py), (px + w, py), (px + w, py + h), (px, py + h)], true, item.line_style, width, ink);
+        }
+    }
+    for (i, c) in shown().filter(|(_, c)| !c.text.is_empty()) {
+        let f = t.cell_frame(i, w, h);
+        with_block(fonts, &c.text, &c.look, &c.runs, (f.w, f.h, inset), None, |b| b.draw(pm, c.look.size / 72.0 * ppi, (px + f.x, py + f.y), item.tint));
+    }
 }
 
 fn frame_stroke(pm: &mut Pixmap, item: &Item, pad: f32, w: f32, h: f32, stroke_px: f32) {
@@ -892,7 +1022,7 @@ impl TextBlock<'_> {
 
 /// Lines laid out at unit scale; the headline is then stretched to its box.
 #[allow(clippy::too_many_arguments)]
-fn draw_headline(pm: &mut Pixmap, font: &FontRef, text: &str, look: &TextLook, style: (Flair, Warp, bool, f32, f32), second: Rgba, edge: Rgba, tint: f32, area: (f32, f32, f32, f32)) {
+fn draw_headline(pm: &mut Pixmap, font: &FontRef, text: &str, look: &TextLook, style: (Flair, Warp, bool, f32, f32), second: Rgba, edge: Rgba, tint: f32, area: (f32, f32, f32, f32), blend: Option<&Gradient>) {
     let (flair, warp, stretch, bend, bulge) = style;
     let (ax, ay, aw, ah) = area;
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -1050,7 +1180,14 @@ fn draw_headline(pm: &mut Pixmap, font: &FontRef, text: &str, look: &TextLook, s
         Flair::Neon => solid(Color::from_rgba8(255, 255, 255, 255)),
         _ => solid(main),
     };
-    fill_with(pm, &face, 0.0, 0.0);
+    match blend {
+        Some(g) => {
+            // The gradient runs from edge to edge of the letters themselves.
+            let b = path.bounds();
+            with_blend(g, (b.left(), b.top(), b.width(), b.height()), tint, |p| pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None));
+        }
+        None => fill_with(pm, &face, 0.0, 0.0),
+    }
     let outline_w = match flair {
         Flair::Outline | Flair::Ghost => unit_px * 0.6,
         _ if !edge.is_clear() && matches!(flair, Flair::BlendDown | Flair::BlendRight | Flair::BlendLeft | Flair::RadialBlend | Flair::Plain | Flair::StackBottom | Flair::StackLeft | Flair::StackRight) => unit_px * 0.25,
@@ -1301,8 +1438,7 @@ pub fn render_panel(project: &Project, panel: usize, fonts: &FontBook, pics: &Pi
     let ph = (project.height * ppi).round() as u32;
     let mut page = Pixmap::new(pw.max(1), ph.max(1))?;
     let p = project.panels.get(panel)?;
-    page.fill(color(p.background, 1.0));
-    draw_pattern(&mut page, p.pattern, p.pattern_color, ppi * p.pattern_scale.clamp(0.25, 4.0));
+    paint_background(&mut page, p, ppi);
     for item in &p.items {
         compose(&mut page, item, project, fonts, pics, ppi, (0.0, 0.0));
     }
@@ -1598,8 +1734,7 @@ fn dots_random(pm: &mut Pixmap, w: f32, h: f32, ppi: f32, per_sq_in: f32, rnd: &
 /// A page's background (color and pattern) as a picture, for the screen.
 pub fn background_image(panel: &Panel, w_in: f32, h_in: f32, ppi: f32) -> Option<Pixmap> {
     let mut pm = Pixmap::new((w_in * ppi).round().max(1.0) as u32, (h_in * ppi).round().max(1.0) as u32)?;
-    pm.fill(color(panel.background, 1.0));
-    draw_pattern(&mut pm, panel.pattern, panel.pattern_color, ppi * panel.pattern_scale.clamp(0.25, 4.0));
+    paint_background(&mut pm, panel, ppi);
     Some(pm)
 }
 
@@ -2006,4 +2141,72 @@ fn glow_strip() {
         y += r.height();
     }
     sheet.save_png(out).unwrap();
+}
+
+#[cfg(test)]
+mod blend_and_table_tests {
+    use super::*;
+    use crate::gradient::Gradient;
+
+    const RED: Rgba = Rgba(255, 0, 0, 255);
+    const BLUE: Rgba = Rgba(0, 0, 255, 255);
+
+    fn near(pm: &Pixmap, x: u32, y: u32, c: Rgba) {
+        let p = pm.pixel(x, y).unwrap().demultiply();
+        let d = |a: u8, b: u8| a.abs_diff(b) < 12;
+        assert!(d(p.red(), c.0) && d(p.green(), c.1) && d(p.blue(), c.2) && d(p.alpha(), c.3), "at {x},{y}: {p:?}, not {c:?}");
+    }
+
+    /// What the previews show is what's drawn, for every kind.
+    #[test]
+    fn gradients_draw_as_previewed() {
+        let (fonts, pics) = (FontBook::new(), PictureCache::default());
+        for (style, center) in [(Style::Straight, (0.5, 0.5)), (Style::Round, (0.3, 0.6)), (Style::Corners, (0.7, 0.4))] {
+            let mut g = Gradient::of(&[RED, Rgba::WHITE, BLUE]);
+            g.set_style(style);
+            (g.angle, g.center) = (30.0, center);
+            let mut p = Project::new(crate::kinds::Kind::Sign, false);
+            (p.width, p.height) = (2.0, 1.0);
+            p.panels[0].blend = Some(g.clone());
+            let pm = render_panel(&p, 0, &fonts, &pics, 100.0).unwrap();
+            let mut it = Item::new(1, Frame::new(0.0, 0.0, 2.0, 1.0), Content::Shape { outline: Outline::Rectangle });
+            it.blend = Some(g.clone());
+            let r = render_item(&it, &p, &fonts, &pics, 100.0).unwrap();
+            for (x, y) in [(5, 5), (190, 10), (100, 50), (30, 80), (195, 95)] {
+                let want = g.at(x as f32 + 0.5, y as f32 + 0.5, 200.0, 100.0);
+                near(&pm, x, y, want);
+                near(&r.pixmap, x + r.pad as u32, y + r.pad as u32, want);
+            }
+        }
+    }
+
+    #[test]
+    fn tables_draw_fills_lines_and_words() {
+        let (fonts, pics) = (FontBook::new(), PictureCache::default());
+        let p = Project::new(crate::kinds::Kind::Sign, false);
+        let mut t = crate::table::Table::new(2, 2, TextLook::default());
+        t.cells[0].fill = RED;
+        t.cells[3].text = "Words".into();
+        let mut it = Item::new(1, Frame::new(0.0, 0.0, 2.0, 2.0), Content::Table(Box::new(t)));
+        (it.stroke, it.stroke_pt) = (BLUE, 3.0);
+        let draw = |it: &Item| render_item(it, &p, &fonts, &pics, 100.0).unwrap();
+        let r = draw(&it);
+        let at = r.pad as u32;
+        near(&r.pixmap, at + 50, at + 50, RED);
+        near(&r.pixmap, at + 100, at + 50, BLUE);
+        near(&r.pixmap, at + 150, at + 50, Rgba::NONE);
+        let inked = (110..190).any(|x| (110..190).any(|y| r.pixmap.pixel(at + x, at + y).unwrap().alpha() > 200));
+        assert!(inked, "the words should show");
+        // Merged across, the line between is gone and the fill covers both.
+        it.table_mut().unwrap().merge((0, 0, 0, 1));
+        let r = draw(&it);
+        near(&r.pixmap, at + 100, at + 50, RED);
+        near(&r.pixmap, at + 150, at + 50, RED);
+        // More words need a taller cell.
+        let mut c = crate::table::Cell::new(TextLook::default());
+        c.text = "one".into();
+        let short = cell_height(&c, 1.0, 1.0, &fonts);
+        c.text = "one two three four five six seven".into();
+        assert!(cell_height(&c, 1.0, 1.0, &fonts) > short * 2.0);
+    }
 }

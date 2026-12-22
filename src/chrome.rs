@@ -2,6 +2,7 @@
 //! and window buttons, the two toolbars, the left tool panel, project and
 //! page tabs, and the status bar.
 
+use crate::table::Op;
 use crate::fonts::Bold as _;
 use eframe::egui::{self, Color32, Key, Modifiers, RichText, Sense, Stroke, vec2};
 
@@ -40,6 +41,7 @@ pub fn sections() -> Vec<Section> {
                 ("Save Picture to My Art", Act::SaveToMyArt, "Keep the selected picture for other projects"),
                 ("Add Border...", Act::Borders, "Put a decorative border around the page"),
                 ("Page Color & Pattern", Act::Backdrop, "Change the page's background color or pattern (backdrop)"),
+                ("Page Gradient...", Act::PageGradient, "Blend two or more colors across the page's background"),
             ],
         },
         Section {
@@ -49,6 +51,7 @@ pub fn sections() -> Vec<Section> {
                 ("Insert Text Box", Act::TextBox, "Add a box you can type in"),
                 ("Insert Headline", Act::Headline, "Add a big decorative title"),
                 ("Insert Text in a Shape", Act::TextInShape, "Text inside an oval, star, heart and more"),
+                ("Insert Table...", Act::InsertTable, "Rows and columns to type in, for price lists, schedules and more"),
                 ("Insert Address Merge Field", Act::AddressMerge, "Put an address from your address book"),
                 ("Apply Text Shape", Act::TextShape, "Give the selected text box a shape; the words follow it"),
                 ("Fit Text to Its Shape", Act::FitText, "Make the words grow or shrink to fill the box or shape"),
@@ -62,6 +65,7 @@ pub fn sections() -> Vec<Section> {
                 ("Apply Drop Shadow", Act::Shadow, "A shadow behind the selected item"),
                 ("Apply Glow", Act::Glow, "A soft glow around the selected item"),
                 ("Apply Frame", Act::Frame, "An outline around the selected item"),
+                ("Apply Gradient", Act::Gradient, "Blend two or more colors across a shape, text box or headline"),
                 ("See-Through 50%", Act::Opacity(0.5), "Make the selected item half see-through"),
                 ("Solid Again", Act::Opacity(1.0), "Not see-through"),
                 ("Tint 50%", Act::Tint(0.5), "Fade the colors toward white"),
@@ -149,7 +153,7 @@ pub fn search_index() -> Vec<(String, Act, &'static str)> {
             v.push((format!("{label} — {tip}"), act, "Tool"));
         }
     }
-    let more: [(&str, Act, &str); 30] = [
+    let more: [(&str, Act, &str); 41] = [
         ("Undo", Act::Undo, "Edit"),
         ("Redo", Act::Redo, "Edit"),
         ("Duplicate", Act::Duplicate, "Edit"),
@@ -180,6 +184,17 @@ pub fn search_index() -> Vec<(String, Act, &'static str)> {
         ("Save as copy", Act::SaveAs, "File"),
         ("Fonts download", Act::GetFonts, "Online"),
         ("Eyedropper pick color from page", Act::PickColorFromPage(true), "Color"),
+        ("Table look colors stripes heading", Act::TableLook, "Table"),
+        ("Table add row above", Act::Table(Op::RowAbove), "Table"),
+        ("Table add row below", Act::Table(Op::RowBelow), "Table"),
+        ("Table add column left", Act::Table(Op::ColumnLeft), "Table"),
+        ("Table add column right", Act::Table(Op::ColumnRight), "Table"),
+        ("Table delete rows", Act::Table(Op::DeleteRows), "Table"),
+        ("Table delete columns", Act::Table(Op::DeleteColumns), "Table"),
+        ("Table merge cells", Act::Table(Op::Merge), "Table"),
+        ("Table split cell", Act::Table(Op::Split), "Table"),
+        ("Table make rows even", Act::Table(Op::EvenRows), "Table"),
+        ("Table make columns even", Act::Table(Op::EvenColumns), "Table"),
     ];
     v.extend(more.into_iter().map(|(a, b, c)| (a.to_string(), b, c)));
     for (title, _) in crate::help::TOPICS {
@@ -288,9 +303,11 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         item(ui, app, "Headline...", Act::Headline, out);
         item(ui, app, "Text Box", Act::TextBox, out);
         item(ui, app, "Text in a Shape", Act::TextInShape, out);
+        item(ui, app, "Table...", Act::InsertTable, out);
         ui.separator();
         item(ui, app, "Border...", Act::Borders, out);
         item(ui, app, "Backdrop...", Act::Backdrop, out);
+        item(ui, app, "Page Gradient...", Act::PageGradient, out);
         ui.menu_button("Custom Graphic", |ui| {
             item(ui, app, "Initial Capital", Act::InitialCap, out);
             item(ui, app, "Number", Act::Number, out);
@@ -338,6 +355,7 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         item(ui, app, "Apply Drop Shadow...", Act::Shadow, out);
         item(ui, app, "Apply Glow...", Act::Glow, out);
         item(ui, app, "Apply Frame...", Act::Frame, out);
+        item(ui, app, "Apply Gradient...", Act::Gradient, out);
         ui.menu_button("Tint", |ui| {
             for t in (1..=10).rev() {
                 item(ui, app, &format!("{}%", t * 10), Act::Tint(t as f32 / 10.0), out);
@@ -379,10 +397,9 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         item(ui, app, "Insert Address Merge Field...", Act::AddressMerge, out);
     });
     ui.menu_button("Table", |ui| {
-        ui.label(RichText::new("Tables are planned for a later version.\nSee Help > Help Topics > \"What's coming\".").weak());
-    });
-    ui.menu_button("Web", |ui| {
-        ui.label(RichText::new("Web pages are planned for a later version.\nSee Help > Help Topics > \"What's coming\".").weak());
+        item(ui, app, "Insert Table...", Act::InsertTable, out);
+        ui.separator();
+        crate::table::menu(ui, app, out);
     });
     ui.menu_button("Tools", |ui| {
         item(ui, app, "Address Book...", Act::AddressBook, out);
@@ -631,6 +648,10 @@ fn shown_color(app: &App, ink: Ink) -> Rgba {
     match ink {
         Ink::Fill => match it.map(|i| (&i.content, i.fill)) {
             Some((Content::Headline { second, .. }, _)) => *second,
+            Some((Content::Table(t), _)) => {
+                let cell = app.cells_for(app.selected[0]).and_then(|c| c.first().copied()).unwrap_or(0);
+                t.cells.get(cell).map_or(Rgba::NONE, |c| c.fill)
+            }
             Some((_, f)) => f,
             None => app.fill_color,
         },
@@ -639,7 +660,7 @@ fn shown_color(app: &App, ink: Ink) -> Rgba {
             Some((_, s)) => s,
             None => app.line_color,
         },
-        Ink::Text => it.and_then(|i| i.look().map(|l| l.color)).unwrap_or(app.text_color),
+        Ink::Text => app.shown_look().map_or(app.text_color, |l| l.color),
     }
 }
 
@@ -661,7 +682,10 @@ pub fn color_button(ui: &mut egui::Ui, app: &mut App, ink: Ink) {
         }
     }
     let bar = egui::Rect::from_min_max(egui::pos2(rect.left() + 5.0, rect.bottom() - 7.0), egui::pos2(rect.right() - 5.0, rect.bottom() - 2.0));
-    if current.is_clear() {
+    let blend = if matches!(ink, Ink::Fill) { app.first_selected().and_then(|i| i.blend.clone()) } else { None };
+    if let Some(g) = blend {
+        crate::gradient::paint(ui.painter(), bar, &g);
+    } else if current.is_clear() {
         ui.painter().rect_stroke(bar, 1.0, Stroke::new(1.0, v.weak_text_color()), egui::StrokeKind::Inside);
         ui.painter().line_segment([bar.left_bottom(), bar.right_top()], Stroke::new(1.0, Color32::RED));
     } else {
@@ -689,6 +713,14 @@ pub fn color_button(ui: &mut egui::Ui, app: &mut App, ink: Ink) {
                 ui.close();
             }
             None => {}
+        }
+        if matches!(ink, Ink::Fill) && app.enabled(&Act::Gradient) {
+            ui.separator();
+            if ui.button("Gradient...").on_hover_text("Blend two or more colors").clicked() {
+                let ctx = ui.ctx().clone();
+                app.run(Act::Gradient, &ctx);
+                ui.close();
+            }
         }
     });
 }
@@ -851,7 +883,21 @@ pub fn apply_color(app: &mut App, ink: Ink, c: Rgba) {
     }
     app.checkpoint();
     let ids = app.selected.clone();
+    let cells = app.cells_for(ids[0]);
     for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
+        // A plain color takes the gradient's place.
+        let letters = matches!(it.content, Content::Headline { .. });
+        if matches!(ink, Ink::Fill) || (letters && matches!(ink, Ink::Text)) {
+            it.blend = None;
+        }
+        if !matches!(ink, Ink::Line)
+            && let Some(t) = it.table_mut()
+        {
+            for (_, cell) in t.cells.iter_mut().enumerate().filter(|(i, _)| cells.as_ref().is_none_or(|v| v.contains(i))) {
+                if matches!(ink, Ink::Text) { cell.look.color = c } else { cell.fill = c }
+            }
+            continue;
+        }
         match (&mut it.content, ink) {
             (Content::Headline { look, .. }, Ink::Text) => look.color = c,
             (Content::Headline { second, .. }, Ink::Fill) => *second = c,
@@ -875,10 +921,12 @@ fn change_look(app: &mut App, checkpoint: bool, f: &dyn Fn(&mut TextLook)) {
         app.checkpoint();
     }
     let ids: Vec<u64> = app.editing.as_ref().map(|(id, _)| vec![*id]).unwrap_or_else(|| app.selected.clone());
+    let cells = ids.first().and_then(|id| app.cells_for(*id));
     for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
-        if let Some(l) = it.look_mut() {
-            f(l);
-        }
+        it.each_look(cells.as_deref(), f);
+    }
+    for id in ids {
+        app.fit_rows(id);
     }
 }
 
@@ -1024,7 +1072,7 @@ pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
 pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     use crate::widgets::{self as w, Face};
     let mut out = None;
-    let look = app.editing.as_ref().and_then(|(id, _)| app.item(*id)).or(app.first_selected()).and_then(|i| i.look().cloned());
+    let look = app.shown_look();
     let enabled = look.is_some();
     let look = look.unwrap_or_default();
     // What is selected, said at the end of the row.
@@ -1087,7 +1135,11 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
             });
             let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
+            let can_fit = app.enabled(&Act::FitText);
             w::pill_group(ui, |ui| {
+                if !can_fit {
+                    ui.disable();
+                }
                 if w::toggle(ui, Face::Words("Fit text to box"), fitting, "Make the words fill the box or shape").clicked() {
                     out = Some(Act::FitText);
                 }
@@ -1111,6 +1163,8 @@ pub fn tool_icon(label: &str) -> Icon {
     let l = label.to_lowercase();
     let has = |w: &str| l.contains(w);
     if has("new tab") { Icon::NewTab }
+    else if has("gradient") { Icon::Gradient }
+    else if has("table") { Icon::Table }
     else if has("new project") { Icon::New }
     else if has("open") { Icon::Open }
     else if has("save as pdf") { Icon::Download }

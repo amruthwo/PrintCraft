@@ -319,6 +319,8 @@ pub enum Content {
     /// A decorative divider or flourish (see raster::ORNAMENT_NAMES),
     /// drawn in the line color with the fill color as its accent.
     Ornament { style: u8 },
+    /// A grid of cells to type in; see table.rs.
+    Table(Box<crate::table::Table>),
 }
 
 /// A stretch of letters (character positions start..end) with its own style.
@@ -454,6 +456,10 @@ pub struct Item {
     #[serde(default)]
     pub flip_y: bool,
     pub fill: Rgba,
+    /// Colors that blend into each other, instead of the plain fill (on a
+    /// headline, the letters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<crate::gradient::Gradient>,
     pub stroke: Rgba,
     pub stroke_pt: f32,
     #[serde(default = "full_tint")]
@@ -496,6 +502,7 @@ impl Item {
             flip_x: false,
             flip_y: false,
             fill: Rgba::NONE,
+            blend: None,
             stroke: Rgba::NONE,
             stroke_pt: 1.0,
             tint: 1.0,
@@ -519,6 +526,7 @@ impl Item {
             Content::Border { .. } => "Border",
             Content::Ornament { .. } => "Flourish",
             Content::Group { .. } => "Group",
+            Content::Table(_) => "Table",
         }
     }
     pub fn look_mut(&mut self) -> Option<&mut TextLook> {
@@ -527,9 +535,51 @@ impl Item {
             _ => None,
         }
     }
+    /// Make the words bigger or smaller, along with the thing they're in.
+    pub fn scale_text(&mut self, k: f32) {
+        let spans = |look: &mut TextLook, runs: &mut Vec<Span>| {
+            look.size *= k;
+            runs.iter_mut().filter_map(|r| r.size.as_mut()).for_each(|s| *s *= k);
+        };
+        match &mut self.content {
+            Content::Text { look, runs, .. } => spans(look, runs),
+            Content::Headline { look, .. } => look.size *= k,
+            Content::Table(t) => t.cells.iter_mut().for_each(|c| spans(&mut c.look, &mut c.runs)),
+            _ => {}
+        }
+    }
+    /// Change how the words look; in a table, only in `cells` (None: all).
+    pub fn each_look(&mut self, cells: Option<&[usize]>, f: &dyn Fn(&mut TextLook)) {
+        if let Content::Table(t) = &mut self.content {
+            for (i, c) in t.cells.iter_mut().enumerate() {
+                if cells.is_none_or(|v| v.contains(&i)) {
+                    f(&mut c.look);
+                }
+            }
+        } else if let Some(l) = self.look_mut() {
+            f(l);
+        }
+    }
+    /// The words that can be typed: a text box's, or one cell's.
+    pub fn words(&self, cell: Option<usize>) -> Option<(&String, &TextLook, &Vec<Span>)> {
+        match &self.content {
+            Content::Text { text, look, runs, .. } => Some((text, look, runs)),
+            Content::Table(t) => t.cells.get(cell?).map(|c| (&c.text, &c.look, &c.runs)),
+            _ => None,
+        }
+    }
+    pub fn words_mut(&mut self, cell: Option<usize>) -> Option<(&mut String, &TextLook, &mut Vec<Span>)> {
+        match &mut self.content {
+            Content::Text { text, look, runs, .. } => Some((text, look, runs)),
+            Content::Table(t) => t.cells.get_mut(cell?).map(|c| (&mut c.text, &c.look, &mut c.runs)),
+            _ => None,
+        }
+    }
+    /// How the words look (in a table, the first cell's).
     pub fn look(&self) -> Option<&TextLook> {
         match &self.content {
             Content::Text { look, .. } | Content::Headline { look, .. } => Some(look),
+            Content::Table(t) => t.cells.first().map(|c| &c.look),
             _ => None,
         }
     }
@@ -539,6 +589,9 @@ impl Item {
 pub struct Panel {
     pub name: String,
     pub background: Rgba,
+    /// Colors that blend into each other, instead of the plain color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<crate::gradient::Gradient>,
     pub items: Vec<Item>,
     /// Background pattern number (0 = plain); see raster::PATTERN_NAMES.
     #[serde(default)]
@@ -678,7 +731,7 @@ impl Project {
         let panels = kind
             .panel_names()
             .iter()
-            .map(|n| Panel { name: (*n).into(), background: Rgba::WHITE, items: Vec::new(), pattern: 0, pattern_color: pattern_ink(), pattern_scale: 1.0, guides: Vec::new() })
+            .map(|n| Panel { name: (*n).into(), background: Rgba::WHITE, blend: None, items: Vec::new(), pattern: 0, pattern_color: pattern_ink(), pattern_scale: 1.0, guides: Vec::new() })
             .collect();
         let mut p = Self { format: 1, kind, width: w, height: h, landscape, panels, assets: BTreeMap::new(), next_id: 1, notes: Vec::new(), sheet: None, banner: None, drop_on_picture: None };
         if kind == Kind::Banner {
@@ -738,16 +791,7 @@ impl Project {
                     continue;
                 }
                 it.frame = Frame::new(it.frame.x * k + dx, it.frame.y * k + dy, it.frame.w * k, it.frame.h * k);
-                if let Content::Text { look, runs, .. } = &mut it.content {
-                    look.size *= k;
-                    for r in runs.iter_mut() {
-                        if let Some(s) = &mut r.size {
-                            *s *= k;
-                        }
-                    }
-                } else if let Some(l) = it.look_mut() {
-                    l.size *= k;
-                }
+                it.scale_text(k);
             }
             for g in &mut p.guides {
                 g.at = if g.vertical { g.at * k + dx } else { g.at * k + dy };

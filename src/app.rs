@@ -96,6 +96,14 @@ pub enum Act {
     Glow,
     Frame,
     Tint(f32),
+    /// Colors that blend into each other, on what's selected.
+    Gradient,
+    /// The same, for the page's background.
+    PageGradient,
+    InsertTable,
+    /// Ready-made looks for the selected table.
+    TableLook,
+    Table(crate::table::Op),
     Bold,
     Italic,
     Underline,
@@ -175,6 +183,9 @@ pub enum Drag {
     /// Dragging a headline's bulge handle.
     Bulge { id: u64, start: f32, origin: (f32, f32) },
     Marquee { origin: (f32, f32) },
+    /// Dragging the line between two columns (or rows) of a table; `start`
+    /// is the table before.
+    TableLine { id: u64, vertical: bool, line: usize, start: Box<crate::table::Table>, origin: (f32, f32) },
 }
 
 /// A guideline handle being dragged on a ruler.
@@ -235,6 +246,10 @@ pub struct App {
     pub modern_drawer: Option<usize>,
     /// Selected letters (start, end) in the text being edited.
     pub edit_sel: Option<(usize, usize)>,
+    /// The table cell being typed in (`editing` holds the table's id).
+    pub edit_cell: Option<usize>,
+    /// The cells chosen in a table.
+    pub cell_pick: Option<crate::table::Pick>,
     /// The current notice stays until the next click.
     pub toast_until_click: bool,
     /// Keep the next downloaded online picture in My Art.
@@ -337,6 +352,8 @@ impl App {
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             edit_sel: None,
+            edit_cell: None,
+            cell_pick: None,
             toast_until_click: false,
             keep_web: false,
             library_job: None,
@@ -360,6 +377,7 @@ impl App {
             app.doc = match std::env::var("PRINTCRAFT_SAMPLE").as_deref() {
                 Ok("card") => crate::sample::card(),
                 Ok("lines") => crate::sample::lines(),
+                Ok("blends") => crate::sample::blends(),
                 Ok("calendar") => {
                     let mut p = Project::new(Kind::Calendar, true);
                     let o = crate::calendar::CalendarOptions { year: 2027, month: 12, months: 1, ..Default::default() };
@@ -408,6 +426,17 @@ impl App {
                     app.dialogs.push(Dialog::Update(Box::new(st)));
                 }
                 Ok("welcome") => app.dialogs.push(Dialog::Welcome),
+                // table or table-typing, with PRINTCRAFT_SAMPLE=blends
+                Ok(v @ ("table" | "table-typing")) => {
+                    if let Some(id) = app.page().items.iter().find(|i| i.table().is_some()).map(|i| i.id) {
+                        app.selected = vec![id];
+                        if v == "table" {
+                            app.cell_pick = Some(crate::table::Pick { item: id, from: 3, to: 7 });
+                        } else {
+                            app.edit_table_cell(id, 3);
+                        }
+                    }
+                }
                 // settings or settings:<section number>
                 Ok(v) if v.starts_with("settings") => {
                     app.settings_section = v.strip_prefix("settings:").and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -1094,16 +1123,25 @@ impl App {
         if let Some((id, _)) = &self.editing {
             let id = *id;
             self.checkpoint();
-            if let Some(l) = self.item_mut(id).and_then(|i| i.look_mut()) {
-                f(l);
+            let cells = self.cells_for(id);
+            if let Some(i) = self.item_mut(id) {
+                i.each_look(cells.as_deref(), &f);
             }
+            self.fit_rows(id);
             return;
         }
-        self.each_selected(|i, _, _| {
-            if let Some(l) = i.look_mut() {
-                f(l)
-            }
-        });
+        let cells = self.selected.first().and_then(|id| self.cells_for(*id));
+        self.each_selected(|i, _, _| i.each_look(cells.as_deref(), &f));
+        for id in self.selected.clone() {
+            self.fit_rows(id);
+        }
+    }
+
+    /// How the words being typed (or selected) look, for the toolbar.
+    pub fn shown_look(&self) -> Option<TextLook> {
+        let it = self.editing.as_ref().and_then(|(id, _)| self.item(*id)).or(self.first_selected())?;
+        let cell = self.cells_for(it.id).and_then(|c| c.first().copied());
+        it.words(cell).map(|w| w.1).or(it.look()).cloned()
     }
 
     pub fn needs_selection(act: &Act) -> bool {
@@ -1140,6 +1178,9 @@ impl App {
             Act::Paste => true,
             Act::Photo(_) | Act::ReplacePicture => matches!(sel.map(|i| &i.content), Some(Content::Picture { .. })),
             Act::CalendarMaker => self.doc.kind == Kind::Calendar,
+            Act::Gradient => sel.is_some_and(crate::gradient::takes),
+            Act::TableLook => self.chosen_table().is_some(),
+            Act::Table(op) => self.table_op_works(*op),
             Act::TextShape | Act::SpeechBubble | Act::StretchText => matches!(sel.map(|i| &i.content), Some(Content::Text { .. })),
             Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => self.editing.is_some() || sel.is_some_and(|i| i.look().is_some()),
             Act::Group | Act::Distribute(_) => self.selected.len() >= 2,
@@ -1161,6 +1202,9 @@ impl App {
             Act::Undo => "Nothing to undo yet",
             Act::CalendarMaker => "Start a calendar first: New Project, then Calendar",
             Act::Redo => "Nothing to redo",
+            Act::Gradient => "Click a shape, text box or headline on the page first",
+            Act::TableLook => "Click a table on the page first",
+            Act::Table(op) => self.why_no_table_op(*op),
             Act::Photo(_) | Act::SaveToMyArt | Act::ReplacePicture => "Click a picture on the page first",
             Act::TextShape | Act::SpeechBubble | Act::StretchText | Act::FitText => "Click a text box on the page first",
             Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => "Click some text on the page first",
@@ -1247,6 +1291,8 @@ impl App {
                 self.selected = new_ids;
             }
             Act::SelectAll => self.selected = self.page().items.iter().map(|i| i.id).collect(),
+            // Several cells chosen in a table: empty them, keep the table.
+            Act::Delete if self.chosen_block().is_some_and(|b| (b.0, b.1) != (b.2, b.3)) => self.table_op(crate::table::Op::Clear),
             Act::Delete => {
                 self.checkpoint();
                 let ids = self.selected.clone();
@@ -1322,6 +1368,12 @@ impl App {
                 self.page_mut().items.insert(0, it);
                 self.selected = vec![id];
             }
+            Act::Gradient | Act::PageGradient => {
+                let st = crate::gradient::State::new(self, act == Act::PageGradient);
+                self.dialogs.push(Dialog::Gradient(Box::new(st)));
+            }
+            Act::InsertTable | Act::TableLook => self.dialogs.push(Dialog::Table(crate::table::State::new(act == Act::TableLook))),
+            Act::Table(op) => self.table_op(op),
             Act::Backdrop | Act::BackgroundColor => self.dialogs.push(Dialog::Backdrop),
             Act::Shape(o) => {
                 let fill = self.fill_color;
@@ -1491,9 +1543,7 @@ impl App {
                 let mut out = Vec::new();
                 for mut ch in children {
                     ch.frame = Frame::new(g.frame.x + ch.frame.x * sx, g.frame.y + ch.frame.y * sy, ch.frame.w * sx, ch.frame.h * sy);
-                    if let Some(l) = ch.look_mut() {
-                        l.size *= sx.min(sy);
-                    }
+                    ch.scale_text(sx.min(sy));
                     if g.rotation.abs() > 0.01 {
                         let (s, co) = g.rotation.to_radians().sin_cos();
                         let (cx, cy) = ch.frame.center();
@@ -1685,6 +1735,10 @@ impl App {
     }
 
     pub fn end_drag(&mut self) {
+        // A table made smaller keeps room for its words.
+        if let Some(Drag::Resize { id, .. } | Drag::TableLine { id, .. }) = self.drag {
+            self.fit_rows(id);
+        }
         if let Some(snap) = self.drag_snapshot.take()
             && snap != self.doc
         {
@@ -1706,6 +1760,7 @@ impl App {
                 self.undo.pop();
             }
             self.edit_sel = None;
+            self.edit_cell = None;
         }
     }
 
@@ -1717,7 +1772,8 @@ impl App {
             return false;
         }
         self.checkpoint();
-        if let Some(Content::Text { text, look, runs, .. }) = self.item_mut(id).map(|i| &mut i.content) {
+        let cell = self.edit_cell;
+        if let Some((text, look, runs)) = self.item_mut(id).and_then(|i| i.words_mut(cell)) {
             let n = text.chars().count();
             let (a, b) = (a.min(n), b.min(n));
             let styles = char_styles(look, runs, n);
@@ -1725,6 +1781,7 @@ impl App {
             f(&mut span, &styles[a..b]);
             runs.push(span);
         }
+        self.fit_rows(id);
         true
     }
 

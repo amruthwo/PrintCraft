@@ -48,6 +48,10 @@ never come. If PrintCraft is close to what you need, fork it and make it your ow
   adjustable size), drop shadows, glows, frames, tint and see-through, groups, align and space evenly, snapping,
   ruler guidelines and a printable-area guide. Lines and outlines can be any thickness (or none) and solid, dashed,
   dotted, double, wavy, zigzag or scribbled. Drag things from one page to another.
+* **Gradients**: blend two to six colors across shapes, text boxes, headlines and page backgrounds, straight, round or
+  from all four corners, with ready-made blends to start from.
+* **Tables** for price lists, schedules and sign-up sheets: click a cell and type, Tab to the next, merge cells, drag
+  lines to resize, and pick a ready-made look.
 * **Ready-made designs** for cards, signs, certificates, banners, labels, envelopes, business cards, letterheads,
   newsletters, postcards and scrapbook pages, shown next to Blank in New Project.
 * **Calendars that fill in their dates**, one page per month, with holidays and birthdays from the address book.
@@ -197,7 +201,7 @@ printcraft --screenshot out.png                # picture of the window with a sa
 
 ## Roadmap
 
-Tables, mixed styles inside one text box, more ready-made designs, and exact placement when opening older
+A phone layout, more ready-made designs, and exact placement when opening older
 projects. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License

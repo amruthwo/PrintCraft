@@ -206,6 +206,7 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             t(ui, "New tab", "Another project side by side", Act::NewTab);
             t(ui, "Open", "A saved or older project", Act::Open);
             t(ui, "Page color", "Background color for this page", Act::Backdrop);
+            t(ui, "Page gradient", "Colors that blend across the page", Act::PageGradient);
             t(ui, "Add a page", "Another page or panel", Act::AddPanel);
         }
         1 => {
@@ -214,11 +215,13 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             t(ui, "Seal", "An award seal", Act::Seal);
             t(ui, "Number", "A number in a circle", Act::Number);
             t(ui, "Line", "A straight line", Act::Line);
+            t(ui, "Table", "Rows and columns to type in", Act::InsertTable);
         }
         2 => {
             t(ui, "Add a headline", "Big decorative title", Act::Headline);
             t(ui, "Add a text box", "Words you can type", Act::TextBox);
             t(ui, "Text in a shape", "Words that follow a shape", Act::TextInShape);
+            t(ui, "Add a table", "Rows and columns to type in", Act::InsertTable);
             t(ui, "Signature", "Your name in handwriting", Act::Signature);
             t(ui, "Initial capital", "A fancy first letter", Act::InitialCap);
             t(ui, "More fonts", "Free fonts online", Act::GetFonts);
@@ -271,6 +274,7 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             t(ui, "Shadow", "A shadow behind it", Act::Shadow);
             t(ui, "Glow", "A soft glow around it", Act::Glow);
             t(ui, "Frame", "An outline around it", Act::Frame);
+            t(ui, "Gradient", "Colors that blend into each other", Act::Gradient);
             t(ui, "Photo Editor", "Crop, color, cut out, remove background", Act::Photo(0));
         }
         _ => {

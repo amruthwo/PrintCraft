@@ -9,7 +9,7 @@ below. The file formats PrintCraft reads are described in
 
 | Part | Contents |
 |---|---|
-| Menu bar | File, Edit, View, Insert, Arrange, Effects, Text, Table, Web, Tools, Window, Help |
+| Menu bar | File, Edit, View, Insert, Arrange, Effects, Text, Table, Tools, Window, Help |
 | Tool panel (Classic layout) | New Project, Pictures, Text Tools, Effects, Decorations, Photo Tools, Drawing Tools, Addresses & Dates, Print & Share, Online |
 | Modern layout | a short tab bar of the same tools, and a context bar that shows only what fits the selection |
 | Zoom presets | 25, 50, 100 (actual size), 200, 400, 600 %, fit to window |

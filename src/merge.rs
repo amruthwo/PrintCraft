@@ -35,6 +35,7 @@ fn value(c: &Contact, field: &str) -> String {
 fn item_has_fields(it: &Item) -> bool {
     match &it.content {
         Content::Text { text, .. } | Content::Headline { text, .. } => FIELDS.iter().any(|(f, _)| text.contains(f)),
+        Content::Table(t) => t.cells.iter().any(|c| FIELDS.iter().any(|(f, _)| c.text.contains(f))),
         Content::Group { items, .. } => items.iter().any(item_has_fields),
         _ => false,
     }
@@ -71,6 +72,7 @@ fn fill_item(it: &mut Item, c: &Contact) {
     match &mut it.content {
         Content::Text { text, runs, .. } => *text = fill_text(text, runs, c),
         Content::Headline { text, .. } => *text = fill_text(text, &mut [], c),
+        Content::Table(t) => t.cells.iter_mut().for_each(|x| x.text = fill_text(&x.text, &mut x.runs, c)),
         Content::Group { items, .. } => items.iter_mut().for_each(|i| fill_item(i, c)),
         _ => {}
     }
@@ -106,5 +108,18 @@ mod tests {
     #[test]
     fn whole_address() {
         assert_eq!(fill_text("«Address»", &mut [], &ann()), "Ann Lee\n12 Oak St\nMesa, AZ 85201");
+    }
+
+    #[test]
+    fn tables_fill_in() {
+        use crate::model::{Frame, TextLook};
+        let mut t = crate::table::Table::new(1, 2, TextLook::default());
+        t.cells[1].text = "«Name»".into();
+        let mut p = Project::new(crate::kinds::Kind::Sign, false);
+        p.panels[0].items.push(Item::new(1, Frame::new(0.0, 0.0, 2.0, 1.0), Content::Table(Box::new(t))));
+        assert!(has_fields(&p));
+        let q = fill(&p, &ann());
+        assert_eq!(q.panels[0].items[0].table().unwrap().cells[1].text, "Ann Lee");
+        assert!(!has_fields(&q));
     }
 }

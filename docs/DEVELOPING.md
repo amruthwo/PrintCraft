@@ -111,14 +111,14 @@ the window and quits. Switches (environment variables):
 
 | Variable | Values |
 |---|---|
-| `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish); otherwise a poster |
+| `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish), `blends` (gradients and tables); otherwise a poster |
 | `PRINTCRAFT_LAYOUT` | `modern` |
 | `PRINTCRAFT_PAGES` | `legacy` (one page at a time) or `tiled` (side by side) |
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
 | `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
-| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
+| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `table` and `table-typing` (with the `blends` sample: a table with cells chosen, or being typed in), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
 
 A check picture never changes anything outside the app: settings aren't
 saved, and web pages, folders, file pickers, printers and the clipboard are
@@ -145,6 +145,9 @@ app without a window (`src/sweep.rs`, a few minutes):
 - **Tab**: with a window open, Tab stays inside it.
 - **the bar over the selection**: its buttons answer a mouse click, and
   windows cover it, in both layouts.
+- **tables**: click, type, Tab, Shift+click, merge, undo and drag a line,
+  in both layouts.
+- **the Gradient window**: changes show on the page and undo in one step.
 - **Touch Up and zoom**: in the Photo Editor, a drag paints one touch-up
   (the right button doesn't), Ctrl + scroll zooms, and a right-button drag
   moves around.

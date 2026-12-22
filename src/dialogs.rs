@@ -154,6 +154,9 @@ pub enum Dialog {
     Effects { which: u8, amount: f32, angle: f32, size: f32, color: Rgba, style: u8 },
     TextShape,
     Backdrop,
+    Gradient(Box<crate::gradient::State>),
+    /// Insert Table, or Table Look.
+    Table(crate::table::State),
     Print { copies: u32 },
     Preview { pages: Vec<TextureHandle>, at: usize },
     AddressBook { editing: Option<usize> },
@@ -1032,6 +1035,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 close = true;
             }
         }
+        Dialog::Gradient(g) => crate::gradient::window(ctx, app, g, &mut open, &mut close),
+        Dialog::Table(t) => crate::table::window(ctx, app, t, &mut open, &mut close),
         Dialog::Backdrop => {
             window("Page Color & Pattern").open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
                 crate::widgets::heading(ui, "Page color");
@@ -1041,7 +1046,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     for hex in ["#ffffff", "#fffaf0", "#fdf0d5", "#fff3b0", "#fde2e4", "#e2ece9", "#d8e2dc", "#e9edc9", "#f1faee", "#cddafd", "#2b2d42", "#14213d"] {
                         let c = Rgba::hex(hex);
                         let (r, resp) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::click());
-                        let on = c.0 == now.0 && c.1 == now.1 && c.2 == now.2;
+                        let on = app.page().blend.is_none() && c.0 == now.0 && c.1 == now.1 && c.2 == now.2;
                         ui.painter().circle_filled(r.center(), if on { 13.0 } else { 15.0 }, c32(c));
                         ui.painter().circle_stroke(r.center(), if on { 13.0 } else { 15.0 }, egui::Stroke::new(1.0, Color32::from_black_alpha(50)));
                         if on {
@@ -1052,6 +1057,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         if resp.on_hover_text(hex).clicked() {
                             app.checkpoint();
                             app.page_mut().background = c;
+                            app.page_mut().blend = None;
                         }
                     }
                     ui.add_space(6.0);
@@ -1059,6 +1065,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     if color_row(ui, &mut app.settings, &mut app.eyedropper, "More colors", &mut c) {
                         app.checkpoint();
                         app.page_mut().background = c;
+                        app.page_mut().blend = None;
+                    }
+                    if ui.button("Gradient...").on_hover_text("Blend two or more colors").clicked() {
+                        acts.push(Act::PageGradient);
                     }
                 });
                 ui.add_space(18.0);
@@ -1068,7 +1078,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                     for (k, name) in crate::raster::PATTERN_NAMES.iter().enumerate() {
-                        let key = egui::Id::new(("pattern-prev", k, app.page().pattern_color.0, app.page().pattern_color.1, app.page().pattern_color.2, app.page().background.0));
+                        let key = egui::Id::new(("pattern-prev", k, app.page().pattern_color.0, app.page().pattern_color.1, app.page().pattern_color.2, app.page().background.0, format!("{:?}", app.page().blend)));
                         let tex: Option<TextureHandle> = ui.ctx().data(|d| d.get_temp(key)).or_else(|| {
                             let mut probe = app.page().clone();
                             probe.pattern = k as u8;
@@ -1123,8 +1133,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     if crate::widgets::tertiary(ui, "Use on Every Page").on_hover_text("Give every page of this project this color and pattern").clicked() {
                         app.checkpoint();
                         let (bg, pat, col, scale) = (app.page().background, app.page().pattern, app.page().pattern_color, app.page().pattern_scale);
+                        let blend = app.page().blend.clone();
                         for p in app.doc.panels.iter_mut() {
                             p.background = bg;
+                            p.blend = blend.clone();
                             p.pattern = pat;
                             p.pattern_color = col;
                             p.pattern_scale = scale;

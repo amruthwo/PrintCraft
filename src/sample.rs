@@ -91,6 +91,66 @@ pub fn test_photo() -> Vec<u8> {
     crate::photo::to_png(&image::DynamicImage::ImageRgba8(img))
 }
 
+/// Gradients and tables, for checking how they draw
+/// (PRINTCRAFT_SAMPLE=blends).
+pub fn blends() -> Project {
+    use crate::gradient::{Gradient, READY, Style};
+    let mut p = Project::new(Kind::Sign, false);
+    let mut add = |p: &mut Project, frame: Frame, content: Content, f: &dyn Fn(&mut Item)| {
+        let id = p.fresh_id();
+        let mut it = Item::new(id, frame, content);
+        f(&mut it);
+        p.panels[0].items.push(it);
+    };
+    let ready = |k: usize, style: Style, angle: f32| {
+        let mut g = Gradient::of(&READY[k].1.iter().map(|c| Rgba::hex(c)).collect::<Vec<_>>());
+        g.set_style(style);
+        g.angle = angle;
+        g
+    };
+    let mut paper = Gradient::of(&["#fff6e0", "#e3f2fb", "#fdebf0", "#eefae6"].map(Rgba::hex));
+    paper.set_style(Style::Corners);
+    p.panels[0].blend = Some(paper);
+    let look = TextLook { family: crate::fonts::SCRIPT_FAMILY.into(), align: Align::Center, ..Default::default() };
+    add(&mut p, Frame::new(0.5, 0.3, 7.5, 1.4), Content::Headline { text: "Summer Fair".into(), look, flair: Flair::Plain, warp: Warp::Straight, second: Rgba::NONE, outline: Rgba::NONE, stretch: false, bend: 1.0, bulge: 0.0 }, &|i| i.blend = Some(ready(9, Style::Straight, 0.0)));
+    for (k, (outline, g)) in [(Outline::Rounded, ready(5, Style::Straight, 90.0)), (Outline::Star, ready(7, Style::Straight, 45.0)), (Outline::Ellipse, ready(0, Style::Round, 0.0)), (Outline::Heart, ready(10, Style::Corners, 0.0))].into_iter().enumerate() {
+        add(&mut p, Frame::new(0.5 + 1.9 * k as f32, 1.9, 1.75, 1.75), Content::Shape { outline }, &move |i| i.blend = Some(g.clone()));
+    }
+    let words = TextLook { size: 16.0, align: Align::Center, valign: VAlign::Middle, ..Default::default() };
+    add(&mut p, Frame::new(0.5, 3.9, 7.5, 0.7), Content::Text { text: "A text box can have one too".into(), look: words, shape: None, fit: false, runs: Vec::new() }, &|i| i.blend = Some(ready(3, Style::Straight, 0.0)));
+    let table = |rows: &[&[&str]]| {
+        let mut t = crate::table::Table::new(rows.len(), rows[0].len(), TextLook { size: 13.0, valign: VAlign::Middle, ..Default::default() });
+        for (c, w) in t.cells.iter_mut().zip(rows.iter().flat_map(|r| r.iter())) {
+            c.text = w.to_string();
+        }
+        t
+    };
+    let mut prices = table(&[&["Baked goods", "Each", "Dozen"], &["Chocolate chip cookies", "$1.00", "$10.00"], &["Blueberry muffins", "$2.50", "$25.00"], &["Cinnamon rolls", "$3.00", "$30.00"], &["Whole pies: ask at the table", "", ""]]);
+    prices.cols = vec![2.4, 1.0, 1.0];
+    prices.merge((4, 0, 4, 2));
+    for i in 0..prices.cells.len() {
+        if prices.place(i).1 > 0 {
+            prices.cells[i].look.align = Align::Right;
+        }
+    }
+    prices.cells[12].look.align = Align::Center;
+    prices.cells[12].look.italic = true;
+    add(&mut p, Frame::new(0.5, 4.9, 7.5, 2.0), Content::Table(Box::new(prices)), &|i| crate::table::dress(i, 3, Rgba::hex("#2f6fb0")));
+    let mut times = table(&[&["Morning", "9:00", "Doors open"], &["", "10:30", "Face painting"], &["Afternoon", "1:00", "Pie contest"], &["", "3:00", "Raffle"]]);
+    times.merge((0, 0, 1, 0));
+    times.merge((2, 0, 3, 0));
+    add(&mut p, Frame::new(0.5, 7.2, 3.6, 1.7), Content::Table(Box::new(times.clone())), &|i| {
+        crate::table::dress(i, 0, Rgba::BLACK);
+        i.line_style = 1;
+    });
+    add(&mut p, Frame::new(4.4, 7.2, 3.6, 1.7), Content::Table(Box::new(times)), &|i| crate::table::dress(i, 4, Rgba::hex("#c2427f")));
+    for k in 0..READY.len() {
+        let g = ready(k, Style::Straight, 0.0);
+        add(&mut p, Frame::new(0.5 + 1.27 * (k % 6) as f32, 9.2 + 0.75 * (k / 6) as f32, 1.15, 0.6), Content::Shape { outline: Outline::Rounded }, &move |i| i.blend = Some(g.clone()));
+    }
+    p
+}
+
 /// Every line style on shapes, a script headline with an outline, and every
 /// flourish: for checking how they draw (PRINTCRAFT_SAMPLE=lines).
 pub fn lines() -> Project {
@@ -128,3 +188,16 @@ pub fn lines() -> Project {
     p
 }
 
+#[cfg(test)]
+mod tests {
+    /// Gradients and tables come back from a saved file as they were.
+    #[test]
+    fn blends_and_tables_save_and_open() {
+        let p = super::blends();
+        let again = crate::model::Project::from_json(p.to_json().unwrap().as_ref()).unwrap();
+        assert!(p == again);
+        // Projects without them are saved as before.
+        let json = super::poster().to_json().unwrap();
+        assert!(!String::from_utf8_lossy(json.as_ref()).contains("\"blend\""));
+    }
+}

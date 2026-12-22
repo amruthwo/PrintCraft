@@ -1,6 +1,6 @@
 //! Help topics, searchable from the title bar and the Help window.
 
-pub const TOPICS: [(&str, &str); 26] = [
+pub const TOPICS: [(&str, &str); 28] = [
     ("Getting around", "The tool groups on the left open when you click them. Click a tool to use it. The page is in the middle; the bar above it changes fonts and text style. Every project you have open has a tab at the top; the pages of a card (Front, Inside, Back) have tabs under the page."),
     ("Selecting, moving and resizing", "Click something on the page to select it. Drag it to move it. Drag the small squares to resize: corners change both directions; hold Shift to keep its shape. Drag the round handle above it to turn it; it settles at every 15 degrees unless you hold Alt. Click empty space to deselect. Drag across empty space to select several things."),
     ("Snapping and lining things up", "While you drag, things gently pull toward the page edges, the middle of the page, the printable-area line and the edges and middles of other items. A thin line shows what it lined up with. Hold Alt to move freely. You can change how strong the pull is in Settings. Arrange > Align lines up several selected items; Space Evenly spreads them out."),
@@ -26,5 +26,7 @@ pub const TOPICS: [(&str, &str); 26] = [
     ("Lines and outlines", "The Line button on the toolbar (three lines) sets how thick lines and outlines are, from none to heavy, and their style: solid, dashed, dotted, double, wavy, zigzag or scribble. It changes what's selected, or what you draw next when nothing is. A line keeps straight when you stretch it; turn it with its round handle."),
     ("Flourishes and dividers", "Decorations > Flourishes & Dividers (or Insert > Flourish or Divider) adds swirls, dividers, vines, underlines, laurels and ribbon banners. The Line color and Fill color buttons color them; Line sets their thickness."),
     ("Moving things between pages", "When every page is shown, drag something from one page and let go over another: it moves to that page, where you dropped it."),
-    ("What's coming", "Tables (a grid of cells you can type in, with borders and shading) and Web pages (saving a design as a simple web page) are planned. Exact placement when opening older projects is also on the list."),
+    ("Gradients", "Effects > Apply Gradient blends two or more colors across a shape, text box or headline. Pick a ready-made blend or your own colors: Straight runs in any direction, Round starts from a point, and Mesh gives each corner its own color. Click a color on the bar to change it and drag it to move it. Insert > Page Gradient does the same for the page's background. Choosing a plain color takes the gradient away."),
+    ("Tables", "Insert > Table adds rows and columns to type in. Click the table, then click a cell to type; Tab goes to the next cell, and in the last cell it adds a row. Hold Shift and click another cell to choose several, then color them, change their text, or choose Merge Cells. Drag a line to make a column or row bigger. The Table menu adds and removes rows and columns, changes the lines, and has ready-made looks."),
+    ("What's coming", "A layout for phones is planned. Exact placement when opening older projects is also on the list."),
 ];

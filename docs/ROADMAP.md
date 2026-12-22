@@ -13,6 +13,11 @@
 - 16 adjustable borders, page color, shadows, glows, frames, tint and
   see-through, groups, align and space evenly, snapping with adjustable pull,
   printable-area guide.
+- Gradients with 2 to 6 colors (straight, round, or a color in each corner)
+  on shapes, text boxes, headlines and page backgrounds, with ready-made
+  blends.
+- Tables: type in cells, Tab between them, add, remove, merge and split,
+  drag lines to resize, line choices and ready-made looks.
 - Shared color chooser: basics, last 10 colors, eyedropper, hue / strength /
   lightness sliders, color families, copy and paste color codes.
 - Fonts: computer fonts, bundled fonts, online fonts with previews; the font
@@ -30,32 +35,15 @@
 - Safety copies every few minutes with recovery after a crash; save
   reminders on close; settings; searchable help.
 
-## Tables (planned)
-
-A table is a grid item: rows and columns of text cells with their own fonts,
-fill colors and borders. Plan: a `Table` content type (cells hold the same
-text look as text boxes), Insert Table with a row/column picker, click a cell
-to type, Tab to move, toolbar buttons for add/remove row or column, merge and
-split, and a few ready-made looks. The renderer draws cell fills, grid lines
-and each cell's text with the existing text layout, so printing works without
-extra work. Calendars will then be built from tables (a month grid with dates
-filled in).
-
-## Web pages (planned, small)
-
-Publish a design as a simple web page. Plan: File > Save as Web Page
-writes a folder with `index.html` and pictures: each page becomes a picture with its words also placed as real HTML text (so it can be read and
-searched), plus clickable links for any item given a web address. No web
-hosting is built in; the folder can be uploaded anywhere.
-
 ## Still to come
 
 - Ready-made designs (templates) and exact placement when opening older
   projects (see "Opening older projects" below).
 - Mixed styles inside one text box (one font/size/color per box today),
   bullets and numbering, drop caps, text wrap around pictures, spell check.
-- Freehand drawing, gradient fills for shapes, picture frames.
-- Tables and web pages (above).
+- Freehand drawing, picture frames.
+- A phone layout for the browser version, then an Android app.
+- A mesh gradient with more points than the four corners.
 
 ## Ideas worth adding
 

@@ -70,6 +70,32 @@ pub fn drop_spot(ctx: &egui::Context, app: &App, p: Pos2) -> Option<((f32, f32),
     Some(((x, y), under))
 }
 
+/// A point on the page, measured from a table's own top-left corner.
+fn in_table(it: &Item, at: (f32, f32)) -> (f32, f32) {
+    let f = it.frame;
+    let (x, y) = rot(at, f.center(), -it.rotation);
+    let (x, y) = (x - f.x, y - f.y);
+    (if it.flip_x { f.w - x } else { x }, if it.flip_y { f.h - y } else { y })
+}
+
+/// The other way around: where a point in a table is on the page.
+fn from_table(it: &Item, (x, y): (f32, f32)) -> (f32, f32) {
+    let f = it.frame;
+    let (x, y) = (if it.flip_x { f.w - x } else { x }, if it.flip_y { f.h - y } else { y });
+    rot((f.x + x, f.y + y), f.center(), it.rotation)
+}
+
+/// The line between two columns or rows of a table under the pointer.
+fn table_line(view: &View, it: &Item, p: Pos2) -> Option<(bool, usize)> {
+    let t = it.table().filter(|_| !it.locked)?;
+    let at = view.to_page(p);
+    if !hit(it, at) {
+        return None;
+    }
+    let (x, y) = in_table(it, at);
+    t.line_at(x, y, it.frame.w, it.frame.h, 4.0 / view.scale)
+}
+
 fn handles(f: Frame) -> [(f32, f32); 8] {
     let (x0, y0, x1, y1) = (f.x, f.y, f.x + f.w, f.y + f.h);
     let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
@@ -154,18 +180,19 @@ fn paint_page(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, pg: u
         let f = i as f32 * 2.0;
         painter.rect_filled(page_rect.translate(vec2(f * 0.6, f * 0.8)).expand(f * 0.3), 4.0, pal.page_shadow.gamma_multiply(0.35));
     }
-    let (bg, pattern) = {
+    let (bg, pattern, blend) = {
         let p = &app.doc.panels[pg];
-        (p.background, p.pattern)
+        (p.background, p.pattern, p.blend.clone())
     };
     painter.rect_filled(page_rect, 0.0, Color32::from_rgba_unmultiplied(bg.0, bg.1, bg.2, 255));
-    if pattern != 0 {
-        // Patterned background, drawn by the same renderer the printer uses.
+    if pattern != 0 || blend.is_some() {
+        // Patterned or blended background, drawn by the same renderer the printer uses.
         let ppi = (scale * ctx.pixels_per_point()).min(2400.0 / pw.max(ph)).max(8.0);
         let key = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             let p = &app.doc.panels[pg];
             (p.pattern, p.pattern_color.0, p.pattern_color.1, p.pattern_color.2, bg.0, bg.1, bg.2, (ppi / 8.0) as u32, (pw * 100.0) as u32, (ph * 100.0) as u32, (p.pattern_scale * 100.0) as u32).hash(&mut h);
+            serde_json::to_string(&blend).unwrap_or_default().hash(&mut h);
             h.finish()
         };
         let bslot = u64::MAX - 7 - pg as u64;
@@ -183,11 +210,18 @@ fn paint_page(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, pg: u
 
     let ppp = ctx.pixels_per_point();
     let typing = if pg == app.panel { app.editing.as_ref().map(|(id, _)| *id) } else { None };
-    let items = app.doc.panels[pg].items.clone();
-    for item in &items {
+    let mut items = app.doc.panels[pg].items.clone();
+    for item in &mut items {
         if typing == Some(item.id) {
-            continue;
+            // In a table only the words of the cell being typed in are left
+            // out; it's shown straight, to line up with the typing.
+            let cell = app.edit_cell;
+            let Some(c) = item.table_mut().and_then(|t| t.cells.get_mut(cell?)) else { continue };
+            c.text.clear();
+            c.runs.clear();
+            (item.rotation, item.flip_x, item.flip_y) = (0.0, false, false);
         }
+        let item = &*item;
         if let Content::Text { text, .. } = &item.content
             && text.is_empty()
         {
@@ -474,6 +508,19 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         let corners = [(it.frame.x, it.frame.y), (it.frame.x + it.frame.w, it.frame.y), (it.frame.x + it.frame.w, it.frame.y + it.frame.h), (it.frame.x, it.frame.y + it.frame.h)];
         let pts: Vec<Pos2> = corners.iter().map(|p| rot(*p, c, it.rotation)).map(|(x, y)| view.to_screen(x, y)).collect();
         painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, pal.selection)));
+        if app.editing.is_none()
+            && let Some(b) = app.chosen_block()
+            && let Some(t) = it.table()
+        {
+            // The cells chosen in a table.
+            let (xs, ys) = (t.xs(it.frame.w), t.ys(it.frame.h));
+            let pts: Vec<Pos2> = [(b.1, b.0), (b.3 + 1, b.0), (b.3 + 1, b.2 + 1), (b.1, b.2 + 1)]
+                .iter()
+                .map(|(x, y)| from_table(it, (xs[*x], ys[*y])))
+                .map(|(x, y)| view.to_screen(x, y))
+                .collect();
+            painter.add(egui::Shape::convex_polygon(pts, pal.selection.gamma_multiply(0.14), Stroke::new(2.0, pal.selection)));
+        }
         if sel.len() == 1 && !it.locked {
             for (x, y) in handles(it.frame) {
                 let (x, y) = rot((x, y), c, it.rotation);
@@ -535,7 +582,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         && let Some(p) = origin
         && over_canvas(p)
     {
+        // Clicking a table that was already selected types in the cell;
+        // the first click only selects it.
+        let was = app.selected.clone();
+        let picking = app.eyedropper.is_some();
         press(app, &view, p, &items, false, &ctx);
+        // (a handle can sit over a small cell; clicking it without a drag counts)
+        let still = matches!(app.drag, Some(Drag::Move { .. } | Drag::Resize { .. })) || app.first_selected().is_some_and(|i| i.locked);
+        let ready = !picking && still && was.len() == 1 && was == app.selected && !ctx.input(|i| i.modifiers.shift || i.modifiers.command);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("table-ready"), ready));
     }
     if sec_pressed
         && let Some(p) = now
@@ -594,6 +649,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         Some(Drag::Move { .. }) => Some(egui::CursorIcon::Grabbing),
         Some(Drag::Rotate { .. }) => Some(egui::CursorIcon::Grabbing),
         Some(Drag::Resize { handle, id, .. }) => app.item(*id).map(|it| resize_cursor(*handle, it.rotation)),
+        Some(Drag::TableLine { id, vertical, .. }) => app.item(*id).map(|it| resize_cursor(if *vertical { 3 } else { 1 }, it.rotation)),
         Some(Drag::Marquee { .. }) => Some(egui::CursorIcon::Crosshair),
         Some(Drag::Warp { .. }) => Some(egui::CursorIcon::ResizeVertical),
         Some(Drag::Bulge { .. }) => Some(egui::CursorIcon::ResizeHorizontal),
@@ -608,9 +664,21 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 app.hint = "Drag to resize. Hold Shift to keep its shape.".into();
                 return Some(resize_cursor(h, sel[0].rotation));
             }
+            if sel.len() == 1
+                && let Some((vertical, _)) = table_line(&view, &sel[0], p)
+            {
+                app.hint = if vertical { "Drag to make the columns wider or narrower." } else { "Drag to make the rows taller or shorter." }.into();
+                return Some(resize_cursor(if vertical { 3 } else { 1 }, sel[0].rotation));
+            }
             items.iter().rev().find(|i| hit(i, view.to_page(p))).filter(|i| !i.locked).map(|_| egui::CursorIcon::Grab)
         }),
     };
+    if hover.is_some()
+        && app.hint.is_empty()
+        && let Some(h) = crate::table::hint(app)
+    {
+        app.hint = h.into();
+    }
     let turning = matches!(app.drag, Some(Drag::Rotate { .. })) || cursor == Some(egui::CursorIcon::Alias);
     if app.eyedropper.is_some() && hover.is_some() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -632,6 +700,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         fg.add(egui::Shape::convex_polygon(vec![tip + vec2(-5.0, -4.0), tip + vec2(5.0, -3.0), tip + vec2(0.0, 5.0)], Color32::BLACK, Stroke::new(1.0, Color32::WHITE)));
     } else if let Some(c) = cursor {
         ctx.set_cursor_icon(c);
+    }
+    if resp.clicked()
+        && ctx.data(|d| d.get_temp::<bool>(egui::Id::new("table-ready"))).unwrap_or(false)
+        && let Some(p) = resp.interact_pointer_pos()
+        && let Some(it) = items.iter().rev().find(|i| hit(i, view.to_page(p)))
+        && app.selected == [it.id]
+        && let Some(t) = it.table()
+    {
+        let (x, y) = in_table(it, view.to_page(p));
+        app.edit_table_cell(it.id, t.cell_at(x, y, it.frame.w, it.frame.h));
     }
     if resp.double_clicked()
         && let Some(p) = resp.interact_pointer_pos()
@@ -664,16 +742,38 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     // the page will print, and remembers the selection so the toolbar can
     // style just the selected words.
     if let Some((id, mut text)) = app.editing.clone() {
-        if let Some(it) = app.item(id).cloned() {
-            let r = Rect::from_min_size(view.to_screen(it.frame.x, it.frame.y), vec2(it.frame.w * scale, it.frame.h * scale));
-            let look = it.look().cloned().unwrap_or_default();
-            let runs = match &it.content {
-                Content::Text { runs, .. } => runs.clone(),
-                _ => Vec::new(),
-            };
+        let cell = app.edit_cell.filter(|_| app.item(id).is_some_and(|i| i.table().is_some()));
+        if let Some(it) = app.item(id).cloned()
+            && let Some((look, runs)) = it.words(cell).map(|w| (w.1.clone(), w.2.clone()))
+        {
+            let mut r = Rect::from_min_size(view.to_screen(it.frame.x, it.frame.y), vec2(it.frame.w * scale, it.frame.h * scale));
+            if let (Some(c), Some(t)) = (cell, it.table()) {
+                let f = t.cell_frame(c, it.frame.w, it.frame.h);
+                r = Rect::from_min_size(r.min + vec2(f.x, f.y) * scale, vec2(f.w, f.h) * scale);
+                painter.rect_stroke(r, 0.0, Stroke::new(2.0, pal.selection), egui::StrokeKind::Middle);
+                // The words start where they'll print: top, middle or bottom.
+                let stroke = if it.stroke.is_clear() { 0.0 } else { it.stroke_pt };
+                let spare = t.cells.get(c).map_or(0.0, |c| (f.h - crate::raster::cell_height(c, f.w, stroke, &app.fonts)).max(0.0)) * scale;
+                r = r.shrink((crate::raster::cell_inset(stroke) * scale).min(r.width().min(r.height()) / 2.0));
+                r.min.y += match look.valign {
+                    VAlign::Top => 0.0,
+                    VAlign::Middle => spare / 2.0,
+                    VAlign::Bottom => spare,
+                };
+            }
+            // Tab goes to the next cell, Shift+Tab to the one before.
+            let tab = cell.and_then(|_| {
+                ctx.input_mut(|i| {
+                    let back = i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab);
+                    (back || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)).then_some(back)
+                })
+            });
             let fams: Vec<egui::FontFamily> = [(false, false), (true, false), (false, true), (true, true)].iter().map(|(b, i)| app.fonts.ensure(&ctx, &look.family, *b, *i)).collect();
-            painter.rect_filled(r, 2.0, Color32::from_white_alpha(240));
-            let to_pts = scale / 72.0;
+            if cell.is_none() {
+                painter.rect_filled(r, 2.0, Color32::from_white_alpha(240));
+            }
+            // Fonts here are sized by their em, on the page by their full height.
+            let to_pts = scale / 72.0 * crate::raster::em_share(&app.fonts.face_bytes(&look.family, false, false));
             let align = match look.align {
                 Align::Center => egui::Align2::CENTER_TOP,
                 Align::Right => egui::Align2::RIGHT_TOP,
@@ -714,13 +814,18 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
                 ui.fonts_mut(|f| f.layout_job(job))
             };
-            let edit = egui::TextEdit::multiline(&mut text)
+            let mut edit = egui::TextEdit::multiline(&mut text)
                 .layouter(&mut layouter)
-                .hint_text("Type your text here")
+                .hint_text(if cell.is_some() { "" } else { "Type your text here" })
                 .align(align)
                 .frame(egui::Frame::NONE)
                 .background_color(Color32::TRANSPARENT)
                 .desired_width(r.width());
+            if let Some(c) = cell {
+                edit = edit.id(egui::Id::new(("table-cell", id, c))).margin(egui::Margin::ZERO).desired_rows(1).vertical_align(egui::Align::Min).lock_focus(true);
+            }
+            // a cursor as tall as the letters
+            edit = edit.font(egui::FontId::new((look.size * to_pts).max(4.0), app.fonts.ensure(&ctx, &look.family, false, false)));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
             let out_edit = edit.show(&mut child);
             let er = out_edit.response.response.clone();
@@ -736,16 +841,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
             }
             // Keep the item's text (and its spans) in step as you type.
-            if let Some(Content::Text { text: t, runs, .. }) = app.item(id).map(|i| i.content.clone())
-                && t != text
+            if let Some((t, _, runs)) = app.item_mut(id).and_then(|i| i.words_mut(cell))
+                && *t != text
             {
-                let mut runs = runs;
-                shift_runs(&mut runs, &t, &text);
-                if let Some(Content::Text { text: tt, runs: rr, .. }) = app.item_mut(id).map(|i| &mut i.content) {
-                    *tt = text.clone();
-                    *rr = runs;
-                }
+                shift_runs(runs, t, &text);
+                *t = text.clone();
                 app.dirty = true;
+                // a row grows with its words
+                app.fit_rows(id);
             }
             if let Some((_, t)) = app.editing.as_mut() {
                 *t = text;
@@ -753,8 +856,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
             // Only clicks on the page area end editing, so the toolbar can be used.
             let clicked_away = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| area.contains(p) && !r.contains(p));
+            if escape && cell.is_some() {
+                // The table stays selected, so the cell can be dressed up;
+                // Esc again lets go of it.
+                ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            }
             if escape || clicked_away {
                 app.commit_edit();
+            } else if let Some(back) = tab {
+                app.edit_next_cell(back);
             }
         } else {
             app.editing = None;
@@ -886,6 +996,9 @@ fn modern_overlays(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> 
                     let (r, resp) = ui.allocate_exact_size(size + vec2(0.0, 20.0), Sense::click());
                     let page = Rect::from_min_size(r.min, size);
                     ui.painter().rect_filled(page, 6.0, crate::colors::c32(panel.background));
+                    if let Some(g) = &panel.blend {
+                        crate::gradient::paint(ui.painter(), page.shrink(1.0), g);
+                    }
                     ui.painter().rect_stroke(page, 6.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { pal.text } else { t.edge }), egui::StrokeKind::Inside);
                     let font = if on { egui::FontId::new(13.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(13.0) };
                     ui.painter().text(r.center_bottom(), egui::Align2::CENTER_BOTTOM, format!("{}", i + 1), font, pal.text);
@@ -986,8 +1099,8 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                     use crate::widgets::{self as w, Face};
                     let one = app.selected.len() == 1;
                     match (&first.content, one) {
-                        (Content::Text { .. } | Content::Headline { .. }, true) => {
-                            let look = first.look().cloned().unwrap_or_default();
+                        (Content::Text { .. } | Content::Headline { .. } | Content::Table(_), true) => {
+                            let look = app.shown_look().unwrap_or_default();
                             crate::chrome::font_picker(ui, app, &look.family, 160.0);
                             crate::chrome::size_box(ui, app, look.size);
                             if w::toggle(ui, Face::Text(RichText::new("B").bold()), look.bold, "Bold (Ctrl+B)").clicked() {
@@ -1002,6 +1115,11 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                             crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
                             if matches!(first.content, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
                                 out = Some(Act::Headline);
+                            }
+                            if first.table().is_some() {
+                                crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
+                                let b = ui.button("Table").on_hover_text("Rows, columns, merging, lines and looks");
+                                egui::Popup::from_toggle_button_response(&b).show(|ui| crate::table::menu(ui, app, &mut out));
                             }
                         }
                         (Content::Picture { .. }, true) => {
@@ -1020,9 +1138,9 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                             crate::chrome::tint_button(ui, app);
                         }
                     }
-                    let fx = ui.button("Effects").on_hover_text("Shadow, glow and frames");
+                    let fx = ui.button("Effects").on_hover_text("Shadow, glow, frames and gradients");
                     egui::Popup::from_toggle_button_response(&fx).show(|ui| {
-                        for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame)] {
+                        for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame), ("Gradient...", Act::Gradient)] {
                             if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
                                 out = Some(a);
                                 ui.close();
@@ -1058,6 +1176,10 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                             app.edit_sel = None;
                         }
                     }
+                    Content::Table(_) if app.selected.len() == 1 => {
+                        let b = button(ui, "Table", "Rows, columns, merging, lines and looks");
+                        egui::Popup::from_toggle_button_response(&b).show(|ui| crate::table::menu(ui, app, &mut out));
+                    }
                     Content::Headline { .. } if app.selected.len() == 1 => {
                         if button(ui, "Edit headline", "Change the words and the headline's look").clicked() {
                             out = Some(Act::Headline);
@@ -1073,9 +1195,9 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                     }
                     _ => {}
                 }
-                let fx = button(ui, "Effects", "Shadow, glow and frames");
+                let fx = button(ui, "Effects", "Shadow, glow, frames and gradients");
                 egui::Popup::from_toggle_button_response(&fx).show(|ui| {
-                    for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame)] {
+                    for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame), ("Gradient...", Act::Gradient)] {
                         if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
                             out = Some(a);
                             ui.close();
@@ -1209,6 +1331,23 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
             app.drag = Some(if h == 8 { Drag::Rotate { id, start: it.rotation } } else { Drag::Resize { id, handle: h, start: it.frame } });
             return;
         }
+        if let Some(it) = items.iter().find(|i| i.id == id)
+            && let Some(t) = it.table()
+        {
+            if let Some((vertical, line)) = table_line(view, it, p).filter(|_| !additive) {
+                app.drag_snapshot = Some(app.doc.clone());
+                app.drag = Some(Drag::TableLine { id, vertical, line, start: Box::new(t.clone()), origin: in_table(it, at) });
+                return;
+            }
+            // Shift+click: every cell from the one chosen to this one.
+            if additive && hit(it, at) {
+                let (x, y) = in_table(it, at);
+                let to = t.cell_at(x, y, it.frame.w, it.frame.h);
+                let from = app.cell_pick.filter(|c| c.item == id).map_or(to, |c| c.from);
+                app.cell_pick = Some(crate::table::Pick { item: id, from, to });
+                return;
+            }
+        }
     }
     match items.iter().rev().find(|i| hit(i, at)) {
         Some(it) => {
@@ -1220,12 +1359,22 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
                 }
             } else if !app.selected.contains(&it.id) {
                 app.selected = vec![it.id];
+                app.cell_pick = None;
+            }
+            // Right-click in a table: the menu is about the cell under it.
+            if secondary && let Some(t) = it.table() {
+                let (x, y) = in_table(it, at);
+                let c = t.cell_at(x, y, it.frame.w, it.frame.h);
+                if !app.chosen_block().is_some_and(|b| t.in_block(b).contains(&c)) {
+                    app.cell_pick = Some(crate::table::Pick { item: it.id, from: c, to: c });
+                }
             }
             if !secondary && !it.locked {
                 app.begin_move(at);
             }
         }
         None => {
+            app.cell_pick = None;
             if !secondary {
                 app.selected.clear();
                 app.drag = Some(Drag::Marquee { origin: at });
@@ -1356,6 +1505,15 @@ fn drag_to(app: &mut App, view: &View, p: Pos2, ctx: &egui::Context) {
                 it.frame = Frame::new(snap8(x0), snap8(y0), (snap8(x1) - snap8(x0)).max(min), (snap8(y1) - snap8(y0)).max(if is_line { 0.0 } else { min }));
             }
             app.guides = guides;
+        }
+        Some(Drag::TableLine { id, vertical, line, start, origin }) => {
+            let (id, vertical, line, origin, mut table) = (*id, *vertical, *line, *origin, start.clone());
+            if let Some(it) = app.item_mut(id) {
+                let now = in_table(it, at);
+                let (d, size) = if vertical { (now.0 - origin.0, it.frame.w) } else { (now.1 - origin.1, it.frame.h) };
+                table.move_line(vertical, line, d, size);
+                it.content = Content::Table(table);
+            }
         }
         Some(Drag::Rotate { id, .. }) => {
             let id = *id;
@@ -1703,8 +1861,14 @@ fn item_menu(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
             pick(ui, out, "Insert Text Box", Act::TextBox);
             pick(ui, out, "Insert Headline...", Act::Headline);
             pick(ui, out, "Insert a Picture...", Act::Gallery(1));
+            pick(ui, out, "Insert Table...", Act::InsertTable);
             pick(ui, out, "Page Color...", Act::BackgroundColor);
+            pick(ui, out, "Page Gradient...", Act::PageGradient);
             return;
+        }
+        if app.chosen_table().is_some() {
+            ui.menu_button("Table", |ui| crate::table::menu(ui, app, out));
+            ui.separator();
         }
         pick(ui, out, "Cut", Act::Cut);
         pick(ui, out, "Copy", Act::Copy);
