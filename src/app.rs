@@ -387,6 +387,26 @@ impl App {
                 }
                 Ok("update") => app.dialogs.push(Dialog::Update(Box::new(crate::update::UpdateState::checking(ctx)))),
                 Ok("new") => app.dialogs.push(Dialog::new_project()),
+                // the questions about unsaved work, and a new version found
+                // (made up, so nothing is asked of GitHub)
+                Ok("save") => app.dialogs.push(Dialog::ConfirmCloseTab(0)),
+                Ok("quit") => {
+                    app.dirty = true;
+                    app.dialogs.push(Dialog::ConfirmQuit);
+                }
+                Ok("recover") => {
+                    let doc = app.doc.clone();
+                    app.dialogs.push(Dialog::Recover(vec![(1, "A long project name for the whole family reunion and birthday party".into(), doc)]));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                Ok("update-found") => {
+                    let name = format!("printcraft-linux-{}.AppImage", crate::update::arch());
+                    let asset = crate::update::Asset { name, url: String::new(), size: 48_000_000, digest: None };
+                    let found = crate::update::Release { version: "9.9.9".into(), notes: "- One new thing\n- Another new thing".into(), page: String::new(), assets: vec![asset] };
+                    let mut st = crate::update::UpdateState::found(found);
+                    st.install = crate::update::Install::AppImage;
+                    app.dialogs.push(Dialog::Update(Box::new(st)));
+                }
                 Ok("welcome") => app.dialogs.push(Dialog::Welcome),
                 // settings or settings:<section number>
                 Ok(v) if v.starts_with("settings") => {

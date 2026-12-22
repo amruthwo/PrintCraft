@@ -192,6 +192,29 @@ pub fn primary(ui: &mut egui::Ui, text: &str) -> Response {
     r
 }
 
+/// How wide a button with these words is (with an icon before them, or
+/// not), for leaving it room before it's drawn.
+pub fn button_width(ui: &egui::Ui, text: &str, bold: bool, icon: bool) -> f32 {
+    let size = egui::TextStyle::Button.resolve(ui.style()).size;
+    let font = if bold { egui::FontId::new(size, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(size) };
+    let words = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER).size().x);
+    let icon = if icon { 18.0 + ui.spacing().icon_spacing } else { 0.0 };
+    (words + icon + 2.0 * ui.spacing().button_padding.x + 2.0).ceil()
+}
+
+/// A row with something at its right end that needs `end_width`. What's on
+/// the left wraps before it gets there, so the two never overlap.
+pub fn row_with_end(ui: &mut egui::Ui, end_width: f32, left: impl FnOnce(&mut egui::Ui), end: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        let room = (ui.available_width() - end_width - 12.0).max(60.0);
+        ui.scope(|ui| {
+            ui.set_max_width(room);
+            left(ui);
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), end);
+    });
+}
+
 /// A quiet button: text only, with a gray wash on hover (Cancel, Skip).
 pub fn tertiary(ui: &mut egui::Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).frame_when_inactive(false).corner_radius(CornerRadius::same(18)).min_size(vec2(80.0, 36.0)))
@@ -335,7 +358,10 @@ pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> R
     }
     crate::icons::paint(ui.painter(), egui::Rect::from_center_size(pill.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0)), crate::icons::Icon::Search, pal.muted);
     let field = Rect::from_min_max(egui::pos2(pill.left() + 38.0, pill.top() + 4.0), egui::pos2(pill.right() - 14.0, pill.bottom() - 4.0));
-    let r = ui.put(field, egui::TextEdit::singleline(text).id(id).hint_text(hint).frame(egui::Frame::NONE).vertical_align(egui::Align::Center));
+    // In a Ui of its own: `ui.put` would move the row's cursor back inside
+    // the pill, and whatever comes next would overlap its end.
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(field).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
+    let r = inside.add(egui::TextEdit::singleline(text).id(id).hint_text(hint).frame(egui::Frame::NONE).vertical_align(egui::Align::Center));
     // the whole pill takes clicks into the field
     r.with_new_rect(pill)
 }
@@ -639,7 +665,13 @@ fn footer_row(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Option<
     let mut out = (false, false);
     ui.horizontal(|ui| {
         left(ui);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // At least as wide as its buttons: in a window too narrow for the
+        // whole bar they'd run over what's on the left. This way the
+        // window grows to fit instead.
+        let gap = ui.spacing().item_spacing.x;
+        let need = button_width(ui, main, true, false).max(96.0) + cancel.map_or(0.0, |c| button_width(ui, c, false, false).max(80.0) + gap);
+        let size = vec2(ui.available_width().max(need), 36.0);
+        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
             out.0 = ui.add_enabled_ui(main_enabled, |ui| primary(ui, main)).inner.clicked();
             if let Some(c) = cancel {
                 out.1 = tertiary(ui, c).clicked();

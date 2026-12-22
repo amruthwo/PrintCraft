@@ -331,7 +331,7 @@ pub fn chooser(ui: &mut egui::Ui, id: &str, title: &str, current: Rgba, settings
     }
     ui.add_space(8.0);
     ui.separator();
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let pending = match &out {
             Some(Picked::Color(c, _)) => *c,
             _ => current,

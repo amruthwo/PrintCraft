@@ -761,7 +761,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 }
                 crate::widgets::hint(ui, "You can also paste a picture now (Ctrl+V).");
                 ui.add_space(6.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::widgets::tertiary(ui, "Cancel").clicked() {
                         app.replace_target = None;
                         close = true;
@@ -1237,13 +1237,12 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     };
                     let Some(c) = app.settings.contacts.get_mut(i) else { return };
                     let mut changed = false;
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(if c.name.is_empty() { "New person" } else { c.name.as_str() }).size(20.0).bold());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::tertiary(ui, "Remove").clicked() {
-                                remove = Some(i);
-                            }
-                        });
+                    let end = crate::widgets::button_width(ui, "Remove", false, false).max(80.0);
+                    let name = RichText::new(if c.name.is_empty() { "New person" } else { c.name.as_str() }).size(20.0).bold();
+                    crate::widgets::row_with_end(ui, end, |ui| { ui.label(name); }, |ui| {
+                        if crate::widgets::tertiary(ui, "Remove").clicked() {
+                            remove = Some(i);
+                        }
                     });
                     ui.add_space(10.0);
                     egui::Grid::new("contact").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
@@ -1332,13 +1331,12 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     });
                 }
                 for c in list {
-                    ui.horizontal(|ui| {
+                    crate::widgets::row_with_end(ui, 90.0, |ui| {
                         let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 32.0), egui::Sense::hover());
                         crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(20.0, 20.0)), crate::icons::Icon::Calendar, ui.visuals().text_color());
                         ui.label(RichText::new(&c.name).bold());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(&c.birthday).color(ui.visuals().weak_text_color()));
-                        });
+                    }, |ui| {
+                        ui.label(RichText::new(&c.birthday).color(ui.visuals().weak_text_color()));
                     });
                 }
             });
@@ -1352,15 +1350,16 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 let mut rescan = false;
                 crate::widgets::card(ui, "Folders", "If the big .CDT files and their small index files (.ini, .IDT) are in different folders, add both.", |ui| {
                     for (i, f) in app.settings.content_folders.iter().enumerate() {
-                        ui.horizontal(|ui| {
+                        let end = crate::widgets::button_width(ui, "Remove", false, false).max(80.0);
+                        crate::widgets::row_with_end(ui, end, |ui| {
                             let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 30.0), egui::Sense::hover());
                             crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(18.0, 18.0)), crate::icons::Icon::Open, ui.visuals().text_color());
-                            ui.label(f.display().to_string());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if crate::widgets::tertiary(ui, "Remove").clicked() {
-                                    remove = Some(i);
-                                }
-                            });
+                            // a long path is cut short; pointing at it shows it all
+                            ui.add(egui::Label::new(f.display().to_string()).truncate());
+                        }, |ui| {
+                            if crate::widgets::tertiary(ui, "Remove").clicked() {
+                                remove = Some(i);
+                            }
                         });
                     }
                     ui.add_space(4.0);
@@ -1478,7 +1477,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(6.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::widgets::danger(ui, "Delete").clicked() {
                     match crate::library::delete(&path) {
                         Ok(()) => app.notify(format!("Deleted “{name}” from My Art."), ctx),
@@ -1528,9 +1527,11 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                     2 => "Find in My Art",
                     _ => "Find in the content packs",
                 };
+                // room for the buttons after it
+                let gap = ui.spacing().item_spacing.x;
                 let extra = match g.tab {
-                    1 => 236.0,
-                    2 => 250.0,
+                    1 => crate::widgets::button_width(ui, "Search Google Images", true, true) + gap,
+                    2 => crate::widgets::button_width(ui, "Open the Folder", false, true) + crate::widgets::button_width(ui, "Refresh", false, false).max(80.0) + 2.0 * gap,
                     _ => 0.0,
                 };
                 let r = crate::widgets::search(ui, &mut g.words, hint, (ui.available_width() - extra).max(160.0));

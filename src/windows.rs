@@ -237,19 +237,19 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                     let t = crate::theme::tones(app.settings.look);
                     egui::Frame::new().fill(t.button).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
                         ui.set_width(440.0);
-                        ui.horizontal(|ui| {
+                        let end = crate::widgets::button_width(ui, "Bring Back", false, false) + crate::widgets::button_width(ui, "Throw Away", false, false).max(80.0) + ui.spacing().item_spacing.x;
+                        crate::widgets::row_with_end(ui, end, |ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(name).bold());
                                 ui.label(RichText::new(doc.kind.label()).color(ui.visuals().weak_text_color()));
                             });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("Bring Back").clicked() {
-                                    restore = Some(k);
-                                }
-                                if crate::widgets::tertiary(ui, "Throw Away").clicked() {
-                                    discard = Some((k, *id));
-                                }
-                            });
+                        }, |ui| {
+                            if ui.button("Bring Back").clicked() {
+                                restore = Some(k);
+                            }
+                            if crate::widgets::tertiary(ui, "Throw Away").clicked() {
+                                discard = Some((k, *id));
+                            }
                         });
                     });
                     ui.add_space(6.0);

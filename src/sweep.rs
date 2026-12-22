@@ -48,6 +48,9 @@ struct Harness {
     ctx: egui::Context,
     time: f64,
     targets: Vec<Target>,
+    /// Every piece of text drawn, and where (cut to what shows).
+    texts: Vec<(String, Rect)>,
+    screen: egui::Vec2,
 }
 
 static PANIC: Mutex<Option<String>> = Mutex::new(None);
@@ -93,17 +96,21 @@ impl Harness {
         theme::set_accent(accent);
         theme::apply(&ctx, look);
         let shell = Shell { app, shot: Default::default(), icon: None, icon_dark: None, shown_look: Some(look), frames: 3 };
-        let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new() };
+        let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new(), texts: Vec::new(), screen: SCREEN };
         h.reset(None);
         h
     }
 
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 1.0 / 30.0;
-        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(self.time), events, focused: true, ..Default::default() };
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)), time: Some(self.time), events, focused: true, ..Default::default() };
         let ctx = self.ctx.clone();
         let shell = &mut self.shell;
         let mut out = ctx.run_ui(input, |ui| shell.draw(ui));
+        self.texts.clear();
+        for s in &out.shapes {
+            drawn_text(&s.shape, s.clip_rect, &mut self.texts);
+        }
         // No renderer to hand new textures to.
         out.textures_delta.clear();
         if let Some(u) = out.platform_output.accesskit_update.take() {
@@ -138,7 +145,13 @@ impl Harness {
         app.toast = None;
         app.modern_drawer = None;
         app.quit = false;
-        self.ctx.memory_mut(|m| *m = Default::default());
+        // Forget everything but the options: they hold the app's style, and
+        // without it the text is smaller than people see.
+        self.ctx.memory_mut(|m| {
+            let options = m.options.clone();
+            *m = Default::default();
+            m.options = options;
+        });
         self.ctx.options_mut(|o| o.zoom_with_keyboard = false);
         self.frames(3);
     }
@@ -207,6 +220,86 @@ fn other_windows() -> Vec<(&'static str, Maker)> {
         ("Choose a Shape", |_| Dialog::TextShape),
         ("Welcome", |_| Dialog::Welcome),
     ]
+}
+
+/// Windows with more to fit than usual: every step of updating, and long
+/// names and paths.
+fn crowded_windows() -> Vec<(&'static str, Maker)> {
+    use crate::update::{Asset, Install, Release, Stage, UpdateState};
+    fn update(stage: Stage) -> Dialog {
+        Dialog::Update(Box::new(UpdateState { stage, slot: None, install: Install::AppImage, save_first: true }))
+    }
+    fn release(assets: Vec<Asset>) -> Release {
+        Release { version: "10.20.30".into(), notes: "## New\n- One thing\n- Another thing".into(), page: String::new(), assets }
+    }
+    const LONG: &str = "A very long project name for the whole family reunion and birthday party in the summer of 2027";
+    vec![
+        ("Update: available", |_| {
+            let name = format!("printcraft-linux-{}.AppImage", crate::update::arch());
+            update(Stage::Available(release(vec![Asset { name, url: String::new(), size: 123_000_000, digest: None }])))
+        }),
+        ("Update: no package", |_| update(Stage::Available(release(Vec::new())))),
+        ("Update: up to date", |_| update(Stage::UpToDate)),
+        ("Update: ready", |_| update(Stage::Ready("x".into()))),
+        ("Update: done", |_| update(Stage::Done("The new version is in your Downloads folder.".into()))),
+        ("Update: failed", |_| update(Stage::Failed("Couldn't reach GitHub.".into()))),
+        ("Recover, long name", |a| Dialog::Recover(vec![(1, LONG.into(), a.doc.clone()), (2, "Card".into(), a.doc.clone())])),
+    ]
+}
+
+/// The text in a drawn shape, with where it shows on the screen.
+fn drawn_text(shape: &egui::Shape, clip: Rect, out: &mut Vec<(String, Rect)>) {
+    match shape {
+        egui::Shape::Vec(v) => v.iter().for_each(|s| drawn_text(s, clip, out)),
+        egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => {
+            // line by line, so a wrapped paragraph isn't one big box
+            for row in &t.galley.rows {
+                let r = row.rect().translate(t.pos.to_vec2()).intersect(clip);
+                if r.is_positive() {
+                    out.push((t.galley.text().chars().take(40).collect(), r));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Words over other words, or half over a button, among what's new on the
+/// screen since `before`.
+fn overlaps(h: &Harness, before: &(Vec<Target>, Vec<(String, Rect)>)) -> Vec<String> {
+    let texts: Vec<_> = h.texts.iter().filter(|t| !before.1.contains(t)).collect();
+    // Buttons whose words show: ones scrolled out of sight still report
+    // where they'd be, and don't count. Neither do scroll bars.
+    let targets: Vec<_> = h
+        .targets
+        .iter()
+        .filter(|t| !before.0.contains(t) && t.role != accesskit::Role::ScrollBar)
+        .filter(|t| texts.iter().any(|x| t.label.contains(x.0.as_str()) && t.rect.expand(2.0).contains_rect(x.1)))
+        .collect();
+    let mut out = Vec::new();
+    for (i, a) in texts.iter().enumerate() {
+        for b in &texts[i + 1..] {
+            let o = a.1.intersect(b.1);
+            if o.is_positive() && o.width() > 2.0 && o.height() > 4.0 {
+                out.push(format!("words \"{}\" and \"{}\" overlap", a.0, b.0));
+            }
+        }
+        for t in &targets {
+            let o = a.1.intersect(t.rect);
+            if o.is_positive() && o.width() > 2.0 && o.height() > 4.0 && !t.rect.expand(2.0).contains_rect(a.1) && !a.1.contains_rect(t.rect) {
+                out.push(format!("words \"{}\" run over {}", a.0, t.name()));
+            }
+        }
+    }
+    for (i, a) in targets.iter().enumerate() {
+        for b in &targets[i + 1..] {
+            let o = a.rect.intersect(b.rect);
+            if o.is_positive() && o.area() > 6.0 && !a.rect.contains_rect(b.rect) && !b.rect.contains_rect(a.rect) {
+                out.push(format!("{} and {} overlap", a.name(), b.name()));
+            }
+        }
+    }
+    out
 }
 
 /// What a sweep found besides crashes.
@@ -504,4 +597,72 @@ fn sweep_touch_up_and_zoom() {
     drag(&mut h, PointerButton::Secondary, &path);
     let (n, _, _) = photo(&h);
     assert_eq!(n, 1, "the right button shouldn't paint");
+}
+
+/// Every window, on a big and a small screen: nothing in it overlaps.
+/// Quick (no clicking), so run it after any change to a window.
+#[test]
+#[ignore]
+fn sweep_layout() {
+    let _lock = sandbox();
+    let mut f = Findings::default();
+    let mut windows = 0;
+    for screen in [SCREEN, vec2(1024.0, 700.0)] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        h.screen = screen;
+        let first = one_of_each(&h.shell.app).first().map(|k| k.1);
+        type Open = Box<dyn Fn(&mut Harness)>;
+        let mut all: Vec<(String, Open)> = Vec::new();
+        for (name, act) in every_act() {
+            all.push((name, Box::new(move |h| h.shell.app.run(act.clone(), &h.ctx.clone()))));
+        }
+        for (name, make) in other_windows().into_iter().chain(crowded_windows()) {
+            all.push((name.to_string(), Box::new(move |h| {
+                let d = make(&h.shell.app);
+                h.shell.app.dialogs.push(d);
+            })));
+        }
+        for (name, open) in all {
+            h.reset(first);
+            open(&mut h);
+            h.frames(3);
+            if h.open_count() == 0 {
+                continue;
+            }
+            // What's behind the window: the same screen without it.
+            let dialogs = std::mem::take(&mut h.shell.app.dialogs);
+            h.frames(2);
+            let before = (h.targets.clone(), h.texts.clone());
+            h.shell.app.dialogs = dialogs;
+            h.frames(6);
+            windows += 1;
+            if std::env::var("SWEEP_VERBOSE").is_ok() {
+                println!("{name} ({:.0} wide):", screen.x);
+                h.texts.iter().filter(|t| !before.1.contains(t)).for_each(|t| println!("  words {:?} {:?}", t.0, t.1));
+                h.targets.iter().filter(|t| !before.0.contains(t)).for_each(|t| println!("  {} {:?}", t.name(), t.rect));
+            }
+            for o in overlaps(&h, &before) {
+                f.notes.insert(format!("{name} ({:.0} wide): {o}", screen.x));
+            }
+        }
+    }
+    println!("{windows} windows looked at");
+    report(&f, "Layout");
+    assert!(f.notes.is_empty(), "{} overlaps", f.notes.len());
+}
+
+/// Whatever follows a search box in a row starts after its end.
+#[test]
+fn search_box_keeps_its_room() {
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, Look::Light);
+    let mut gap = 0.0;
+    let mut out = ctx.run_ui(RawInput::default(), |ui| {
+        ui.horizontal(|ui| {
+            let pill = crate::widgets::search(ui, &mut String::new(), "Find", 200.0).rect;
+            gap = ui.cursor().left() - pill.right();
+        });
+    });
+    out.textures_delta.clear();
+    assert!(gap >= 0.0, "the next control overlaps the search box by {} points", -gap);
 }
