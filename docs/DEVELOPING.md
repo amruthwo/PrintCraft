@@ -113,6 +113,8 @@ the window and quits. Switches (environment variables):
 |---|---|
 | `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish), `blends` (gradients and tables); otherwise a poster |
 | `PRINTCRAFT_LAYOUT` | `modern` |
+| `PRINTCRAFT_SIZE` | the window's size, such as `390x844` (phone-sized windows get the phone layout, `phone.rs`) |
+| `PRINTCRAFT_SHEET` | phone layout: opens the `add`, `text`, `photos`, `design` or `more` sheet |
 | `PRINTCRAFT_PAGES` | `legacy` (one page at a time) or `tiled` (side by side) |
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
@@ -147,6 +149,8 @@ app without a window (`src/sweep.rs`, a few minutes):
   windows cover it, in both layouts.
 - **tables**: click, type, Tab, Shift+click, merge, undo and drag a line,
   in both layouts.
+- **the phone layout**: at three phone sizes, every sheet opens and closes,
+  nothing overlaps, and adding and typing work.
 - **the Gradient window**: changes show on the page and undo in one step.
 - **Touch Up and zoom**: in the Photo Editor, a drag paints one touch-up
   (the right button doesn't), Ctrl + scroll zooms, and a right-button drag

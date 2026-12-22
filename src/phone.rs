@@ -1,0 +1,180 @@
+//! The phone layout, used whenever the window is phone-sized: the page
+//! fills the screen, with the project's name, undo and redo along the top
+//! and five big buttons along the bottom. Each opens a sheet that comes up
+//! from the bottom. The tools for what's selected float just above the
+//! buttons (canvas.rs, selection_bar).
+
+use eframe::egui::{self, Color32, RichText, Sense, Stroke, vec2};
+
+use crate::app::{Act, App};
+use crate::fonts::Bold as _;
+use crate::icons::{self, Icon};
+use crate::theme;
+
+/// Narrower or shorter than this (points) is a phone.
+const NARROW: f32 = 700.0;
+const SHORT: f32 = 480.0;
+
+pub fn fits(size: egui::Vec2) -> bool {
+    size.x < NARROW || size.y < SHORT
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    Add,
+    Text,
+    Photos,
+    Design,
+    More,
+}
+
+pub const BUTTONS: [(Sheet, &str, Icon); 5] = [
+    (Sheet::Add, "Add", Icon::Plus),
+    (Sheet::Text, "Text", Icon::Letter),
+    (Sheet::Photos, "Photos", Icon::Picture),
+    (Sheet::Design, "Design", Icon::Palette),
+    (Sheet::More, "More", Icon::Menu),
+];
+
+/// Along the top: the project's name (a menu), undo, redo and Print.
+pub fn top_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
+    let mut out = None;
+    let pal = theme::palette(app.settings.look);
+    ui.horizontal(|ui| {
+        ui.set_height(44.0);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        // the name gets what the four buttons leave
+        let room = (ui.available_width() - 4.0 * 48.0).max(80.0);
+        let (r, resp) = ui.allocate_exact_size(vec2(room, 44.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(r, 12.0, theme::tones(app.settings.look).button);
+        }
+        let name = app.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+        let mut job = egui::text::LayoutJob::simple_singleline(name.clone(), egui::FontId::new(16.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room - 40.0);
+        let g = ui.painter().layout_job(job);
+        let end = r.left() + 10.0 + g.size().x;
+        ui.painter().galley(egui::pos2(r.left() + 10.0, r.top() + 4.0), g, pal.text);
+        icons::paint(ui.painter(), egui::Rect::from_center_size(egui::pos2(end + 12.0, r.top() + 14.0), vec2(14.0, 14.0)), Icon::ChevronDown, pal.text);
+        let (dot, words) = if app.dirty { (Color32::from_rgb(0xE0, 0x9A, 0x1F), "Not saved") } else { (Color32::from_rgb(0x2E, 0xA0, 0x5A), "Saved") };
+        ui.painter().circle_filled(egui::pos2(r.left() + 14.0, r.bottom() - 10.0), 3.5, dot);
+        ui.painter().text(egui::pos2(r.left() + 23.0, r.bottom() - 10.0), egui::Align2::LEFT_CENTER, words, egui::FontId::proportional(12.5), pal.muted);
+        crate::widgets::named(&resp, egui::WidgetType::Button, None, &format!("{name}: project menu"));
+        egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_min_width(200.0);
+            crate::chrome::menus(ui, app, &mut out);
+        });
+        for (icon, tip, act) in [(Icon::Undo, "Undo", Act::Undo), (Icon::Redo, "Redo", Act::Redo), (Icon::Save, "Save", Act::Save), (Icon::Print, "Print", Act::Print)] {
+            if big_button(ui, icon, tip, app.enabled(&act)) {
+                out = Some(act);
+            }
+        }
+    });
+    out
+}
+
+/// An icon with room for a fingertip.
+fn big_button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), if enabled { Sense::click() } else { Sense::hover() });
+    let v = ui.visuals();
+    if enabled && resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(r, 14.0, v.widgets.active.weak_bg_fill);
+    }
+    let ink = if enabled { v.text_color() } else { v.weak_text_color().gamma_multiply(0.6) };
+    icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)), icon, ink);
+    crate::widgets::named(&resp, egui::WidgetType::Button, None, tip);
+    resp.clicked()
+}
+
+/// Along the bottom: five buttons, each opening its sheet.
+pub fn bottom_bar(ui: &mut egui::Ui, app: &mut App) {
+    let pal = theme::palette(app.settings.look);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let w = ui.available_width() / BUTTONS.len() as f32;
+        for (sheet, label, icon) in BUTTONS {
+            let on = app.sheet == Some(sheet);
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
+            let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 18.0), vec2(54.0, 32.0));
+            if on {
+                ui.painter().rect_filled(pill, 16.0, pal.text);
+            }
+            icons::paint(ui.painter(), egui::Rect::from_center_size(pill.center(), vec2(22.0, 22.0)), icon, if on { pal.panel } else { pal.text });
+            ui.painter().text(r.center_bottom() - vec2(0.0, 2.0), egui::Align2::CENTER_BOTTOM, label, egui::FontId::proportional(12.5), pal.text);
+            crate::widgets::named(&resp, egui::WidgetType::Button, Some(on), label);
+            if resp.clicked() {
+                app.commit_edit();
+                app.sheet = if on { None } else { Some(sheet) };
+            }
+        }
+    });
+}
+
+/// The open sheet, over the page and just above the bottom bar (`foot` is
+/// the bar's top edge). A tap outside puts it away.
+pub fn sheet(ctx: &egui::Context, app: &mut App, foot: f32) -> Option<Act> {
+    let sheet = app.sheet?;
+    let mut out = None;
+    let pal = theme::palette(app.settings.look);
+    let screen = ctx.content_rect();
+    let above = egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), foot));
+    let mut close = false;
+    egui::Area::new(egui::Id::new("phone-shade")).order(egui::Order::Middle).fixed_pos(above.min).show(ctx, |ui| {
+        let (r, resp) = ui.allocate_exact_size(above.size(), Sense::click());
+        ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(70));
+        close = resp.clicked();
+    });
+    let height = (above.height() * 0.62).max(above.height().min(260.0));
+    let area = egui::Area::new(egui::Id::new("phone-sheet")).order(egui::Order::Middle).fixed_pos(egui::pos2(above.left(), foot - height)).show(ctx, |ui| {
+        let corner = egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 };
+        egui::Frame::new().fill(pal.panel).corner_radius(corner).stroke(Stroke::new(1.0, theme::tones(app.settings.look).line)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_width(above.width() - 30.0);
+            ui.set_height(height - 22.0);
+            ui.horizontal(|ui| {
+                let name = BUTTONS.iter().find(|b| b.0 == sheet).map_or("", |b| b.1);
+                ui.label(RichText::new(name).size(20.0).bold());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close |= big_button(ui, Icon::Close, "Close", true));
+            });
+            if sheet == Sheet::Add {
+                out = add_things(ui);
+            } else {
+                let k = match sheet {
+                    Sheet::Text => 2,
+                    Sheet::Photos => 3,
+                    Sheet::Design => 0,
+                    _ => 8,
+                };
+                out = crate::modern::drawer_body(ui, app, k);
+            }
+        });
+    });
+    ctx.move_to_top(area.response.layer_id);
+    if out.is_some() || close {
+        app.sheet = None;
+    }
+    out
+}
+
+fn add_things(ui: &mut egui::Ui) -> Option<Act> {
+    let mut out = None;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for (icon, label, sub, act) in [
+            (Icon::TextBox, "Text box", "Words you can type", Act::TextBox),
+            (Icon::Letter, "Headline", "Big decorative title", Act::Headline),
+            (Icon::Picture, "Picture", "From this device", Act::PictureFromFile),
+            (Icon::Shapes, "Shape", "28 shapes, from stars to clouds", Act::MoreShapes),
+            (Icon::Table, "Table", "Rows and columns to type in", Act::InsertTable),
+            (Icon::Line, "Line", "A straight line", Act::Line),
+            (Icon::Border, "Border", "16 page borders you can adjust", Act::Borders),
+            (Icon::Flourish, "Flourish", "Swirls, dividers and vines", Act::Ornaments),
+            (Icon::Seal, "Seal", "An award seal", Act::Seal),
+            (Icon::Signature, "Signature", "Your name in handwriting", Act::Signature),
+            (Icon::New, "Page", "Another page or panel", Act::AddPanel),
+        ] {
+            if crate::modern::tile(ui, icon, theme::HUES[1], label, sub) {
+                out = Some(act);
+            }
+        }
+    });
+    out
+}

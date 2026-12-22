@@ -143,7 +143,7 @@ fn rail_item(ui: &mut egui::Ui, app: &App, label: &str, icon: Icon, on: bool, ti
 
 /// One choice in a drawer: a tinted square with its icon, then its name
 /// and what it does.
-fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &str, sub: &str) -> bool {
+pub(crate) fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &str, sub: &str) -> bool {
     let look = if ui.visuals().dark_mode { theme::Look::Dark } else { theme::Look::Light };
     let pal = theme::palette(look);
     let t = theme::tones(look);
@@ -162,9 +162,7 @@ fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &str, sub: &st
 }
 
 pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
-    let mut out = None;
     let Some(k) = app.modern_drawer else { return None };
-    let pal = theme::palette(app.settings.look);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new(RAIL[k].0).size(24.0).bold());
@@ -175,6 +173,12 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         });
     });
     ui.add_space(8.0);
+    drawer_body(ui, app, k)
+}
+
+/// What's in drawer `k` (see RAIL), without its title.
+pub fn drawer_body(ui: &mut egui::Ui, app: &mut App, k: usize) -> Option<Act> {
+    let mut out = None;
     if k == 3 {
         // Search straight from here: one step to Google Images.
         let r = crate::widgets::search(ui, &mut app.picture_words, "Find pictures online", ui.available_width());
@@ -183,7 +187,6 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         ui.add_space(10.0);
     }
-    let _ = pal;
     if k == 8 {
         // Everything, as in the Classic tool panel.
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -228,7 +231,7 @@ pub fn drawer(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         3 => {
             t(ui, "Google Images", "Find photos and clip art", Act::Gallery(1));
-            t(ui, "From my computer", "A picture file", Act::PictureFromFile);
+            t(ui, if app.phone { "From this device" } else { "From my computer" }, "A picture file", Act::PictureFromFile);
             t(ui, "Create with AI", "Describe it, get a picture", Act::AiPictures);
         }
         4 => {

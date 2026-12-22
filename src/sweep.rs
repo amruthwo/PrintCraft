@@ -146,6 +146,7 @@ impl Harness {
         app.drag = None;
         app.toast = None;
         app.modern_drawer = None;
+        app.sheet = None;
         app.quit = false;
         // Forget everything but the options: they hold the app's style, and
         // without it the text is smaller than people see.
@@ -348,6 +349,48 @@ fn sweep_table_typing() {
         h.frames(2);
         assert!((table(&h).xs(TABLE.w)[1] - 2.0).abs() < 0.03, "{:?}", table(&h).xs(TABLE.w));
         assert_eq!(h.shell.app.item(id).unwrap().frame.x, TABLE.x, "the table itself stays");
+    }
+}
+
+/// Phone-sized windows get the phone layout: every sheet opens from its
+/// button and closes with a tap outside, and nothing overlaps or hangs off.
+#[test]
+#[ignore]
+fn sweep_phone_layout() {
+    let _lock = sandbox();
+    for screen in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0)] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        h.screen = screen;
+        h.reset(None);
+        assert!(h.shell.app.phone);
+        let whole = Rect::from_min_size(Pos2::ZERO, screen);
+        let none = (Vec::new(), Vec::new());
+        assert_eq!(overlaps(&h, &none), Vec::<String>::new(), "{screen}");
+        for t in &h.targets {
+            assert!(whole.expand(1.0).contains_rect(t.rect) || t.label.is_empty(), "{screen}: {} hangs off at {:?}", t.name(), t.rect);
+        }
+        for (sheet, name, _) in crate::phone::BUTTONS {
+            let button = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("{screen}: no {name}")).rect.center();
+            h.click(button);
+            assert_eq!(h.shell.app.sheet, Some(sheet), "{screen}");
+            h.click(pos2(screen.x / 2.0, 20.0));
+            assert_eq!(h.shell.app.sheet, None, "{screen}: a tap outside closes {name}");
+        }
+        // A tool in a sheet runs and puts the sheet away.
+        let add = h.targets.iter().find(|t| t.label == "Add").unwrap().rect.center();
+        h.click(add);
+        let items = h.shell.app.page().items.len();
+        let body = h.ctx.memory(|m| m.area_rect(egui::Id::new("phone-sheet"))).unwrap();
+        h.click(body.left_top() + vec2(120.0, 85.0));
+        assert_eq!((h.shell.app.page().items.len(), h.shell.app.sheet), (items + 1, None), "{screen}: Text box adds one");
+        assert!(h.shell.app.editing.is_some());
+        let done = h.targets.iter().find(|t| t.label == "Done").unwrap_or_else(|| panic!("{screen}: no Done")).rect.center();
+        h.click(done);
+        assert!(h.shell.app.editing.is_none(), "{screen}: Done stops typing");
+        // Back to a big window, back to the usual layout.
+        h.screen = SCREEN;
+        h.frames(2);
+        assert!(!h.shell.app.phone);
     }
 }
 

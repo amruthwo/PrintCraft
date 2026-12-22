@@ -244,6 +244,10 @@ pub struct App {
     pub confirm_close: bool,
     pub font_previews: HashMap<String, Option<egui::TextureHandle>>,
     pub modern_drawer: Option<usize>,
+    /// The window is phone-sized: the phone layout shows (phone.rs).
+    pub phone: bool,
+    /// The phone layout's open sheet.
+    pub sheet: Option<crate::phone::Sheet>,
     /// Selected letters (start, end) in the text being edited.
     pub edit_sel: Option<(usize, usize)>,
     /// The table cell being typed in (`editing` holds the table's id).
@@ -351,6 +355,8 @@ impl App {
             confirm_close: false,
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
+            phone: false,
+            sheet: std::env::var("PRINTCRAFT_SHEET").ok().and_then(|v| crate::phone::BUTTONS.iter().find(|b| b.1.eq_ignore_ascii_case(&v)).map(|b| b.0)),
             edit_sel: None,
             edit_cell: None,
             cell_pick: None,

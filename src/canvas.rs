@@ -309,7 +309,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let ctx = ui.ctx().clone();
     let pal = theme::palette(app.settings.look);
     let full = ui.available_rect_before_wrap();
-    let ruler = if app.settings.show_rulers { RULER } else { 0.0 };
+    let ruler = if app.settings.show_rulers && !app.phone { RULER } else { 0.0 };
     let area = Rect::from_min_max(full.min + vec2(ruler, ruler), full.max);
     ui.painter().rect_filled(full, 0.0, pal.workspace);
     app.panel = app.panel.min(app.doc.panels.len() - 1);
@@ -320,7 +320,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         let label = if legacy { 0.0 } else { LABEL_H };
         let (w, h) = (area.width(), area.height());
         let n = app.doc.panels.len();
-        let one = ((w - 60.0) / (pw * SCREEN_PPI)).min((h - 60.0 - label) / (ph * SCREEN_PPI));
+        // a phone has no room to spare around the page
+        let edge = if app.phone { 20.0 } else { 60.0 };
+        let one = ((w - edge) / (pw * SCREEN_PPI)).min((h - 60.0 - label) / (ph * SCREEN_PPI));
         let s = if legacy || n == 1 {
             one
         } else if app.settings.tile_pages {
@@ -335,7 +337,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 .max(one * 0.25)
         } else {
             // One page, with the top of the next one peeking out below.
-            ((w - 60.0) / (pw * SCREEN_PPI)).min((h - 2.0 * LABEL_H - PAGE_GAP - 70.0) / (ph * SCREEN_PPI))
+            ((w - edge) / (pw * SCREEN_PPI)).min((h - 2.0 * LABEL_H - PAGE_GAP - 70.0) / (ph * SCREEN_PPI))
         };
         app.zoom = s.clamp(0.05, 6.0);
         app.pan = Vec2::ZERO;
@@ -557,7 +559,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
 
     // Rulers, measured from the page being worked on, and their guidelines.
-    if app.settings.show_rulers {
+    if app.settings.show_rulers && !app.phone {
         let at = resp.hover_pos();
         rulers(ui, full, &view, app, &pal, page_rect, at);
         if let Some(a) = guide_rulers(ui, app, full, &view, &pal) {
@@ -854,8 +856,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 *t = text;
             }
             let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-            // Only clicks on the page area end editing, so the toolbar can be used.
-            let clicked_away = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| area.contains(p) && !r.contains(p));
+            // Only clicks on the page area end editing, so the toolbar (and
+            // bars and menus floating over the page) can be used.
+            let clicked_away = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| area.contains(p) && !r.contains(p)) && resp.contains_pointer();
             if escape && cell.is_some() {
                 // The table stays selected, so the cell can be dressed up;
                 // Esc again lets go of it.
@@ -871,12 +874,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
     }
     if app.settings.modern
+        && !app.phone
         && let Some(a) = modern_overlays(ui, app, area)
     {
         out = Some(a);
     }
     // last, so it sits above the floating cards
-    if let Some(a) = selection_bar(ui, app, &view, area) {
+    let tools = if app.phone { phone_tools(ui, app, area) } else { selection_bar(ui, app, &view, area) };
+    if let Some(a) = tools {
         out = Some(a);
     }
     pin_overlays(ui.ctx());
@@ -1094,62 +1099,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
         let t = theme::tones(app.settings.look);
         overlay("selection-bar").pivot(pivot).fixed_pos(at).show(&ctx, |ui| {
             egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(8, 6)).shadow(egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 110 }) }).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    use crate::widgets::{self as w, Face};
-                    let one = app.selected.len() == 1;
-                    match (&first.content, one) {
-                        (Content::Text { .. } | Content::Headline { .. } | Content::Table(_), true) => {
-                            let look = app.shown_look().unwrap_or_default();
-                            crate::chrome::font_picker(ui, app, &look.family, 160.0);
-                            crate::chrome::size_box(ui, app, look.size);
-                            if w::toggle(ui, Face::Text(RichText::new("B").bold()), look.bold, "Bold (Ctrl+B)").clicked() {
-                                out = Some(Act::Bold);
-                            }
-                            if w::toggle(ui, Face::Text(RichText::new("I").italics()), look.italic, "Italic (Ctrl+I)").clicked() {
-                                out = Some(Act::Italic);
-                            }
-                            if w::toggle(ui, Face::Text(RichText::new("U").underline()), look.underline, "Underline (Ctrl+U)").clicked() {
-                                out = Some(Act::Underline);
-                            }
-                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
-                            if matches!(first.content, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
-                                out = Some(Act::Headline);
-                            }
-                            if first.table().is_some() {
-                                crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
-                                let b = ui.button("Table").on_hover_text("Rows, columns, merging, lines and looks");
-                                egui::Popup::from_toggle_button_response(&b).show(|ui| crate::table::menu(ui, app, &mut out));
-                            }
-                        }
-                        (Content::Picture { .. }, true) => {
-                            if ui.button("Edit photo").on_hover_text("Crop, color, brightness, cut-outs").clicked() {
-                                out = Some(Act::Photo(0));
-                            }
-                            if ui.button("Replace").on_hover_text("Swap in another picture, keeping its place and size").clicked() {
-                                out = Some(Act::ReplacePicture);
-                            }
-                            crate::chrome::tint_button(ui, app);
-                        }
-                        _ => {
-                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
-                            crate::chrome::color_button(ui, app, crate::chrome::Ink::Line);
-                            crate::chrome::line_button(ui, app);
-                            crate::chrome::tint_button(ui, app);
-                        }
-                    }
-                    let fx = ui.button("Effects").on_hover_text("Shadow, glow, frames and gradients");
-                    egui::Popup::from_toggle_button_response(&fx).show(|ui| {
-                        for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame), ("Gradient...", Act::Gradient)] {
-                            if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
-                                out = Some(a);
-                                ui.close();
-                            }
-                        }
-                    });
-                    let more = w::round_text_button(ui, "•••").on_hover_text("More: copy, duplicate, arrange, flip, layers, lock…");
-                    egui::Popup::from_toggle_button_response(&more).show(|ui| item_menu(ui, app, &mut out));
-                });
+                ui.horizontal(|ui| bar_controls(ui, app, &first, &mut out));
             });
         });
         return out;
@@ -1212,6 +1162,108 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
             });
         });
     });
+    out
+}
+
+/// The white bar's controls, to suit what's selected.
+fn bar_controls(ui: &mut egui::Ui, app: &mut App, first: &Item, out: &mut Option<Act>) {
+    ui.spacing_mut().item_spacing.x = 6.0;
+    use crate::widgets::{self as w, Face};
+    let one = app.selected.len() == 1;
+    match (&first.content, one) {
+        (Content::Text { .. } | Content::Headline { .. } | Content::Table(_), true) => {
+            let look = app.shown_look().unwrap_or_default();
+            crate::chrome::font_picker(ui, app, &look.family, 160.0);
+            crate::chrome::size_box(ui, app, look.size);
+            if w::toggle(ui, Face::Text(RichText::new("B").bold()), look.bold, "Bold (Ctrl+B)").clicked() {
+                *out = Some(Act::Bold);
+            }
+            if w::toggle(ui, Face::Text(RichText::new("I").italics()), look.italic, "Italic (Ctrl+I)").clicked() {
+                *out = Some(Act::Italic);
+            }
+            if w::toggle(ui, Face::Text(RichText::new("U").underline()), look.underline, "Underline (Ctrl+U)").clicked() {
+                *out = Some(Act::Underline);
+            }
+            crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
+            if matches!(first.content, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
+                *out = Some(Act::Headline);
+            }
+            if first.table().is_some() {
+                crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
+                let b = ui.button("Table").on_hover_text("Rows, columns, merging, lines and looks");
+                egui::Popup::from_toggle_button_response(&b).show(|ui| crate::table::menu(ui, app, out));
+            }
+        }
+        (Content::Picture { .. }, true) => {
+            if ui.button("Edit photo").on_hover_text("Crop, color, brightness, cut-outs").clicked() {
+                *out = Some(Act::Photo(0));
+            }
+            if ui.button("Replace").on_hover_text("Swap in another picture, keeping its place and size").clicked() {
+                *out = Some(Act::ReplacePicture);
+            }
+            crate::chrome::tint_button(ui, app);
+        }
+        _ => {
+            crate::chrome::color_button(ui, app, crate::chrome::Ink::Fill);
+            crate::chrome::color_button(ui, app, crate::chrome::Ink::Line);
+            crate::chrome::line_button(ui, app);
+            crate::chrome::tint_button(ui, app);
+        }
+    }
+    let fx = ui.button("Effects").on_hover_text("Shadow, glow, frames and gradients");
+    egui::Popup::from_toggle_button_response(&fx).show(|ui| {
+        for (l, a) in [("Drop Shadow...", Act::Shadow), ("Glow...", Act::Glow), ("Frame...", Act::Frame), ("Gradient...", Act::Gradient)] {
+            if ui.add_enabled(app.enabled(&a), egui::Button::new(l).frame(false)).clicked() {
+                *out = Some(a);
+                ui.close();
+            }
+        }
+    });
+    let more = w::round_text_button(ui, "•••").on_hover_text("More: copy, duplicate, arrange, flip, layers, lock…");
+    egui::Popup::from_toggle_button_response(&more).show(|ui| item_menu(ui, app, out));
+}
+
+/// The phone layout's tools for what's selected: one row just above the
+/// bottom buttons that slides sideways. While typing, it starts with Done.
+fn phone_tools(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> {
+    let ctx = ui.ctx().clone();
+    if app.drag.is_some() || app.sheet.is_some() {
+        return None;
+    }
+    let typing = app.editing.as_ref().and_then(|(id, _)| app.item(*id)).cloned();
+    let first = typing.clone().or(app.first_selected().cloned())?;
+    let pal = theme::palette(app.settings.look);
+    let t = theme::tones(app.settings.look);
+    let mut out = None;
+    let mut done = false;
+    overlay("selection-bar").pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(area.center_bottom() - vec2(0.0, 8.0)).show(&ctx, |ui| {
+        egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            egui::ScrollArea::horizontal().max_width(area.width() - 36.0).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if typing.is_some() {
+                        done = crate::widgets::primary(ui, "Done").clicked();
+                    } else if let (Content::Text { text, .. }, 1) = (&first.content, app.selected.len()) {
+                        if ui.button("Edit text").clicked() {
+                            app.checkpoint();
+                            app.editing = Some((first.id, text.clone()));
+                            app.edit_sel = None;
+                        }
+                    }
+                    bar_controls(ui, app, &first, &mut out);
+                    if typing.is_none() {
+                        for (words, act) in [("Copy", Act::Duplicate), ("Delete", Act::Delete)] {
+                            if ui.button(words).clicked() {
+                                out = Some(act);
+                            }
+                        }
+                    }
+                });
+            });
+        });
+    });
+    if done {
+        app.commit_edit();
+    }
     out
 }
 

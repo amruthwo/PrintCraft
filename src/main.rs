@@ -21,6 +21,7 @@ mod ai;
 mod windows;
 mod widgets;
 mod modern;
+mod phone;
 mod cli;
 mod chrome;
 mod dialogs;
@@ -177,6 +178,10 @@ fn main() -> eframe::Result {
     gfx::configure(&mut options, graphics);
     if screenshot.is_some() {
         options.viewport = options.viewport.with_active(false);
+        // PRINTCRAFT_SIZE=390x844 pictures a phone-sized window.
+        if let Some((w, h)) = std::env::var("PRINTCRAFT_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
+            options.viewport = options.viewport.with_min_inner_size([w, h]).with_inner_size([w, h]);
+        }
         #[cfg(target_os = "windows")]
         {
             options.viewport = options.viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
@@ -665,7 +670,23 @@ impl Shell {
         let pal = theme::palette(app.settings.look);
         let bar = |m: (i8, i8)| egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(m.0, m.1));
 
-        if app.settings.modern {
+        // A phone-sized window gets the phone layout, whichever is chosen.
+        let phone = phone::fits(ctx.content_rect().size());
+        if phone != app.phone {
+            app.phone = phone;
+            app.fit_pending = true;
+            app.modern_drawer = None;
+            if !phone {
+                app.sheet = None;
+            }
+        }
+        let mut foot = 0.0;
+        if phone {
+            egui::Panel::top("titlebar").frame(bar((8, 4))).show(ui, |ui| {
+                acts.extend(phone::top_bar(ui, app));
+            });
+            foot = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| phone::bottom_bar(ui, app)).response.rect.top();
+        } else if app.settings.modern {
             // One bar across the top; formatting floats over the selection.
             egui::Panel::top("titlebar").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 0, top: 4, bottom: 4 })).show(ui, |ui| {
                 acts.extend(modern::top_bar(ui, app, icon.as_ref()));
@@ -680,12 +701,14 @@ impl Shell {
                 acts.extend(chrome::text_bar(ui, app));
             });
         }
-        if !app.settings.modern {
+        if !app.settings.modern && !phone {
             egui::Panel::bottom("status").frame(bar((12, 6))).show(ui, |ui| {
                 acts.extend(chrome::status_bar(ui, app));
             });
         }
-        if app.settings.modern {
+        if phone {
+            // no side panels: the page gets the whole width
+        } else if app.settings.modern {
             egui::Panel::left("rail").resizable(false).exact_size(86.0).frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(7, 8))).show(ui, |ui| {
                 acts.extend(modern::rail(ui, app));
             });
@@ -700,7 +723,7 @@ impl Shell {
             });
         }
         // Modern shows the tabs only when more than one project is open.
-        if !app.settings.modern || app.tab_views().len() > 1 {
+        if (!app.settings.modern && !phone) || app.tab_views().len() > 1 {
         egui::Panel::top("tabs").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 })).show(ui, |ui| {
             acts.extend(chrome::tab_bar(ui, app));
         });
@@ -715,6 +738,9 @@ impl Shell {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(pal.workspace)).show(ui, |ui| {
             acts.extend(canvas::show(ui, app));
         });
+        if phone {
+            acts.extend(phone::sheet(&ctx, app, foot));
+        }
         acts.extend(dialogs::show_all(&ctx, app));
 
         if app.toast_until_click && ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.time) > 1.0 {
