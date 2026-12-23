@@ -156,7 +156,11 @@ pub(crate) fn tile(ui: &mut egui::Ui, icon: Icon, hue: egui::Color32, label: &st
     ui.painter().rect_filled(sq, 12.0, fill);
     icons::paint(ui.painter(), sq.shrink(10.0), icon, ink);
     ui.painter().text(r.left_top() + vec2(62.0, 11.0), egui::Align2::LEFT_TOP, label, egui::FontId::new(15.0, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), pal.text);
-    ui.painter().text(r.left_top() + vec2(62.0, 31.0), egui::Align2::LEFT_TOP, sub, egui::FontId::proportional(13.0), pal.muted);
+    // a long description ends in "…" at the tile's edge
+    let mut job = egui::text::LayoutJob::simple_singleline(sub.to_string(), egui::FontId::proportional(13.0), pal.muted);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 70.0);
+    let g = ui.painter().layout_job(job);
+    ui.painter().galley(r.left_top() + vec2(62.0, 31.0), g, pal.muted);
     ui.add_space(2.0);
     resp.clicked()
 }

@@ -614,7 +614,7 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
 }
 
 /// Which color a toolbar color button sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
     /// The inside of shapes, boxes and seals (a headline's second color).
     Fill,

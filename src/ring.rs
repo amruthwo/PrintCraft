@@ -7,12 +7,14 @@ use eframe::egui::{self, Color32, Pos2, Stroke, Vec2, vec2};
 
 use crate::app::{Act, App};
 use crate::icons::{self, Icon};
-use crate::model::{Align, Content};
+use crate::chrome::Ink;
+use crate::model::{Align, Content, Rgba};
+use crate::phone_tools::Tool;
 use crate::theme;
 
-const HOLE: f32 = 38.0;
-const INNER: f32 = 106.0;
-const OUTER: f32 = 170.0;
+const HOLE: f32 = 40.0;
+const INNER: f32 = 112.0;
+const OUTER: f32 = 174.0;
 /// How far a finger must slide before letting go chooses something.
 const SLIDE: f32 = 16.0;
 
@@ -32,6 +34,9 @@ pub struct Ring {
 pub enum Does {
     Act(Act),
     Edit,
+    Paint(Ink, Rgba),
+    /// Open a panel at the bottom.
+    Tool(Tool),
     Ring(Vec<Choice>),
 }
 
@@ -53,8 +58,10 @@ pub fn choices(app: &App) -> Vec<Choice> {
         return vec![
             act(Icon::Paste, "Paste", Act::Paste),
             act(Icon::TextBox, "Text", Act::TextBox),
+            act(Icon::Letter, "Headline", Act::Headline),
             act(Icon::Picture, "Picture", Act::PictureFromFile),
             act(Icon::Shapes, "Shape", Act::MoreShapes),
+            act(Icon::Table, "Table", Act::InsertTable),
             act(Icon::Palette, "Page color", Act::BackgroundColor),
             act(Icon::Group, "Select all", Act::SelectAll),
         ];
@@ -77,7 +84,27 @@ pub fn choices(app: &App) -> Vec<Choice> {
             _ => act(Icon::Lock, if first.locked { "Unlock" } else { "Lock" }, Act::Lock),
         }
     };
-    vec![act(Icon::Copy, "Duplicate", Act::Duplicate), layers, line_up, effects, act(Icon::Trash, "Delete", Act::Delete), last]
+    let paint = if matches!(first.content, Content::Picture { .. }) && app.selected.len() == 1 {
+        act(Icon::Replace, "Replace", Act::ReplacePicture)
+    } else {
+        // the colors used lately, then some to start with
+        let ink = crate::phone_tools::inks(app)[0];
+        let mut colors: Vec<Rgba> = Vec::new();
+        for c in app.settings.recent_colors.iter().copied().chain(["#000000", "#d1495b", "#f2b631", "#2a9d8f", "#2f8fd8"].map(Rgba::hex)) {
+            if colors.len() < 5 && !c.is_clear() && !colors.contains(&c) {
+                colors.push(c);
+            }
+        }
+        let mut list: Vec<Choice> = colors.into_iter().map(|c| Choice { icon: Icon::Drop, word: "", does: Does::Paint(ink, c) }).collect();
+        list.push(Choice { icon: Icon::More, word: "More", does: Does::Tool(Tool::Color) });
+        ring(Icon::Palette, "Color", list)
+    };
+    let turn = if app.selected.len() > 1 {
+        ring(Icon::Grid, "Space", vec![act(Icon::AlignMiddle, "Down", Act::Distribute(false)), act(Icon::AlignCenter, "Across", Act::Distribute(true))])
+    } else {
+        ring(Icon::TurnRight, "Turn", vec![act(Icon::TurnRight, "Right", Act::Rotate(90.0)), act(Icon::TurnLeft, "Left", Act::Rotate(-90.0)), act(Icon::Resize, "Flip over", Act::FlipV), act(Icon::Resize, "Mirror", Act::FlipH)])
+    };
+    vec![act(Icon::Copy, "Duplicate", Act::Duplicate), layers, line_up, paint, effects, turn, act(Icon::Trash, "Delete", Act::Delete), last]
 }
 
 /// Directions run clockwise from straight up, in turns (0 to 1).
@@ -182,6 +209,15 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Act> {
     match chosen? {
         Does::Act(a) => Some(a),
         Does::Edit => crate::phone_tools::edit(app),
+        Does::Paint(ink, c) => {
+            crate::chrome::apply_color(app, ink, c);
+            app.settings.remember_color(c);
+            None
+        }
+        Does::Tool(t) => {
+            app.tool = Some(t);
+            None
+        }
         Does::Ring(_) => None,
     }
 }
@@ -206,8 +242,12 @@ fn paint(ctx: &egui::Context, app: &App, ring: &Ring, list: &[Choice], under: Op
             let ink = if on && strong { pal.accent_text } else if on { pal.panel } else if can { pal.text } else { pal.muted.gamma_multiply(0.6) };
             wedge(p, ring.center, mid - wide / 2.0, mid + wide / 2.0, r0, r1, fill, Stroke::new(1.5, t.line));
             let at = ring.center + toward(mid) * (r0 + r1) / 2.0;
+            if let Does::Paint(_, color) = c.does {
+                p.circle(at, if on { 19.0 } else { 16.0 }, crate::colors::c32(color), Stroke::new(if on { 3.0 } else { 1.5 }, if on { pal.accent_text } else { t.edge }));
+                return;
+            }
             icons::paint(p, egui::Rect::from_center_size(at - vec2(0.0, 9.0), vec2(20.0, 20.0)), c.icon, ink);
-            p.text(at + vec2(0.0, 10.0), egui::Align2::CENTER_CENTER, c.word, egui::FontId::proportional(12.0), ink);
+            p.text(at + vec2(0.0, 10.0), egui::Align2::CENTER_CENTER, c.word, egui::FontId::proportional(11.5), ink);
         };
         for (k, c) in list.iter().enumerate() {
             let on = ring.open == Some(k) || under == Some((k, None));

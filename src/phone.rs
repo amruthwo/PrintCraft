@@ -105,6 +105,10 @@ pub fn bottom_bar(ui: &mut egui::Ui, app: &mut App) {
             if resp.clicked() {
                 app.commit_edit();
                 app.sheet = if on { None } else { Some(sheet) };
+                ui.ctx().data_mut(|d| {
+                    d.remove::<usize>(egui::Id::new(MORE));
+                    d.remove::<String>(egui::Id::new(MORE));
+                });
             }
         }
     });
@@ -137,12 +141,13 @@ pub fn sheet(ctx: &egui::Context, app: &mut App, foot: f32) -> Option<Act> {
             });
             if sheet == Sheet::Add {
                 out = add_things(ui);
+            } else if sheet == Sheet::More {
+                out = more(ui, app);
             } else {
                 let k = match sheet {
                     Sheet::Text => 2,
                     Sheet::Photos => 3,
-                    Sheet::Design => 0,
-                    _ => 8,
+                    _ => 0,
                 };
                 out = crate::modern::drawer_body(ui, app, k);
             }
@@ -152,6 +157,84 @@ pub fn sheet(ctx: &egui::Context, app: &mut App, foot: f32) -> Option<Act> {
     if out.is_some() || close {
         app.sheet = None;
     }
+    out
+}
+
+/// Where the More sheet keeps its open subject and the words searched for.
+const MORE: &str = "phone-more";
+
+/// Every tool, by subject: tiles first, then that subject's tools. Or type
+/// to find one.
+fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
+    let mut out = None;
+    let key = egui::Id::new(MORE);
+    let mut words: String = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
+    crate::widgets::search(ui, &mut words, "Find a tool", ui.available_width());
+    ui.ctx().data_mut(|d| d.insert_temp(key, words.clone()));
+    ui.add_space(8.0);
+    let mut subjects = crate::chrome::sections();
+    subjects.push(crate::chrome::Section {
+        title: "Settings & Help",
+        icon: Icon::Settings,
+        tools: vec![
+            ("Settings", Act::Settings, "Saving, snapping, margins and more"),
+            ("Dark or light", Act::ToggleLook, "Change how PrintCraft looks"),
+            ("Show the whole page", Act::Fit, "Fit the page to the screen"),
+            ("Guidelines", Act::ToggleGuides, "Show or hide the lines things snap to"),
+            ("Help", Act::HelpTopics, "How to do things"),
+            ("About PrintCraft", Act::About, "Version and thanks"),
+        ],
+    });
+    // One tool on a line; when it can't be used yet, what to do first.
+    let line = |ui: &mut egui::Ui, app: &App, hue: usize, label: &str, tip: &str, act: &Act| {
+        let why = app.why_disabled(act);
+        ui.add_enabled_ui(why.is_none(), |ui| crate::modern::tile(ui, crate::chrome::tool_icon(label), theme::HUES[hue % 5], label.trim_end_matches("..."), why.unwrap_or(tip))).inner
+    };
+    let find = words.trim().to_lowercase();
+    if !find.is_empty() {
+        egui::ScrollArea::vertical().id_salt("phone-find").auto_shrink([false, false]).show(ui, |ui| {
+            let mut any = false;
+            for (k, s) in subjects.iter().enumerate() {
+                for (label, act, tip) in &s.tools {
+                    let all = format!("{label} {tip} {}", s.title).to_lowercase();
+                    if find.split_whitespace().all(|w| all.contains(w)) {
+                        any = true;
+                        if line(ui, app, k, label, tip, act) {
+                            out = Some(act.clone());
+                        }
+                    }
+                }
+            }
+            if !any {
+                crate::widgets::hint(ui, "No tool has those words. Try another, like \u{201c}shadow\u{201d} or \u{201c}envelope\u{201d}.");
+            }
+        });
+        return out;
+    }
+    let open: Option<usize> = ui.ctx().data(|d| d.get_temp(key));
+    let Some((k, s)) = open.and_then(|k| Some((k, subjects.get(k)?))) else {
+        egui::ScrollArea::vertical().id_salt("phone-subjects").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let list: Vec<_> = subjects.iter().map(|s| (Some(s.icon), s.title, true, false)).collect();
+            if let Some(k) = crate::phone_tools::cells(ui, app, 3, &list) {
+                ui.ctx().data_mut(|d| d.insert_temp(key, k));
+            }
+        });
+        return None;
+    };
+    ui.horizontal(|ui| {
+        if big_button(ui, Icon::ChevronLeft, "Back", true) {
+            ui.ctx().data_mut(|d| d.remove::<usize>(key));
+        }
+        ui.label(RichText::new(s.title).size(17.0).bold());
+    });
+    egui::ScrollArea::vertical().id_salt(("phone-subject", k)).auto_shrink([false, false]).show(ui, |ui| {
+        for (label, act, tip) in &s.tools {
+            if line(ui, app, k, label, tip, act) {
+                out = Some(act.clone());
+            }
+        }
+    });
     out
 }
 

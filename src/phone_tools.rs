@@ -55,7 +55,7 @@ impl Tool {
             Tool::Effects => 126.0,
             Tool::Table => 330.0,
             Tool::Arrange => 270.0,
-            Tool::More => 360.0,
+            Tool::More => 400.0,
         }
     }
 }
@@ -198,7 +198,7 @@ pub fn bar(ui: &mut egui::Ui, app: &mut App, list: &[Button]) -> Option<Act> {
 }
 
 /// The colors that can be changed on what's selected, the main one first.
-fn inks(app: &App) -> Vec<Ink> {
+pub fn inks(app: &App) -> Vec<Ink> {
     match app.first_selected().map(|i| &i.content) {
         Some(Content::Text { .. }) if app.editing.is_some() => vec![Ink::Text],
         Some(Content::Text { .. } | Content::Headline { .. }) => vec![Ink::Text, Ink::Fill, Ink::Line],
@@ -211,7 +211,8 @@ fn inks(app: &App) -> Vec<Ink> {
 /// How tall the open panel is: what it wants, but never more than leaves
 /// the page half of `room`.
 pub fn panel_height(tool: Tool, room: f32) -> f32 {
-    tool.height().min(room * 0.52).max(120.0)
+    let most = if tool == Tool::More { 0.58 } else { 0.52 };
+    tool.height().min(room * most).max(120.0)
 }
 
 /// The open tool's panel.
@@ -258,15 +259,25 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App, tool: Tool) -> Option<Act> {
 
 /// Big buttons in even rows, `per` to a row.
 fn tiles(ui: &mut egui::Ui, app: &App, per: usize, list: &[(Option<Icon>, &str, Act, bool)], out: &mut Option<Act>) {
+    let cells_: Vec<_> = list.iter().map(|(i, w, a, on)| (*i, *w, app.enabled(a), *on)).collect();
+    if let Some(k) = cells(ui, app, per, &cells_) {
+        *out = Some(list[k].2.clone());
+    }
+}
+
+/// The buttons themselves: (icon, words, can be used, is on). Returns the
+/// one tapped.
+pub fn cells(ui: &mut egui::Ui, app: &App, per: usize, list: &[(Option<Icon>, &str, bool, bool)]) -> Option<usize> {
+    let mut out = None;
     let pal = theme::palette(app.settings.look);
     let t = theme::tones(app.settings.look);
     let gap = 8.0;
     let w = ((ui.available_width() - gap * (per - 1) as f32) / per as f32).floor();
-    for row in list.chunks(per) {
+    for (n, row) in list.chunks(per).enumerate() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (icon, words, act, on) in row {
-                let can = app.enabled(act);
+            for (k, (icon, words, can, on)) in row.iter().enumerate() {
+                let can = *can;
                 let (r, resp) = ui.allocate_exact_size(vec2(w, if icon.is_some() { 60.0 } else { 44.0 }), if can { Sense::click() } else { Sense::hover() });
                 let fill = if *on { pal.text } else if can && resp.is_pointer_button_down_on() { t.button_hover } else { t.button };
                 ui.painter().rect_filled(r, 14.0, fill);
@@ -280,11 +291,12 @@ fn tiles(ui: &mut egui::Ui, app: &App, per: usize, list: &[(Option<Icon>, &str, 
                 }
                 crate::widgets::named(&resp, egui::WidgetType::Button, Some(*on), words);
                 if resp.clicked() {
-                    *out = Some(act.clone());
+                    out = Some(n * per + k);
                 }
             }
         });
     }
+    out
 }
 
 fn heading(ui: &mut egui::Ui, words: &str) {
@@ -471,7 +483,8 @@ fn arrange(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     tiles(ui, app, 4, &[(Some(Icon::TurnLeft), "Turn left", Act::Rotate(-90.0), false), (Some(Icon::TurnRight), "Turn right", Act::Rotate(90.0), false), (Some(Icon::Resize), "Flip across", Act::FlipH, false), (Some(Icon::Resize), "Flip over", Act::FlipV, false)], out);
 }
 
-/// Everything else, so nothing on the computer's menus is missing here.
+/// Everything else for what's selected, short enough to see at once: the
+/// bigger subjects open panels of their own.
 fn more(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     let locked = app.first_selected().is_some_and(|i| i.locked);
     let i = |icon, words, act| (Some(icon), words, act, false);
@@ -505,13 +518,18 @@ fn more(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     if app.enabled(&Act::Ungroup) {
         tiles(ui, app, 1, &[i(Icon::Ungroup, "Ungroup", Act::Ungroup)], out);
     }
-    ui.add_space(4.0);
-    crate::chrome::tint_body(ui, app);
-    if app.first_selected().is_some_and(crate::chrome::has_line) {
-        heading(ui, "Lines");
-        crate::chrome::line_body(ui, app);
+    // The tools that didn't fit in the row.
+    let row = buttons(app).unwrap_or_default();
+    let line = app.first_selected().is_some_and(crate::chrome::has_line);
+    let rest: Vec<(Icon, Tool)> = [(Icon::Opacity, Tool::Fade), (Icon::LineColor, Tool::Line), (Icon::Wand, Tool::Effects), (Icon::Elements, Tool::Arrange)]
+        .into_iter()
+        .filter(|(_, t)| !row.contains(&Button::Open(*t)) && (*t != Tool::Line || line))
+        .collect();
+    if !rest.is_empty() {
+        heading(ui, "More tools");
+        let list: Vec<_> = rest.iter().map(|(i, t)| (Some(*i), t.name(), true, false)).collect();
+        if let Some(k) = cells(ui, app, 4, &list) {
+            app.tool = Some(rest[k].1);
+        }
     }
-    heading(ui, "Effects");
-    effects(ui, app, out);
-    arrange(ui, app, out);
 }

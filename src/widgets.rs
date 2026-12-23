@@ -349,7 +349,8 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
 pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let pal = theme::palette(look(ui));
     let t = theme::tones(look(ui));
-    let (pill, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    // A click anywhere on the pill, edges and icon too, starts typing.
+    let (pill, whole) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
     let id = ui.make_persistent_id(("search", hint));
     let typing = ui.ctx().memory(|m| m.has_focus(id));
     ui.painter().rect_filled(pill, CornerRadius::same(18), t.button);
@@ -362,7 +363,11 @@ pub fn search(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> R
     // the pill, and whatever comes next would overlap its end.
     let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(field).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
     let r = inside.add(egui::TextEdit::singleline(text).id(id).hint_text(hint).frame(egui::Frame::NONE).vertical_align(egui::Align::Center));
-    // the whole pill takes clicks into the field
+    // Only after the field is drawn: a click outside its own small box makes
+    // it give the keyboard up.
+    if whole.clicked() {
+        r.request_focus();
+    }
     r.with_new_rect(pill)
 }
 

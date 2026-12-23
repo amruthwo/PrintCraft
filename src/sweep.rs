@@ -594,7 +594,7 @@ fn sweep_touch() {
     let count = h.shell.app.page().items.len();
     tap(&mut h, mid - vec2(0.0, 72.0));
     assert!(h.shell.app.ring.is_none() && h.shell.app.page().items.len() == count + 1);
-    // Hold, slide out through Align (down to the right), let go on an outer one.
+    // Hold, slide out through Align (to the right), let go on an outer one.
     h.reset(None);
     h.time += 1.0;
     let p = on(&h, cx, cy);
@@ -602,14 +602,27 @@ fn sweep_touch() {
     h.frames(20);
     let mid = h.shell.app.ring.as_ref().expect("the ring").center;
     let dir = |t: f32| vec2((t * std::f32::consts::TAU).sin(), -(t * std::f32::consts::TAU).cos());
-    for (t, r) in [(1.0 / 3.0, 50.0), (1.0 / 3.0, 90.0), (1.0 / 3.0 + 0.05, 140.0), (1.0 / 3.0 + 0.05, 140.0)] {
+    for (t, r) in [(0.25, 50.0), (0.25, 90.0), (0.25 + 0.05, 140.0), (0.25 + 0.05, 140.0)] {
         touch(&mut h, Move, &[(0, mid + dir(t) * r)]);
     }
-    touch(&mut h, End, &[(0, mid + dir(1.0 / 3.0 + 0.05) * 140.0)]);
+    touch(&mut h, End, &[(0, mid + dir(0.25 + 0.05) * 140.0)]);
     h.frames(3);
     assert!(h.shell.app.ring.is_none());
     assert_eq!(h.shell.app.shown_look().unwrap().align, crate::model::Align::Right);
     assert_eq!(h.shell.app.item(text.id).unwrap().frame, text.frame, "nothing moved");
+    // The same way to a color, straight across from Layer.
+    h.time += 1.0;
+    let k = crate::ring::choices(&h.shell.app).iter().position(|c| c.word == "Color").unwrap() as f32 / 8.0;
+    touch(&mut h, Start, &[(0, p)]);
+    h.frames(20);
+    let mid = h.shell.app.ring.as_ref().expect("the ring").center;
+    let was = h.shell.app.shown_look().unwrap().color;
+    for (t, r) in [(k, 80.0), (k - 0.05, 145.0), (k - 0.05, 145.0)] {
+        touch(&mut h, Move, &[(0, mid + dir(t) * r)]);
+    }
+    touch(&mut h, End, &[(0, mid + dir(k - 0.05) * 145.0)]);
+    h.frames(3);
+    assert!(h.shell.app.shown_look().unwrap().color != was, "a new color");
     // Sliding away and back to the middle changes nothing.
     h.time += 1.0;
     let before = h.shell.app.doc.clone();
@@ -679,6 +692,33 @@ fn sweep_phone_layout() {
         let done = h.targets.iter().find(|t| t.label == "Done").unwrap_or_else(|| panic!("{screen}: no Done")).rect.center();
         h.click(done);
         assert!(h.shell.app.editing.is_none(), "{screen}: Done stops typing");
+        // More: every subject opens, fits and goes back; searching finds tools.
+        h.reset(None);
+        let more = h.targets.iter().find(|t| t.label == "More").unwrap().rect.center();
+        h.click(more);
+        h.frames(3);
+        // The search box takes the keyboard from a tap on its very edge.
+        let field = h.targets.iter().find(|t| t.is_text()).expect("the search box").rect;
+        h.click(pos2(field.center().x, field.bottom() + 2.0));
+        h.frames(2);
+        assert!(h.ctx.memory(|m| m.focused()).is_some() && h.ctx.egui_wants_keyboard_input(), "{screen}: tapping the search box's edge");
+        for s in crate::chrome::sections() {
+            let id = egui::Id::new("phone-more");
+            let k = crate::chrome::sections().iter().position(|x| x.title == s.title).unwrap();
+            h.ctx.data_mut(|d| d.insert_temp(id, k));
+            h.frames(3);
+            for t in &h.targets {
+                assert!((t.rect.left() >= -1.0 && t.rect.right() <= screen.x + 1.0) || t.label.is_empty(), "{screen} {}: {} hangs off", s.title, t.name());
+            }
+            let back = h.targets.iter().find(|t| t.label == "Back").unwrap_or_else(|| panic!("{screen}: no Back in {}", s.title)).rect.center();
+            h.click(back);
+            h.frames(2);
+            assert!(!h.targets.iter().any(|t| t.label == "Back"));
+        }
+        h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("phone-more"), "shadow".to_string()));
+        h.frames(3);
+        assert!(h.texts.iter().any(|t| t.0.contains("Drop Shadow")), "{screen}");
+        h.reset(None);
         // Back to a big window, back to the usual layout.
         h.screen = SCREEN;
         h.frames(2);

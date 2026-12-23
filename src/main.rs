@@ -696,7 +696,7 @@ impl Shell {
             });
             // Tools for what's selected, or the five main buttons.
             let tools = if app.sheet.is_none() { phone_tools::buttons(app) } else { None };
-            if !tools.as_ref().is_some_and(|l| app.tool.is_some_and(|t| l.contains(&phone_tools::Button::Open(t)))) {
+            if !tools.as_ref().is_some_and(|l| app.tool.is_some_and(|t| l.contains(&phone_tools::Button::Open(t)) || l.contains(&phone_tools::Button::Open(phone_tools::Tool::More)))) {
                 app.tool = None;
             }
             let room = ui.available_height();
