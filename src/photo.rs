@@ -95,6 +95,52 @@ impl Effect {
     }
 }
 
+/// Phones store photos sideways, with a note of which way is up. Returns the
+/// photo turned upright, or as it was when there's nothing to turn. Done once,
+/// when a photo is added, so designs made earlier stay as they look.
+pub fn upright(bytes: Vec<u8>) -> Vec<u8> {
+    fn turned(bytes: &[u8]) -> Option<Vec<u8>> {
+        use image::ImageDecoder;
+        let mut d = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+        let up = d.orientation().ok()?;
+        if up == image::metadata::Orientation::NoTransforms {
+            return None;
+        }
+        let mut img = DynamicImage::from_decoder(d).ok()?;
+        img.apply_orientation(up);
+        if img.color().has_alpha() {
+            return Some(to_png(&img));
+        }
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95).encode_image(&img.to_rgb8()).ok()?;
+        Some(out)
+    }
+    turned(&bytes).unwrap_or(bytes)
+}
+
+#[cfg(test)]
+#[test]
+fn phone_photos_come_upright() {
+    // Red on the left, blue on the right, tagged "turn clockwise": red goes
+    // to the top.
+    let img = image::RgbImage::from_fn(64, 32, |x, _| if x < 32 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) });
+    let mut plain = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut plain, 95).encode_image(&img).unwrap();
+    assert_eq!(upright(plain.clone()), plain, "no tag, no change");
+    let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let mut tagged = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    tagged.extend((exif.len() as u16 + 2).to_be_bytes());
+    tagged.extend(exif);
+    tagged.extend(&plain[2..]);
+    let up = upright(tagged);
+    let page = crate::raster::decode_picture(&up).unwrap();
+    let editor = load(&up, 4000).unwrap().to_rgb8();
+    assert_eq!((page.width(), page.height()), (32, 64));
+    assert_eq!(editor.dimensions(), (32, 64));
+    assert!(editor.get_pixel(16, 8)[0] > 200 && editor.get_pixel(16, 56)[2] > 200);
+    assert_eq!(upright(up.clone()), up, "only turned once");
+}
+
 /// Read a picture, made no larger than `max_side` (the editor works on a
 /// small copy so changes show at once; the finished picture uses a large one).
 pub fn load(bytes: &[u8], max_side: u32) -> Option<DynamicImage> {

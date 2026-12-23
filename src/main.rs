@@ -240,6 +240,7 @@ fn main() {
                     crate::platform::listen_for_pasted_pictures(&cc.egui_ctx);
                     let shell = Shell::new(cc, None, None);
                     shell.app.online.bring_back_fonts(&cc.egui_ctx);
+                    crate::platform::listen_to_app(&cc.egui_ctx);
                     Ok(Box::new(shell))
                 }),
             )
@@ -254,6 +255,13 @@ fn main() {
 }
 
 struct Shell {
+    /// When the screen was last touched, until the design is kept safe
+    /// (Android app).
+    touched: Option<f64>,
+    /// The field being typed in, and what it asked of the keyboard.
+    typing_in: Option<(egui::Id, egui::output::IMEOutput)>,
+    /// Undo steps then: a picture can arrive without a touch.
+    steps: usize,
     app: App,
     shot: Arc<Mutex<Option<Result<(), String>>>>,
     icon: Option<egui::TextureHandle>,
@@ -518,7 +526,7 @@ impl Shell {
         x11drop::install(cc);
         #[cfg(target_os = "macos")]
         macdrop::install(cc);
-        Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, shown_look: None, frames: 0 }
+        Shell { app: App::new(&cc.egui_ctx, screenshot, open), shot: Arc::new(Mutex::new(None)), icon, icon_dark, touched: None, typing_in: None, steps: 0, shown_look: None, frames: 0 }
     }
 
     /// Files dropped in the browser are read there, then arrive with the
@@ -583,9 +591,39 @@ impl Shell {
     }
 
     /// Safety copies of changed tabs, and a save reminder on close.
+    /// The on-screen keyboard leaves little room, and the field being typed
+    /// in can be out of sight until the page has moved. egui then stops
+    /// asking for the keyboard, which closes it, and it never stays open. So
+    /// keep asking for as long as the same field has the focus.
+    fn keep_keyboard(&mut self, ctx: &egui::Context) {
+        let field = ctx.memory(|m| m.focused());
+        ctx.output_mut(|o| match (o.ime, self.typing_in, field) {
+            (Some(ime), _, Some(f)) => self.typing_in = Some((f, ime)),
+            (None, Some((was, ime)), Some(f)) if was == f && phone::TOUCH.load(std::sync::atomic::Ordering::Relaxed) => o.ime = Some(ime),
+            _ => self.typing_in = None,
+        });
+    }
+
     fn safety(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let every = self.app.settings.autosave_minutes.max(1) as f64 * 60.0;
+        // Android may end the app without a word, so there a changed design
+        // is kept as soon as the finger rests.
+        if crate::platform::in_app() {
+            let steps = self.app.undo.len();
+            if ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()) || steps != self.steps {
+                self.steps = steps;
+                self.touched = Some(now);
+            }
+            if let Some(t) = self.touched.filter(|_| self.app.dirty) {
+                if now - t > 1.5 {
+                    self.touched = None;
+                    crate::recovery::write(self.app.recovery_id, &self.app.display_name(), &self.app.doc);
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(500));
+                }
+            }
+        }
         if self.app.screenshot.is_none() && now - self.app.last_autosave > every {
             self.app.last_autosave = now;
             if self.app.dirty {
@@ -618,6 +656,7 @@ impl Shell {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
+        self.keep_keyboard(ui.ctx());
     }
 
     /// Check pictures: the real pointer is ignored, and PRINTCRAFT_TABS=<n>
@@ -889,6 +928,7 @@ impl Shell {
         }
         self.dropped(&ctx);
         self.app.poll_picked(&ctx);
+        self.app.poll_app(&ctx);
         if !crate::platform::WEB {
             resize_edges(&ctx);
         }

@@ -536,6 +536,12 @@ fn drain_online(app: &mut App, dialogs: &mut [Dialog], ctx: &egui::Context) {
                     None => app.notify(words, ctx),
                 }
             }
+            Reply::KeptCopies(copies) => {
+                let left: Vec<_> = copies.into_iter().filter_map(|(id, name, b)| Some((id, name, crate::model::Project::from_json(&b).ok()?))).collect();
+                if !left.is_empty() {
+                    app.dialogs.push(Dialog::Recover(left));
+                }
+            }
             Reply::KeptFonts(faces) => {
                 app.online.fonts_back = true;
                 for b in faces {
@@ -662,6 +668,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
     let mut close = false;
     match d {
         Dialog::Welcome => {
+            // Work brought back or shared from another app: straight to it.
+            if crate::platform::in_app() && app.doc.panels.iter().any(|p| !p.items.is_empty()) {
+                close = true;
+            }
             let w = (ctx.content_rect().width() - 40.0).min(460.0); // phones are narrower
             window("Welcome to PrintCraft").open(&mut open).resizable(false).fixed_size([w, 330.0]).show(ctx, |ui| {
                 ui.label(RichText::new("What would you like to do?").size(18.0));
@@ -2134,7 +2144,13 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
 
     let strong = ui.visuals().strong_text_color();
     let _ = strong;
-    let steps: [&str; 3] = if crate::platform::WEB && app.phone {
+    let steps: [&str; 3] = if crate::platform::in_app() {
+        [
+            "Type what you're looking for above, then tap Search Google Images. Google opens in your web browser.",
+            "Hold a finger on a picture you like, choose Share image, and pick PrintCraft.",
+            "The picture goes straight onto your page.",
+        ]
+    } else if crate::platform::WEB && app.phone {
         [
             "Type what you're looking for above, then tap Search Google Images. Google opens in a new browser tab.",
             "Hold a finger on a picture you like and save it to your phone.",

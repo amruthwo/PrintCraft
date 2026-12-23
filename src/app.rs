@@ -218,6 +218,8 @@ pub struct App {
     pub hint: String,
     pub toast: Option<(String, f64)>,
     pub editing: Option<(u64, String)>,
+    /// The design Android is asking a place for (its recovery id).
+    pub saving: Option<u64>,
     pub drag: Option<Drag>,
     pub drag_snapshot: Option<Project>,
     pub online: Online,
@@ -377,6 +379,7 @@ impl App {
             last_autosave: 0.0,
             confirm_close: false,
             check_fonts: false,
+            saving: None,
             fonts_asked: Default::default(),
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
@@ -712,6 +715,9 @@ impl App {
     /// after the choice).
     pub fn poll_picked(&mut self, ctx: &egui::Context) {
         for (want, f) in crate::platform::take_picked() {
+            if want == Want::Any && crate::platform::in_app() {
+                self.dialogs.retain(|d| !matches!(d, Dialog::Welcome));
+            }
             self.add_opened(want, f, ctx);
         }
     }
@@ -1038,6 +1044,7 @@ impl App {
     }
 
     pub fn add_picture_bytes(&mut self, name: &str, bytes: Vec<u8>, credit: &str, ctx: &egui::Context) {
+        let bytes = crate::photo::upright(bytes);
         let Some(pm) = crate::raster::decode_picture(&bytes) else {
             self.notify("That picture couldn't be opened.", ctx);
             return;
@@ -1158,6 +1165,7 @@ impl App {
         });
         match r {
             Ok(None) => {}
+            Ok(Some(crate::platform::Saved::Asked)) => self.saving = Some(self.recovery_id),
             Ok(Some(_)) if matches!(chosen.as_str(), "pdf" | "png" | "jpg" | "jpeg") => {
                 self.notify(format!("Saved a copy as {}.", chosen.to_uppercase()), ctx);
             }
@@ -1166,6 +1174,52 @@ impl App {
             Err(e) if e == OLDER_FORMAT => self.dialogs.push(Dialog::message("Older project format", OLDER_FORMAT)),
             Err(e) => self.dialogs.push(Dialog::message("Couldn't save", &e)),
         }
+    }
+
+    /// Android app: how saving went, and its Back button.
+    pub fn poll_app(&mut self, ctx: &egui::Context) {
+        if let Some(how) = crate::platform::take_saved() {
+            let id = self.saving.take();
+            match how.as_str() {
+                "saved" => {
+                    if let Some(id) = id {
+                        if id == self.recovery_id {
+                            self.dirty = false;
+                        } else if let Some(t) = self.tabs.iter_mut().find(|t| t.recovery_id == id) {
+                            t.dirty = false;
+                        }
+                        crate::recovery::forget(id);
+                    }
+                    self.notify("Saved.", ctx);
+                }
+                "failed" => self.dialogs.push(Dialog::message("Couldn't save", "Android couldn't save the file there. Please try another folder.")),
+                _ => {}
+            }
+        }
+        if crate::platform::take_back() {
+            self.go_back(ctx);
+        }
+        let open = self.ring.is_some() || !self.dialogs.is_empty() || self.sheet.is_some() || self.tool.is_some() || self.editing.is_some() || !self.selected.is_empty() || egui::Popup::is_any_open(ctx);
+        crate::platform::CAN_GO_BACK.store(open, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Close whatever is in front, one thing at a time.
+    pub fn go_back(&mut self, ctx: &egui::Context) {
+        if egui::Popup::is_any_open(ctx) {
+            egui::Popup::close_all(ctx);
+        } else if self.ring.take().is_some() {
+        } else if let Some(d) = self.dialogs.last() {
+            // lost work needs an answer
+            if !matches!(d, Dialog::Recover(_)) {
+                self.dialogs.pop();
+            }
+        } else if self.sheet.take().is_some() || self.tool.take().is_some() {
+        } else if self.editing.is_some() {
+            self.commit_edit();
+        } else {
+            self.selected.clear();
+        }
+        ctx.request_repaint();
     }
 
     fn saved_design(&mut self, path: Option<PathBuf>, ctx: &egui::Context) {
@@ -1312,6 +1366,7 @@ impl App {
             Act::SaveAs => self.save(ctx, true),
             Act::SavePdf => {
                 match crate::platform::save_file("My Project.pdf", &[("PDF", &["pdf"])], |_| crate::export::pdf_bytes(&self.doc, &self.fonts, &self.pics, &crate::export::PrintOptions::default())) {
+                    Ok(Some(crate::platform::Saved::Asked)) => {}
                     Ok(Some(_)) => self.notify("Saved as PDF.", ctx),
                     Ok(None) => {}
                     Err(e) => self.dialogs.push(Dialog::message("Couldn't save the PDF", &e)),
@@ -1319,6 +1374,7 @@ impl App {
             }
             Act::ExportPicture => {
                 match crate::platform::save_file("My Project.png", &[("Picture", &["png", "jpg", "bmp"])], |ext| crate::export::picture_bytes(&self.doc, self.panel, &self.fonts, &self.pics, ext, 300.0)) {
+                    Ok(Some(crate::platform::Saved::Asked)) => {}
                     Ok(Some(_)) => self.notify("Picture saved.", ctx),
                     Ok(None) => {}
                     Err(e) => self.dialogs.push(Dialog::message("Couldn't save the picture", &e)),

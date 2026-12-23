@@ -170,6 +170,8 @@ pub enum Reply {
     FontSaved(Result<(String, Vec<Vec<u8>>, Option<String>), String>),
     /// What came of looking for a design's missing fonts.
     MissingFonts(Result<FoundFonts, String>),
+    /// Unsaved designs from last time (Android app).
+    KeptCopies(Vec<(u64, String, Vec<u8>)>),
     /// Fonts kept from earlier visits (browser version).
     KeptFonts(Vec<Vec<u8>>),
     FontPreview(String, Vec<u8>),
@@ -391,6 +393,9 @@ impl Online {
     #[allow(dead_code)]
     pub fn bring_back_fonts(&self, ctx: &eframe::egui::Context) {
         self.send(ctx, async { Reply::KeptFonts(crate::platform::kept_fonts().await) });
+        if crate::platform::in_app() {
+            self.send(ctx, async { Reply::KeptCopies(crate::platform::kept_copies().await) });
+        }
     }
 }
 

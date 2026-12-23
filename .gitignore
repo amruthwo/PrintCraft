@@ -41,3 +41,13 @@ Thumbs.db
 /build-flatpak/
 /.flatpak-builder/
 /repo-flatpak/
+
+# Android app
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+*.keystore
+*.jks
+/android/keystore.properties
+/android/keystore/

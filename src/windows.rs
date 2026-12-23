@@ -234,7 +234,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
         Dialog::Recover(list) => {
             let mut done = false;
             window("Bring back your work?").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.label("PrintCraft didn't close normally last time. These projects were saved for you:");
+                ui.label(if crate::platform::in_app() { "These projects weren't saved when you left. PrintCraft kept them for you:" } else { "PrintCraft didn't close normally last time. These projects were saved for you:" });
                 let mut restore = None;
                 let mut discard = None;
                 ui.add_space(8.0);
@@ -1013,6 +1013,7 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
         let (print_now, cancel) = crate::widgets::footer(ui, "print", "Print", true, Some("Cancel"), |ui| {
             if crate::widgets::icon_text_button(ui, crate::icons::Icon::Download, "Save as PDF Instead").clicked() {
                 match crate::platform::save_file("My Project.pdf", &[("PDF", &["pdf"])], |_| crate::export::pdf_bytes(&app.doc, &app.fonts, &app.pics, &p.opts)) {
+                    Ok(Some(crate::platform::Saved::Asked)) => {}
                     Ok(Some(_)) => app.notify("Saved as PDF.", ctx),
                     Ok(None) => {}
                     Err(e) => app.notify(e, ctx),

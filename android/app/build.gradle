@@ -1,0 +1,43 @@
+// The Android app: the browser version of PrintCraft in a window of its own.
+// android/build.sh builds that first and puts it in build/web/www.
+plugins { id "com.android.application" }
+
+// The version comes from Cargo.toml: 1.2.3 is version code 10203.
+def ver = (file("../../Cargo.toml").text =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
+
+android {
+    namespace = "org.printcraft.app"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "org.printcraft.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = ver[1].toInteger() * 10000 + ver[2].toInteger() * 100 + ver[3].toInteger()
+        versionName = "${ver[1]}.${ver[2]}.${ver[3]}"
+    }
+    sourceSets { main { assets.srcDirs = ["build/web"] } }
+    // The signing key is never in this repository: android/keystore.properties
+    // (git-ignored) says where it is. Without it, releases come out unsigned.
+    def keyFile = rootProject.file("keystore.properties")
+    def key = new Properties()
+    if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+    signingConfigs {
+        if (keyFile.exists()) {
+            release {
+                storeFile = rootProject.file(key.storeFile)
+                storePassword = key.storePassword
+                keyAlias = key.keyAlias
+                keyPassword = key.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        // The test app can be installed beside the real one.
+        debug { applicationIdSuffix = ".test"; versionNameSuffix = "-test" }
+        release {
+            minifyEnabled = false
+            if (keyFile.exists()) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+}

@@ -90,20 +90,53 @@
       if (!r.ok) throw "status code " + r.status;
       return new Uint8Array(await r.arrayBuffer());
     };
-    const fonts = (mode, work) => new Promise((done, fail) => {
-      const open = indexedDB.open("printcraft", 1);
-      open.onupgradeneeded = () => open.result.createObjectStore("fonts");
+    const store = (kind, mode, work) => new Promise((done, fail) => {
+      const open = indexedDB.open("printcraft", 2);
+      open.onupgradeneeded = () => {
+        for (const kind of ["fonts", "copies"]) if (!open.result.objectStoreNames.contains(kind)) open.result.createObjectStore(kind);
+      };
       open.onerror = () => fail(open.error);
       open.onsuccess = () => {
-        const t = open.result.transaction("fonts", mode);
-        const r = work(t.objectStore("fonts"));
+        const t = open.result.transaction(kind, mode);
+        const r = work(t.objectStore(kind));
         t.oncomplete = () => { open.result.close(); done(r.result); };
         t.onerror = t.onabort = () => { open.result.close(); fail(t.error); };
       };
     });
-    window.pcKeepFont = (name, bytes) => fonts("readwrite", (s) => s.put(bytes, name));
-    window.pcKeptFonts = () => fonts("readonly", (s) => s.getAll());
-    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }
+    window.pcKeepFont = (name, bytes) => store("fonts", "readwrite", (s) => s.put(bytes, name));
+    window.pcKeptFonts = () => store("fonts", "readonly", (s) => s.getAll());
+
+    // Inside the Android app (android/): what a web page can't do itself is
+    // asked of PrintCraftApp, which is MainActivity.java's Bridge.
+    const app = window.PrintCraftApp;
+    window.pcInApp = () => !!app;
+    if (app) window.open = (url) => { app.open(String(url)); return null; };
+    // Files go over in pieces, as text.
+    const hand = (bytes) => {
+      if (!app.begin()) return false;
+      for (let i = 0; i < bytes.length; i += 393216) {
+        const part = bytes.subarray(i, i + 393216);
+        let text = "";
+        for (let k = 0; k < part.length; k += 8192) text += String.fromCharCode.apply(null, part.subarray(k, k + 8192));
+        if (!app.add(btoa(text))) return false;
+      }
+      return true;
+    };
+    const kinds = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", bmp: "image/bmp" };
+    window.pcSave = (name, bytes) => hand(bytes) && (app.save(name, kinds[name.split(".").pop().toLowerCase()] || "application/octet-stream"), true);
+    window.pcPrint = (name, bytes, wide) => hand(bytes) && (app.print(name, wide), true);
+    // A file from another app.
+    window.pcArrived = async (path, name) => {
+      const r = await fetch(path);
+      if (r.ok && window.pcOpen) window.pcOpen(name, new Uint8Array(await r.arrayBuffer()));
+      else app.cantRead();
+    };
+    window.pcReady = () => { if (app) app.ready(); };
+    // Safety copies of unsaved designs: Android may end the app any time.
+    window.pcKeepCopy = (id, name, bytes) => store("copies", "readwrite", (s) => s.put([id, name, bytes], id));
+    window.pcDropCopy = (id) => store("copies", "readwrite", (s) => s.delete(id));
+    window.pcKeptCopies = () => store("copies", "readonly", (s) => s.getAll());
+    if (!app && "serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }
   </script>
 </body>
 </html>

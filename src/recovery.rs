@@ -11,6 +11,12 @@ fn dir() -> Option<PathBuf> {
 }
 
 pub fn write(id: u64, name: &str, doc: &Project) {
+    if crate::platform::in_app() {
+        if let Ok(b) = doc.to_json() {
+            crate::platform::keep_copy(id, name, &b);
+        }
+        return;
+    }
     let Some(d) = dir() else { return };
     let _ = std::fs::create_dir_all(&d);
     let Ok(bytes) = doc.to_json() else { return };
@@ -22,6 +28,7 @@ pub fn write(id: u64, name: &str, doc: &Project) {
 }
 
 pub fn forget(id: u64) {
+    crate::platform::drop_copy(id);
     if let Some(d) = dir() {
         let _ = std::fs::remove_file(d.join(format!("{id}.pcraft")));
         let _ = std::fs::remove_file(d.join(format!("{id}.name")));

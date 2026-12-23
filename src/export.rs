@@ -427,6 +427,11 @@ pub fn print_with(p: &Project, fonts: &FontBook, pics: &PictureCache, o: &PrintO
     // A browser can't reach the printer directly: hand over the PDF.
     #[cfg(target_arch = "wasm32")]
     {
+        if crate::platform::in_app() {
+            let wide = arranged_sheets(p, o).first().is_some_and(|s| s.w > s.h);
+            crate::platform::print_pdf("PrintCraft printout", &pdf_bytes(p, fonts, pics, o)?, wide)?;
+            return Ok("Choose your printer in Android's print window.".into());
+        }
         crate::platform::save_file("PrintCraft printout.pdf", &[("PDF", &["pdf"])], |_| pdf_bytes(p, fonts, pics, o))?;
         return Ok("Your printout was downloaded as a PDF. Open it and print from there.".into());
     }

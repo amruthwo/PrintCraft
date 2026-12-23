@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
 
@@ -114,9 +115,27 @@ impl Opened {
 pub enum Saved {
     File(PathBuf),
     Downloaded,
+    /// Android is asking where; `take_saved` says how it went.
+    Asked,
 }
 
 static PICKED: Mutex<Vec<(Want, Opened)>> = Mutex::new(Vec::new());
+
+/// How saving went in the Android app: "saved", "canceled" or "failed".
+static SAVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn take_saved() -> Option<String> {
+    SAVED.lock().unwrap().pop()
+}
+
+/// Android's Back button: is there something in PrintCraft for it to close,
+/// and was it pressed?
+pub static CAN_GO_BACK: AtomicBool = AtomicBool::new(false);
+static BACK: AtomicBool = AtomicBool::new(false);
+
+pub fn take_back() -> bool {
+    BACK.swap(false, Ordering::Relaxed)
+}
 
 fn deliver(want: Want, file: Opened) {
     PICKED.lock().unwrap().push((want, file));
@@ -279,6 +298,17 @@ mod imp {
         }
         let dir = crate::fonts::user_font_dir().ok_or("No place to keep fonts.")?;
         std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(name), bytes)).map_err(|e| e.to_string())
+    }
+
+    /// Is this the Android app?
+    pub fn in_app() -> bool {
+        false
+    }
+
+    pub fn keep_copy(_id: u64, _name: &str, _bytes: &[u8]) {}
+    pub fn drop_copy(_id: u64) {}
+    pub async fn kept_copies() -> Vec<(u64, String, Vec<u8>)> {
+        Vec::new()
     }
 
     /// Fonts kept earlier. Here they're files, found with the computer's own.
@@ -539,6 +569,9 @@ mod imp {
     pub fn save_file(name: &str, _filters: &[(&str, &[&str])], make: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Result<Option<Saved>, String> {
         let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         let bytes = make(&ext)?;
+        if in_app() {
+            return if pc_save(name, js_sys::Uint8Array::from(&bytes[..])) { Ok(Some(Saved::Asked)) } else { Err(NO_ROOM.into()) };
+        }
         download(name, &bytes)?;
         Ok(Some(Saved::Downloaded))
     }
@@ -633,6 +666,97 @@ mod imp {
         async fn pc_keep_font(name: &str, bytes: js_sys::Uint8Array) -> Result<JsValue, JsValue>;
         #[wasm_bindgen(js_namespace = window, js_name = pcKeptFonts, catch)]
         async fn pc_kept_fonts() -> Result<JsValue, JsValue>;
+    }
+
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        // web/index.html, for the Android app
+        #[wasm_bindgen(js_namespace = window, js_name = pcInApp)]
+        fn pc_in_app() -> bool;
+        #[wasm_bindgen(js_namespace = window, js_name = pcSave)]
+        fn pc_save(name: &str, bytes: js_sys::Uint8Array) -> bool;
+        #[wasm_bindgen(js_namespace = window, js_name = pcPrint)]
+        fn pc_print(name: &str, bytes: js_sys::Uint8Array, wide: bool) -> bool;
+        #[wasm_bindgen(js_namespace = window, js_name = pcReady)]
+        fn pc_ready();
+        #[wasm_bindgen(js_namespace = window, js_name = pcKeepCopy, catch)]
+        async fn pc_keep_copy(id: &str, name: &str, bytes: js_sys::Uint8Array) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(js_namespace = window, js_name = pcDropCopy, catch)]
+        async fn pc_drop_copy(id: &str) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(js_namespace = window, js_name = pcKeptCopies, catch)]
+        async fn pc_kept_copies() -> Result<JsValue, JsValue>;
+    }
+
+    const NO_ROOM: &str = "Android couldn't take the file. There may not be enough room on this device.";
+
+    /// Is this the Android app? (It's the browser version in a window of its
+    /// own; see android/.)
+    pub fn in_app() -> bool {
+        thread_local!(static APP: bool = pc_in_app());
+        APP.with(|a| *a)
+    }
+
+    /// Show Android's print window.
+    pub fn print_pdf(name: &str, bytes: &[u8], wide: bool) -> Result<(), String> {
+        if pc_print(name, js_sys::Uint8Array::from(bytes), wide) { Ok(()) } else { Err(NO_ROOM.into()) }
+    }
+
+    /// Listen for what the Android app has to say, and tell it we're up.
+    pub fn listen_to_app(ctx: &egui::Context) {
+        let Some(w) = window().filter(|_| in_app()) else { return };
+        let c = ctx.clone();
+        let open = Closure::<dyn Fn(String, js_sys::Uint8Array)>::new(move |name: String, bytes: js_sys::Uint8Array| {
+            deliver(Want::Any, Opened { name, bytes: bytes.to_vec(), path: None });
+            c.request_repaint();
+        });
+        let c = ctx.clone();
+        let saved = Closure::<dyn Fn(String)>::new(move |how: String| {
+            SAVED.lock().unwrap().push(how);
+            c.request_repaint();
+        });
+        let c = ctx.clone();
+        let back = Closure::<dyn Fn() -> bool>::new(move || {
+            let can = CAN_GO_BACK.load(Ordering::Relaxed);
+            BACK.store(can, Ordering::Relaxed);
+            c.request_repaint();
+            can
+        });
+        let _ = js_sys::Reflect::set(&w, &"pcOpen".into(), open.as_ref());
+        let _ = js_sys::Reflect::set(&w, &"pcSaved".into(), saved.as_ref());
+        let _ = js_sys::Reflect::set(&w, &"pcBack".into(), back.as_ref());
+        open.forget();
+        saved.forget();
+        back.forget();
+        pc_ready();
+    }
+
+    /// Safety copies (recovery.rs), kept in the Android app. Not in a
+    /// browser, where another tab may still have the design open.
+    pub fn keep_copy(id: u64, name: &str, bytes: &[u8]) {
+        if in_app() {
+            let (id, name, bytes) = (id.to_string(), name.to_string(), js_sys::Uint8Array::from(bytes));
+            wasm_bindgen_futures::spawn_local(async move { _ = pc_keep_copy(&id, &name, bytes).await });
+        }
+    }
+
+    pub fn drop_copy(id: u64) {
+        if in_app() {
+            wasm_bindgen_futures::spawn_local(async move { _ = pc_drop_copy(&id.to_string()).await });
+        }
+    }
+
+    pub async fn kept_copies() -> Vec<(u64, String, Vec<u8>)> {
+        if !in_app() {
+            return Vec::new();
+        }
+        let Ok(list) = pc_kept_copies().await else { return Vec::new() };
+        js_sys::Array::from(&list)
+            .iter()
+            .filter_map(|c| {
+                let c = js_sys::Array::from(&c);
+                Some((c.get(0).as_string()?.parse().ok()?, c.get(1).as_string()?, js_sys::Uint8Array::new(&c.get(2)).to_vec()))
+            })
+            .collect()
     }
 
     /// Get a file from the internet, from a site that lets web pages have it.

@@ -102,7 +102,7 @@ impl Harness {
         app.settings.tile_pages = false;
         theme::set_accent(accent);
         theme::apply(&ctx, look);
-        let shell = Shell { app, shot: Default::default(), icon: None, icon_dark: None, shown_look: Some(look), frames: 3 };
+        let shell = Shell { app, touched: None, typing_in: None, steps: 0, shot: Default::default(), icon: None, icon_dark: None, shown_look: Some(look), frames: 3 };
         let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new(), texts: Vec::new(), cut: Vec::new(), clips: Vec::new(), screen: SCREEN };
         h.reset(None);
         h
@@ -496,6 +496,36 @@ fn sweep_missing_fonts() {
     open(&mut h);
     assert!(h.shell.app.dialogs.is_empty(), "nothing left to ask");
     let _ = ctx;
+}
+
+/// Android's Back button closes one thing at a time, front to back.
+#[test]
+#[ignore]
+fn sweep_back_button() {
+    use crate::dialogs::Dialog;
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.screen = vec2(390.0, 844.0);
+    let first = one_of_each(&h.shell.app).first().map(|k| k.1);
+    h.reset(first);
+    let ctx = h.ctx.clone();
+    let can = |h: &mut Harness| {
+        h.frames(2);
+        crate::platform::CAN_GO_BACK.load(std::sync::atomic::Ordering::Relaxed)
+    };
+    h.shell.app.tool = Some(crate::phone_tools::Tool::Arrange);
+    h.shell.app.run(Act::Settings, &ctx);
+    assert!(can(&mut h));
+    h.shell.app.go_back(&ctx);
+    assert!(can(&mut h) && h.shell.app.dialogs.is_empty() && h.shell.app.tool.is_some());
+    h.shell.app.go_back(&ctx);
+    assert!(can(&mut h) && h.shell.app.tool.is_none() && !h.shell.app.selected.is_empty());
+    h.shell.app.go_back(&ctx);
+    assert!(!can(&mut h) && h.shell.app.selected.is_empty(), "then the app is left");
+    let doc = h.shell.app.doc.clone();
+    h.shell.app.dialogs.push(Dialog::Recover(vec![(1, "Lost".into(), doc)]));
+    h.shell.app.go_back(&ctx);
+    assert_eq!(h.shell.app.dialogs.len(), 1, "lost work needs an answer");
 }
 
 /// The phone's tools: every panel for every kind of thing on the page fits,
