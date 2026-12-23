@@ -22,6 +22,8 @@ const SLIDE: f32 = 16.0;
 #[derive(Clone, Debug)]
 pub struct Ring {
     pub center: Pos2,
+    /// Smaller than usual, on a phone held sideways.
+    pub scale: f32,
     press: Pos2,
     /// Where the finger is, while it's down.
     finger: Option<Pos2>,
@@ -63,7 +65,7 @@ pub fn choices(app: &App) -> Vec<Choice> {
             act(Icon::Shapes, "Shape", Act::MoreShapes),
             act(Icon::Table, "Table", Act::InsertTable),
             act(Icon::Palette, "Page color", Act::BackgroundColor),
-            act(Icon::Group, "Select all", Act::SelectAll),
+            act(Icon::SelectAll, "Select all", Act::SelectAll),
         ];
     };
     let layers = ring(Icon::Elements, "Layer", vec![act(Icon::ChevronUp, "Front", Act::ToFront), act(Icon::Plus, "Forward", Act::Forward), act(Icon::Minus, "Backward", Act::Backward), act(Icon::ChevronDown, "Back", Act::ToBack)]);
@@ -102,9 +104,9 @@ pub fn choices(app: &App) -> Vec<Choice> {
     let turn = if app.selected.len() > 1 {
         ring(Icon::Grid, "Space", vec![act(Icon::AlignMiddle, "Down", Act::Distribute(false)), act(Icon::AlignCenter, "Across", Act::Distribute(true))])
     } else {
-        ring(Icon::TurnRight, "Turn", vec![act(Icon::TurnRight, "Right", Act::Rotate(90.0)), act(Icon::TurnLeft, "Left", Act::Rotate(-90.0)), act(Icon::Resize, "Flip over", Act::FlipV), act(Icon::Resize, "Mirror", Act::FlipH)])
+        ring(Icon::TurnRight, "Turn", vec![act(Icon::TurnRight, "Right", Act::Rotate(90.0)), act(Icon::TurnLeft, "Left", Act::Rotate(-90.0)), act(Icon::FlipV, "Flip over", Act::FlipV), act(Icon::FlipH, "Mirror", Act::FlipH)])
     };
-    vec![act(Icon::Copy, "Duplicate", Act::Duplicate), layers, line_up, paint, effects, turn, act(Icon::Trash, "Delete", Act::Delete), last]
+    vec![act(Icon::Duplicate, "Duplicate", Act::Duplicate), layers, line_up, paint, effects, turn, act(Icon::Trash, "Delete", Act::Delete), last]
 }
 
 /// Directions run clockwise from straight up, in turns (0 to 1).
@@ -144,10 +146,12 @@ fn at(v: Vec2, list: &[Choice], open: Option<usize>) -> Option<(usize, Option<us
     Some((inner, None))
 }
 
-/// Open it at `p`, kept far enough from the edges of `area` to fit.
+/// Open it at `p`, kept far enough from the edges of `area` to fit, and
+/// a little smaller where it otherwise wouldn't.
 pub fn open(app: &mut App, p: Pos2, area: egui::Rect) {
-    let room = area.shrink2(vec2((OUTER + 4.0).min(area.width() / 2.0), (OUTER + 4.0).min(area.height() / 2.0)));
-    app.ring = Some(Ring { center: p.clamp(room.min, room.max), press: p, finger: Some(p), slid: false, open: None });
+    let scale = ((area.size().min_elem() / 2.0 - 4.0) / OUTER).clamp(0.75, 1.0);
+    let room = area.shrink2(vec2((OUTER * scale + 4.0).min(area.width() / 2.0), (OUTER * scale + 4.0).min(area.height() / 2.0)));
+    app.ring = Some(Ring { center: p.clamp(room.min, room.max), scale, press: p, finger: Some(p), slid: false, open: None });
 }
 
 /// For check pictures (PRINTCRAFT_OPEN=ring): held, and slid to `word`.
@@ -157,7 +161,7 @@ pub fn pose(app: &mut App, p: Pos2, area: egui::Rect, word: &str) {
     let n = choices(app).len() as f32;
     if let (Some(r), Some(k)) = (app.ring.as_mut(), k) {
         (r.open, r.slid) = (Some(k), true);
-        r.finger = Some(r.center + toward(k as f32 / n + 0.05) * 140.0);
+        r.finger = Some(r.center + toward(k as f32 / n + 0.05) * 140.0 * r.scale);
     }
 }
 
@@ -177,7 +181,7 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Act> {
         ring.finger = Some(p);
         ring.slid |= p.distance(ring.press) > SLIDE;
     }
-    let under = ring.finger.filter(|_| ring.slid).and_then(|p| at(p - ring.center, &list, ring.open));
+    let under = ring.finger.filter(|_| ring.slid).and_then(|p| at((p - ring.center) / ring.scale, &list, ring.open));
     if let Some((k, None)) = under {
         ring.open = matches!(list[k].does, Does::Ring(_)).then_some(k);
     }
@@ -230,8 +234,9 @@ fn paint(ctx: &egui::Context, app: &App, ring: &Ring, list: &[Choice], under: Op
         let screen = ctx.content_rect();
         let (r, _) = ui.allocate_exact_size(screen.max.to_vec2(), egui::Sense::click_and_drag());
         let p = ui.painter();
+        let z = ring.scale;
         p.rect_filled(r, 0.0, Color32::from_black_alpha(60));
-        p.circle_filled(ring.center + vec2(0.0, 4.0), INNER + 3.0, Color32::from_black_alpha(40));
+        p.circle_filled(ring.center + vec2(0.0, 4.0), INNER * z + 3.0, Color32::from_black_alpha(40));
         let n = list.len();
         let draw = |c: &Choice, mid: f32, wide: f32, r0: f32, r1: f32, on: bool, strong: bool| {
             let can = match &c.does {
@@ -240,14 +245,14 @@ fn paint(ctx: &egui::Context, app: &App, ring: &Ring, list: &[Choice], under: Op
             };
             let fill = if on && strong { pal.accent } else if on { pal.text } else { pal.panel };
             let ink = if on && strong { pal.accent_text } else if on { pal.panel } else if can { pal.text } else { pal.muted.gamma_multiply(0.6) };
-            wedge(p, ring.center, mid - wide / 2.0, mid + wide / 2.0, r0, r1, fill, Stroke::new(1.5, t.line));
-            let at = ring.center + toward(mid) * (r0 + r1) / 2.0;
+            wedge(p, ring.center, mid - wide / 2.0, mid + wide / 2.0, r0 * z, r1 * z, fill, Stroke::new(1.5, t.line));
+            let at = ring.center + toward(mid) * (r0 + r1) / 2.0 * z;
             if let Does::Paint(_, color) = c.does {
-                p.circle(at, if on { 19.0 } else { 16.0 }, crate::colors::c32(color), Stroke::new(if on { 3.0 } else { 1.5 }, if on { pal.accent_text } else { t.edge }));
+                p.circle(at, if on { 19.0 * z } else { 16.0 * z }, crate::colors::c32(color), Stroke::new(if on { 3.0 } else { 1.5 }, if on { pal.accent_text } else { t.edge }));
                 return;
             }
-            icons::paint(p, egui::Rect::from_center_size(at - vec2(0.0, 9.0), vec2(20.0, 20.0)), c.icon, ink);
-            p.text(at + vec2(0.0, 10.0), egui::Align2::CENTER_CENTER, c.word, egui::FontId::proportional(11.5), ink);
+            icons::paint(p, egui::Rect::from_center_size(at - vec2(0.0, 9.0 * z), vec2(20.0, 20.0) * z), c.icon, ink);
+            p.text(at + vec2(0.0, 10.0 * z), egui::Align2::CENTER_CENTER, c.word, egui::FontId::proportional((11.5 * z).max(10.0)), ink);
         };
         for (k, c) in list.iter().enumerate() {
             let on = ring.open == Some(k) || under == Some((k, None));

@@ -421,7 +421,8 @@ fn sweep_online_fonts() {
 fn sweep_phone_tools() {
     use crate::phone_tools::{Button, buttons};
     let _lock = sandbox();
-    for (screen, look) in [(vec2(390.0, 844.0), Look::Light), (vec2(360.0, 640.0), Look::Dark), (vec2(844.0, 390.0), Look::Light)] {
+    for (screen, look) in [(vec2(390.0, 844.0), Look::Light), (vec2(360.0, 640.0), Look::Dark), (vec2(844.0, 390.0), Look::Light), (vec2(740.0, 300.0), Look::Dark), (vec2(640.0, 360.0), Look::Light)] {
+        let side = screen.x > screen.y;
         let mut h = Harness::new(look, Accent::Teal, false);
         h.screen = screen;
         h.reset(None);
@@ -436,13 +437,13 @@ fn sweep_phone_tools() {
             let list = buttons(&h.shell.app).expect("tools");
             for b in list {
                 let Button::Open(tool) = b else { continue };
-                let place = |h: &Harness| h.targets.iter().filter(|t| t.label == tool.name()).map(|t| t.rect.center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_else(|| panic!("{screen}: no {}", tool.name()));
+                let place = |h: &Harness| h.targets.iter().filter(|t| t.label == tool.name()).map(|t| t.rect.center()).max_by(|a, b| if side { b.x.total_cmp(&a.x) } else { a.y.total_cmp(&b.y) }).unwrap_or_else(|| panic!("{screen}: no {}", tool.name()));
                 let at = place(&h);
                 h.click(at);
                 h.frames(4);
                 assert_eq!(h.shell.app.tool, Some(tool), "{screen} {pick:?}");
                 // Rows scrolled partly behind the buttons end where they do.
-                let foot = at.y - 30.0;
+                let foot = if side { f32::MAX } else { at.y - 30.0 };
                 for t in h.targets.iter_mut().filter(|t| t.rect.top() < foot) {
                     t.rect.max.y = t.rect.max.y.min(foot);
                 }
@@ -663,7 +664,7 @@ fn sweep_touch() {
 #[ignore]
 fn sweep_phone_layout() {
     let _lock = sandbox();
-    for screen in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0)] {
+    for screen in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0), vec2(740.0, 300.0), vec2(640.0, 360.0)] {
         let mut h = Harness::new(Look::Light, Accent::Teal, false);
         h.screen = screen;
         h.reset(None);
@@ -678,7 +679,7 @@ fn sweep_phone_layout() {
             let button = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("{screen}: no {name}")).rect.center();
             h.click(button);
             assert_eq!(h.shell.app.sheet, Some(sheet), "{screen}");
-            h.click(pos2(screen.x / 2.0, 20.0));
+            h.click(pos2(screen.x - 20.0, 20.0));
             assert_eq!(h.shell.app.sheet, None, "{screen}: a tap outside closes {name}");
         }
         // A tool in a sheet runs and puts the sheet away.
@@ -719,6 +720,14 @@ fn sweep_phone_layout() {
         h.frames(3);
         assert!(h.texts.iter().any(|t| t.0.contains("Drop Shadow")), "{screen}");
         h.reset(None);
+        // Turning the phone fits the page to its new shape, and back.
+        let zoom = h.shell.app.zoom;
+        h.screen = vec2(screen.y, screen.x);
+        h.frames(4);
+        assert!((h.shell.app.zoom - zoom).abs() > 0.01, "{screen}: turned");
+        h.screen = screen;
+        h.frames(4);
+        assert!((h.shell.app.zoom - zoom).abs() < 0.001, "{screen}: turned back");
         // Back to a big window, back to the usual layout.
         h.screen = SCREEN;
         h.frames(2);

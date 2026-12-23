@@ -1177,11 +1177,21 @@ pub fn tool_icon(label: &str) -> Icon {
     if has("new tab") { Icon::NewTab }
     else if has("gradient") { Icon::Gradient }
     else if has("table") { Icon::Table }
-    else if has("new project") { Icon::New }
+    else if has("new project") || has("new design") { Icon::New }
+    else if has("add a page") { Icon::AddPage }
+    else if has("this device") { Icon::Device }
+    else if has("guideline") { Icon::Guides }
+    else if has("whole page") { Icon::Fit }
+    else if has("dark or light") { Icon::Moon }
+    else if has("settings") { Icon::Settings }
+    else if has("help") { Icon::Help }
+    else if has("about") { Icon::Bulb }
+    else if has("photo editor") { Icon::Camera }
+    else if has("font") { Icon::Font }
     else if has("open") { Icon::Open }
     else if has("save as pdf") { Icon::Download }
     else if has("save as picture") { Icon::Picture }
-    else if has("to my art") || has("my art") { Icon::Heart }
+    else if has("my art") && !has("save") { Icon::Heart }
     else if has("save") { Icon::Save }
     else if has("google") { Icon::Search }
     else if has("ai") && (has("picture") || has("create")) { Icon::Sparkle }
@@ -1192,6 +1202,7 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("text box") { Icon::TextBox }
     else if has("headline") { Icon::Letter }
     else if has("text in a shape") { Icon::TextCircle }
+    else if has("address book") { Icon::Book }
     else if has("address") || has("merge") { Icon::Envelope }
     else if has("text shape") { Icon::Arc }
     else if has("fit text") { Icon::Corners }
@@ -1199,7 +1210,9 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("shadow") { Icon::Shadow }
     else if has("glow") { Icon::Glow }
     else if has("frame") { Icon::Frame }
-    else if has("see-through") || has("solid") { Icon::Opacity }
+    else if has("see-through") { Icon::Opacity }
+    else if has("solid") { Icon::Solid }
+    else if has("tint 100") { Icon::FillColor }
     else if has("tint") { Icon::Drop }
     else if has("seal") { Icon::Seal }
     else if has("flourish") { Icon::Flourish }
@@ -1221,13 +1234,11 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("more shapes") { Icon::Shapes }
     else if has("ungroup") { Icon::Ungroup }
     else if has("group") { Icon::Group }
-    else if has("address book") { Icon::Book }
     else if has("reminder") { Icon::Bell }
     else if has("calendar") { Icon::Calendar }
-    else if has("print preview") { Icon::Preview }
+    else if has("preview") { Icon::Preview }
     else if has("print") { Icon::Print }
     else if has("page setup") { Icon::PageSetup }
-    else if has("font") { Icon::Font }
     else if has("picture") { Icon::Picture }
     else if has("shape") || has("arrow") || has("cloud") || has("burst") { Icon::Shapes }
     else { Icon::Sparkle }
@@ -1567,4 +1578,31 @@ pub fn status_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         });
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tools listed together each get their own icon, and the stars only
+    /// mean AI (they're also what a tool without an icon would get).
+    #[test]
+    fn tools_side_by_side_have_different_icons() {
+        let mut groups: Vec<Vec<String>> = sections().iter().map(|s| s.tools.iter().map(|t| t.0.to_string()).collect()).collect();
+        groups.push(crate::phone::settings_tools().iter().map(|t| t.0.to_string()).collect());
+        // The drawers' tiles, read from where they're written.
+        for drawer in include_str!("modern.rs").split(" => {\n").filter(|d| d.contains("t(ui, \"")) {
+            groups.push(drawer.split("t(ui, \"").skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect());
+        }
+        groups.push(["Google Images", "From this device", "From my computer", "Create with AI"].map(String::from).to_vec());
+        assert!(groups.len() > 15);
+        for g in groups {
+            for (i, a) in g.iter().enumerate() {
+                assert!(tool_icon(a) != Icon::Sparkle || a.contains("AI"), "{a} has no icon of its own");
+                for b in &g[i + 1..] {
+                    assert!(tool_icon(a) != tool_icon(b), "{a} and {b} look the same");
+                }
+            }
+        }
+    }
 }

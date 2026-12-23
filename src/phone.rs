@@ -1,8 +1,9 @@
 //! The phone layout, used whenever the window is phone-sized: the page
 //! fills the screen, with the project's name, undo and redo along the top
 //! and five big buttons along the bottom. Each opens a sheet that comes up
-//! from the bottom. The tools for what's selected float just above the
-//! buttons (canvas.rs, selection_bar).
+//! from the bottom. Tools for what's selected take the buttons' place
+//! (phone_tools.rs). Held sideways there's little height to spare, so the
+//! buttons run down the left side and everything opens beside them.
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, vec2};
 
@@ -17,6 +18,50 @@ const SHORT: f32 = 480.0;
 
 pub fn fits(size: egui::Vec2) -> bool {
     size.x < NARROW || size.y < SHORT
+}
+
+/// Held sideways? A small upright phone with its keyboard up is also wider
+/// than tall, so width alone counts too.
+pub fn sideways(ctx: &egui::Context) -> bool {
+    let s = ctx.content_rect().size();
+    s.x >= 560.0 && s.x > s.y * 1.2
+}
+
+/// How wide the buttons' column is, held sideways.
+pub const COLUMN: f32 = 76.0;
+
+/// How wide a sheet or panel beside the buttons is, held sideways.
+pub fn side_width(ctx: &egui::Context) -> f32 {
+    ((ctx.content_rect().width() - COLUMN) * 0.56).min(336.0)
+}
+
+/// Lays out `n` big buttons: in a row, or down the side when the phone is
+/// held sideways (closer together, then scrolling, when it's very short).
+pub fn row_of(ui: &mut egui::Ui, n: usize, mut add: impl FnMut(&mut egui::Ui, usize, egui::Vec2)) {
+    if sideways(ui.ctx()) {
+        let size = vec2(ui.available_width(), (ui.available_height() / n as f32).floor().clamp(42.0, 60.0));
+        egui::ScrollArea::vertical().id_salt("phone-column").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for k in 0..n {
+                add(ui, k, size);
+            }
+        });
+    } else {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let size = vec2(ui.available_width() / n as f32, 54.0);
+            for k in 0..n {
+                add(ui, k, size);
+            }
+        });
+    }
+}
+
+/// Where the round part of a button in the row goes, above its word.
+pub fn pill_in(r: egui::Rect, width: f32) -> egui::Rect {
+    let h = (r.height() - 18.0).min(32.0);
+    let top = (r.height() - h - 18.0) / 2.0;
+    egui::Rect::from_center_size(r.center_top() + vec2(0.0, top + h / 2.0), vec2(width.min(r.width()), h))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,13 +134,12 @@ pub fn big_button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> bo
 /// Along the bottom: five buttons, each opening its sheet.
 pub fn bottom_bar(ui: &mut egui::Ui, app: &mut App) {
     let pal = theme::palette(app.settings.look);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let w = ui.available_width() / BUTTONS.len() as f32;
-        for (sheet, label, icon) in BUTTONS {
+    row_of(ui, BUTTONS.len(), |ui, k, size| {
+        {
+            let (sheet, label, icon) = BUTTONS[k];
             let on = app.sheet == Some(sheet);
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
-            let pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 18.0), vec2(54.0, 32.0));
+            let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+            let pill = pill_in(r, 54.0);
             if on {
                 ui.painter().rect_filled(pill, 16.0, pal.text);
             }
@@ -114,26 +158,32 @@ pub fn bottom_bar(ui: &mut egui::Ui, app: &mut App) {
     });
 }
 
-/// The open sheet, over the page and just above the bottom bar (`foot` is
-/// the bar's top edge). A tap outside puts it away.
-pub fn sheet(ctx: &egui::Context, app: &mut App, foot: f32) -> Option<Act> {
+/// The open sheet, over the page and next to the buttons (`bar` is where
+/// they are). A tap outside puts it away.
+pub fn sheet(ctx: &egui::Context, app: &mut App, bar: egui::Rect) -> Option<Act> {
     let sheet = app.sheet?;
     let mut out = None;
     let pal = theme::palette(app.settings.look);
     let screen = ctx.content_rect();
-    let above = egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), foot));
+    let side = sideways(ctx);
+    // everything but the buttons
+    let above = if side { screen.with_min_x(bar.right()) } else { screen.with_max_y(bar.top()) };
     let mut close = false;
     egui::Area::new(egui::Id::new("phone-shade")).order(egui::Order::Middle).fixed_pos(above.min).show(ctx, |ui| {
         let (r, resp) = ui.allocate_exact_size(above.size(), Sense::click());
         ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(70));
         close = resp.clicked();
     });
-    let height = (above.height() * 0.62).max(above.height().min(260.0));
-    let area = egui::Area::new(egui::Id::new("phone-sheet")).order(egui::Order::Middle).fixed_pos(egui::pos2(above.left(), foot - height)).show(ctx, |ui| {
-        let corner = egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 };
+    let place = if side {
+        above.with_max_x(above.left() + side_width(ctx))
+    } else {
+        above.with_min_y(above.bottom() - (above.height() * 0.62).max(above.height().min(260.0)))
+    };
+    let area = egui::Area::new(egui::Id::new("phone-sheet")).order(egui::Order::Middle).fixed_pos(place.min).show(ctx, |ui| {
+        let corner = if side { egui::CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 } } else { egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 } };
         egui::Frame::new().fill(pal.panel).corner_radius(corner).stroke(Stroke::new(1.0, theme::tones(app.settings.look).line)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
-            ui.set_width(above.width() - 30.0);
-            ui.set_height(height - 22.0);
+            ui.set_width(place.width() - 30.0);
+            ui.set_height(place.height() - 22.0);
             ui.horizontal(|ui| {
                 let name = BUTTONS.iter().find(|b| b.0 == sheet).map_or("", |b| b.1);
                 ui.label(RichText::new(name).size(20.0).bold());
@@ -163,6 +213,18 @@ pub fn sheet(ctx: &egui::Context, app: &mut App, foot: f32) -> Option<Act> {
 /// Where the More sheet keeps its open subject and the words searched for.
 const MORE: &str = "phone-more";
 
+/// The last subject, only here: on a computer these are in the menus.
+pub fn settings_tools() -> Vec<(&'static str, Act, &'static str)> {
+    vec![
+        ("Settings", Act::Settings, "Saving, snapping, margins and more"),
+        ("Dark or light", Act::ToggleLook, "Change how PrintCraft looks"),
+        ("Show the whole page", Act::Fit, "Fit the page to the screen"),
+        ("Guidelines", Act::ToggleGuides, "Show or hide the lines things snap to"),
+        ("Help", Act::HelpTopics, "How to do things"),
+        ("About PrintCraft", Act::About, "Version and thanks"),
+    ]
+}
+
 /// Every tool, by subject: tiles first, then that subject's tools. Or type
 /// to find one.
 fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
@@ -176,19 +238,12 @@ fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     subjects.push(crate::chrome::Section {
         title: "Settings & Help",
         icon: Icon::Settings,
-        tools: vec![
-            ("Settings", Act::Settings, "Saving, snapping, margins and more"),
-            ("Dark or light", Act::ToggleLook, "Change how PrintCraft looks"),
-            ("Show the whole page", Act::Fit, "Fit the page to the screen"),
-            ("Guidelines", Act::ToggleGuides, "Show or hide the lines things snap to"),
-            ("Help", Act::HelpTopics, "How to do things"),
-            ("About PrintCraft", Act::About, "Version and thanks"),
-        ],
+        tools: settings_tools(),
     });
     // One tool on a line; when it can't be used yet, what to do first.
     let line = |ui: &mut egui::Ui, app: &App, hue: usize, label: &str, tip: &str, act: &Act| {
         let why = app.why_disabled(act);
-        ui.add_enabled_ui(why.is_none(), |ui| crate::modern::tile(ui, crate::chrome::tool_icon(label), theme::HUES[hue % 5], label.trim_end_matches("..."), why.unwrap_or(tip))).inner
+        ui.add_enabled_ui(why.is_none(), |ui| crate::modern::tile(ui, crate::chrome::tool_icon(label), theme::HUES[hue % 5], label.trim_end_matches("..."), &why.unwrap_or(tip).replace("Click", "Tap").replace("your computer", "this device"))).inner
     };
     let find = words.trim().to_lowercase();
     if !find.is_empty() {
@@ -252,7 +307,7 @@ fn add_things(ui: &mut egui::Ui) -> Option<Act> {
             (Icon::Flourish, "Flourish", "Swirls, dividers and vines", Act::Ornaments),
             (Icon::Seal, "Seal", "An award seal", Act::Seal),
             (Icon::Signature, "Signature", "Your name in handwriting", Act::Signature),
-            (Icon::New, "Page", "Another page or panel", Act::AddPanel),
+            (Icon::AddPage, "Page", "Another page or panel", Act::AddPanel),
         ] {
             if crate::modern::tile(ui, icon, theme::HUES[1], label, sub) {
                 out = Some(act);

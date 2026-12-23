@@ -216,11 +216,22 @@ fn hue_strip(ui: &mut egui::Ui, h: &mut f32) -> bool {
 /// The whole chooser. `title` names what's being colored ("Fill color");
 /// `allow_none` adds "No color".
 pub fn chooser(ui: &mut egui::Ui, id: &str, title: &str, current: Rgba, settings: &mut Settings, allow_none: bool) -> Option<Picked> {
+    choose(ui, id, title, current, settings, allow_none, false)
+}
+
+/// `chooser` for fingers: as wide as there's room for, with bigger colors
+/// and tabs, and no heading (the phone's Color button shows the color).
+pub fn chooser_wide(ui: &mut egui::Ui, id: &str, current: Rgba, settings: &mut Settings) -> Option<Picked> {
+    choose(ui, id, "", current, settings, true, true)
+}
+
+fn choose(ui: &mut egui::Ui, id: &str, title: &str, current: Rgba, settings: &mut Settings, allow_none: bool, wide: bool) -> Option<Picked> {
     let mut out = None;
-    let width = 288.0;
+    let width = if wide { ui.available_width() } else { 288.0 };
     ui.set_width(width);
     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
     // What's chosen now, and the eyedropper.
+    if !wide {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
         if current.is_clear() {
@@ -242,10 +253,12 @@ pub fn chooser(ui: &mut egui::Ui, id: &str, title: &str, current: Rgba, settings
         });
     });
     ui.add_space(4.0);
+    }
     // Swatches, Custom or Goes with; the last one used is remembered.
     let tab_key = egui::Id::new("color-chooser-tab");
     let mut tab: usize = ui.ctx().data(|d| d.get_temp(tab_key)).unwrap_or(0);
-    if crate::widgets::segmented(ui, &mut tab, &["Swatches", "Custom", "Goes with"]) {
+    let tabs = ["Swatches", "Custom", "Goes with"];
+    if if wide { crate::widgets::segmented_wide(ui, &mut tab, &tabs) } else { crate::widgets::segmented(ui, &mut tab, &tabs) } {
         ui.ctx().data_mut(|d| d.insert_temp(tab_key, tab));
     }
     ui.add_space(4.0);
@@ -328,6 +341,17 @@ pub fn chooser(ui: &mut egui::Ui, id: &str, title: &str, current: Rgba, settings
             label(ui, "Three-way");
             row_of(ui, &[0.0, 120.0, 240.0].iter().map(|d| from_hsl(h + d, base_s, l.clamp(0.35, 0.65))).collect::<Vec<_>>(), "Three-way", &mut out);
         }
+    }
+    if wide {
+        // No Done here: lifting the finger settles a mixed color.
+        if tab == 1 && !current.is_clear() && ui.input(|i| i.pointer.primary_released()) {
+            settings.remember_color(current);
+        }
+        return out.inspect(|p| {
+            if let Picked::Color(c, true) = p {
+                settings.remember_color(*c);
+            }
+        });
     }
     ui.add_space(8.0);
     ui.separator();

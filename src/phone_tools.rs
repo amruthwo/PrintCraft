@@ -48,7 +48,7 @@ impl Tool {
         match self {
             Tool::Font => 330.0,
             Tool::Size => 214.0,
-            Tool::Color => 384.0,
+            Tool::Color => 440.0,
             Tool::Align => 196.0,
             Tool::Line => 380.0,
             Tool::Fade => 170.0,
@@ -79,7 +79,7 @@ pub fn buttons(app: &App) -> Option<Vec<Button>> {
     }
     let first = app.first_selected()?;
     if app.selected.len() > 1 {
-        return Some(vec![Do(Icon::Group, "Group", Act::Group), Open(Tool::Arrange), Open(Tool::Color), Open(Tool::Effects), Do(Icon::Copy, "Duplicate", Act::Duplicate), Open(Tool::More)]);
+        return Some(vec![Do(Icon::Group, "Group", Act::Group), Open(Tool::Arrange), Open(Tool::Color), Open(Tool::Effects), Do(Icon::Duplicate, "Duplicate", Act::Duplicate), Open(Tool::More)]);
     }
     Some(match &first.content {
         Content::Text { .. } | Content::Headline { .. } => vec![Edit, Open(Tool::Font), Open(Tool::Size), Open(Tool::Color), Open(Tool::Align), Open(Tool::Effects), Open(Tool::More)],
@@ -117,10 +117,9 @@ pub fn bar(ui: &mut egui::Ui, app: &mut App, list: &[Button]) -> Option<Act> {
     let mut out = None;
     let pal = theme::palette(app.settings.look);
     let look = app.shown_look();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let w = ui.available_width() / list.len() as f32;
-        for b in list {
+    crate::phone::row_of(ui, list.len(), |ui, k, room| {
+        {
+            let b = &list[k];
             let on = matches!(b, Button::Open(t) if app.tool == Some(*t));
             let words = match b {
                 Button::Done => "Done",
@@ -128,8 +127,8 @@ pub fn bar(ui: &mut egui::Ui, app: &mut App, list: &[Button]) -> Option<Act> {
                 Button::Open(t) => t.name(),
                 Button::Do(_, n, _) => n,
             };
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
-            let mut pill = egui::Rect::from_center_size(r.center_top() + vec2(0.0, 18.0), vec2(48.0_f32.min(w), 32.0));
+            let (r, resp) = ui.allocate_exact_size(room, Sense::click());
+            let mut pill = crate::phone::pill_in(r, 48.0);
             let ink = if on { pal.panel } else { pal.text };
             if *b == Button::Done {
                 pill = pill.expand2(vec2(4.0, 0.0));
@@ -211,7 +210,7 @@ pub fn inks(app: &App) -> Vec<Ink> {
 /// How tall the open panel is: what it wants, but never more than leaves
 /// the page half of `room`.
 pub fn panel_height(tool: Tool, room: f32) -> f32 {
-    let most = if tool == Tool::More { 0.58 } else { 0.52 };
+    let most = if matches!(tool, Tool::More | Tool::Color) { 0.58 } else { 0.52 };
     tool.height().min(room * most).max(120.0)
 }
 
@@ -282,7 +281,10 @@ pub fn cells(ui: &mut egui::Ui, app: &App, per: usize, list: &[(Option<Icon>, &s
                 let fill = if *on { pal.text } else if can && resp.is_pointer_button_down_on() { t.button_hover } else { t.button };
                 ui.painter().rect_filled(r, 14.0, fill);
                 let ink = if *on { pal.panel } else if can { pal.text } else { pal.muted.gamma_multiply(0.6) };
-                let font = egui::FontId::proportional(if icon.is_some() { 12.5 } else { 14.0 });
+                let size = if icon.is_some() { 12.5 } else { 14.0 };
+                // long words in a narrow button get a little smaller
+                let wide = ui.painter().layout_no_wrap(words.to_string(), egui::FontId::proportional(size), ink).size().x;
+                let font = egui::FontId::proportional(size * ((w - 10.0) / wide).clamp(0.8, 1.0));
                 if let Some(i) = icon {
                     icons::paint(ui.painter(), egui::Rect::from_center_size(r.center_top() + vec2(0.0, 22.0), vec2(22.0, 22.0)), *i, ink);
                     ui.painter().text(r.center_bottom() - vec2(0.0, 7.0), egui::Align2::CENTER_BOTTOM, *words, font, ink);
@@ -409,14 +411,14 @@ fn color(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) -> bool {
                 Ink::Line => "Lines",
             })
             .collect();
-        if crate::widgets::segmented(ui, &mut k, &names) {
+        if crate::widgets::segmented_wide(ui, &mut k, &names) {
             ui.ctx().data_mut(|d| d.insert_temp(key, k));
         }
     }
     let ink = list[k];
     let now = crate::chrome::shown_color(app, ink);
     let mut done = false;
-    let picked = ui.vertical_centered(|ui| ui.scope(|ui| crate::colors::chooser(ui, ["fill", "line", "text"][ink as usize], ink.name(), now, &mut app.settings, true)).inner).inner;
+    let picked = ui.scope(|ui| crate::colors::chooser_wide(ui, ["fill", "line", "text"][ink as usize], now, &mut app.settings)).inner;
     match picked {
         Some(crate::colors::Picked::Color(c, sure)) => {
             // A swatch leaves it open, to try another; Done (or the same one again) closes it.
@@ -431,8 +433,15 @@ fn color(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) -> bool {
         }
         None => {}
     }
-    if app.enabled(&Act::Gradient) && app.editing.is_none() {
-        tiles(ui, app, 1, &[(None, "Gradient...", Act::Gradient, false)], out);
+    let blend = app.enabled(&Act::Gradient) && app.editing.is_none();
+    let last = [(None, "Pick from the page", true, false), (None, "Gradient...", true, false)];
+    match cells(ui, app, 2, &last[..if blend { 2 } else { 1 }]) {
+        Some(0) => {
+            app.eyedropper = Some(ink as u8);
+            done = true;
+        }
+        Some(_) => *out = Some(Act::Gradient),
+        None => {}
     }
     done
 }
@@ -480,7 +489,7 @@ fn arrange(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     heading(ui, "Center on the page");
     tiles(ui, app, 3, &[w("Middle", Act::CenterPage), w("Across", Act::CenterH), w("Up and down", Act::CenterV)], out);
     heading(ui, "Turn and flip");
-    tiles(ui, app, 4, &[(Some(Icon::TurnLeft), "Turn left", Act::Rotate(-90.0), false), (Some(Icon::TurnRight), "Turn right", Act::Rotate(90.0), false), (Some(Icon::Resize), "Flip across", Act::FlipH, false), (Some(Icon::Resize), "Flip over", Act::FlipV, false)], out);
+    tiles(ui, app, 4, &[(Some(Icon::TurnLeft), "Turn left", Act::Rotate(-90.0), false), (Some(Icon::TurnRight), "Turn right", Act::Rotate(90.0), false), (Some(Icon::FlipH), "Flip across", Act::FlipH, false), (Some(Icon::FlipV), "Flip over", Act::FlipV, false)], out);
 }
 
 /// Everything else for what's selected, short enough to see at once: the
@@ -493,21 +502,21 @@ fn more(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         app,
         4,
         &[
-            i(Icon::Copy, "Duplicate", Act::Duplicate),
+            i(Icon::Duplicate, "Duplicate", Act::Duplicate),
             i(Icon::Trash, "Delete", Act::Delete),
             i(Icon::Cut, "Cut", Act::Cut),
             i(Icon::Copy, "Copy", Act::Copy),
             i(Icon::Paste, "Paste", Act::Paste),
             (Some(if locked { Icon::Unlock } else { Icon::Lock }), if locked { "Unlock" } else { "Lock" }, Act::Lock, locked),
             i(Icon::Fit, "Full page", Act::FullPage),
-            i(Icon::Group, "Select all", Act::SelectAll),
+            i(Icon::SelectAll, "Select all", Act::SelectAll),
         ],
         out,
     );
     match app.first_selected().map(|i| &i.content) {
         Some(Content::Text { .. }) => {
             heading(ui, "Text box");
-            tiles(ui, app, 4, &[i(Icon::TextCircle, "Shape", Act::TextShape), i(Icon::Bubble, "Bubble", Act::SpeechBubble), i(Icon::Arc, "Stretch", Act::StretchText), i(Icon::Fit, "Fit text", Act::FitText)], out);
+            tiles(ui, app, 4, &[i(Icon::TextCircle, "Shape", Act::TextShape), i(Icon::Bubble, "Bubble", Act::SpeechBubble), i(Icon::Arc, "Stretch", Act::StretchText), i(Icon::Corners, "Fit text", Act::FitText)], out);
         }
         Some(Content::Picture { .. }) => {
             heading(ui, "Picture");

@@ -689,28 +689,46 @@ impl Shell {
                 app.ring = None;
             }
         }
-        let mut foot = 0.0;
+        let mut buttons_at = egui::Rect::NOTHING;
         if phone {
-            egui::Panel::top("titlebar").frame(bar((8, 4))).show(ui, |ui| {
-                acts.extend(phone::top_bar(ui, app));
-            });
             // Tools for what's selected, or the five main buttons.
             let tools = if app.sheet.is_none() { phone_tools::buttons(app) } else { None };
             if !tools.as_ref().is_some_and(|l| app.tool.is_some_and(|t| l.contains(&phone_tools::Button::Open(t)) || l.contains(&phone_tools::Button::Open(phone_tools::Tool::More)))) {
                 app.tool = None;
             }
+            let side = phone::sideways(&ctx);
+            // Turned: show the whole page again, at its new size.
+            let turned = egui::Id::new("phone-side");
+            if ctx.data(|d| d.get_temp(turned)) != Some(side) {
+                ctx.data_mut(|d| d.insert_temp(turned, side));
+                app.fit_pending = true;
+                app.type_view = None;
+                app.tool_view = None;
+            }
+            let buttons = |ui: &mut egui::Ui, app: &mut App| match &tools {
+                Some(list) => phone_tools::bar(ui, app, list),
+                None => {
+                    phone::bottom_bar(ui, app);
+                    None
+                }
+            };
+            if side {
+                // Held sideways: the buttons run down the left, full height.
+                buttons_at = egui::Panel::left("phone-column").resizable(false).exact_size(phone::COLUMN).frame(bar((4, 4))).show(ui, |ui| acts.extend(buttons(ui, app))).response.rect;
+            }
+            // With the keyboard up too, the words need every bit of height.
+            if !(side && app.editing.is_some() && ctx.content_rect().height() < 300.0) {
+                egui::Panel::top("titlebar").frame(bar((8, if side { 1 } else { 4 }))).show(ui, |ui| {
+                    acts.extend(phone::top_bar(ui, app));
+                });
+            }
             let room = ui.available_height();
-            foot = egui::Panel::bottom("phone-buttons")
-                .frame(bar((6, 6)))
-                .show(ui, |ui| match &tools {
-                    Some(list) => acts.extend(phone_tools::bar(ui, app, list)),
-                    None => phone::bottom_bar(ui, app),
-                })
-                .response
-                .rect
-                .top();
+            if !side {
+                buttons_at = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| acts.extend(buttons(ui, app))).response.rect;
+            }
             if let Some(tool) = app.tool {
-                egui::Panel::bottom("phone-tool").resizable(false).exact_size(phone_tools::panel_height(tool, room)).frame(bar((14, 8))).show(ui, |ui| {
+                let panel = if side { egui::Panel::left("phone-tool-side").exact_size(phone::side_width(&ctx)) } else { egui::Panel::bottom("phone-tool").exact_size(phone_tools::panel_height(tool, room)) };
+                panel.resizable(false).frame(bar((14, 8))).show(ui, |ui| {
                     acts.extend(phone_tools::panel(ui, app, tool));
                 });
             }
@@ -767,7 +785,7 @@ impl Shell {
             acts.extend(canvas::show(ui, app));
         });
         if phone {
-            acts.extend(phone::sheet(&ctx, app, foot));
+            acts.extend(phone::sheet(&ctx, app, buttons_at));
             if app.screenshot.is_some() && app.ring.is_none() && std::env::var("PRINTCRAFT_OPEN").is_ok_and(|v| v == "ring") {
                 ring::pose(app, ctx.content_rect().center(), ctx.content_rect(), "Align");
             }

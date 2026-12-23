@@ -257,6 +257,31 @@ pub fn segmented(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool
     segmented_icons(ui, value, &with)
 }
 
+/// `segmented` for fingers: as wide as there's room for, and taller.
+pub fn segmented_wide(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool {
+    let pal = theme::palette(look(ui));
+    let t = theme::tones(look(ui));
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+    ui.painter().rect_filled(track, CornerRadius::same(16), t.button);
+    let w = (track.width() - 6.0) / choices.len() as f32;
+    let mut changed = false;
+    for (i, c) in choices.iter().enumerate() {
+        let r = Rect::from_min_size(track.min + vec2(3.0 + i as f32 * w, 3.0), vec2(w, 42.0));
+        let resp = ui.interact(r, ui.scope_id().with(("seg", c)), Sense::click());
+        named(&resp, egui::WidgetType::RadioButton, Some(i == *value), c);
+        if i == *value {
+            ui.painter().rect_filled(r.translate(vec2(0.0, 1.0)), CornerRadius::same(13), Color32::from_black_alpha(18));
+            ui.painter().rect_filled(r, CornerRadius::same(13), t.field);
+        }
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *c, egui::FontId::proportional(15.0), if i == *value { pal.text } else { pal.muted });
+        if resp.clicked() && *value != i {
+            *value = i;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// `segmented`, with an icon before some of the words (Tall and Wide
 /// pages, the kinds of report).
 pub fn segmented_icons(ui: &mut egui::Ui, value: &mut usize, choices: &[(Option<crate::icons::Icon>, &str)]) -> bool {

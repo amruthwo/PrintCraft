@@ -340,7 +340,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         let n = app.doc.panels.len();
         // a phone has no room to spare around the page
         let edge = if app.phone { 20.0 } else { 60.0 };
-        let one = ((w - edge) / (pw * SCREEN_PPI)).min((h - 60.0 - label) / (ph * SCREEN_PPI));
+        let one = ((w - edge) / (pw * SCREEN_PPI)).min((h - if app.phone { 28.0 } else { 60.0 } - label) / (ph * SCREEN_PPI));
         let s = if legacy || n == 1 {
             one
         } else if app.settings.tile_pages {
@@ -479,9 +479,13 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         let page = active_rect(&placed, app.panel).min;
         let (top, bottom) = (page.y + f.y * scale, page.y + (f.y + f.h) * scale);
         let by = if bottom > area.bottom() - 16.0 { (area.bottom() - 16.0 - bottom).max(area.top() + 34.0 - top) } else { 0.0 };
-        app.tool_view = Some((app.pan, app.pan + vec2(0.0, by.min(0.0))));
-        if by < 0.0 {
-            app.pan.y += by;
+        // Sideways, the panel is beside the page instead.
+        let (left, right) = (page.x + f.x * scale, page.x + (f.x + f.w) * scale);
+        let across = if left < area.left() + 16.0 { area.left() + 16.0 - left } else if right > area.right() - 16.0 { (area.right() - 16.0 - right).max(area.left() + 16.0 - left) } else { 0.0 };
+        let by = vec2(if crate::phone::sideways(&ctx) { across } else { 0.0 }, by.min(0.0));
+        app.tool_view = Some((app.pan, app.pan + by));
+        if by != Vec2::ZERO {
+            app.pan += by;
             ctx.request_repaint();
         }
     }
@@ -686,7 +690,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         press(app, &view, p, &items, true, &ctx);
         if app.phone {
             app.tool = None;
-            crate::ring::open(app, p, area);
+            // over the bars too, where the page alone hasn't the height
+            let room = if area.height() < 356.0 { ctx.content_rect() } else { area };
+            crate::ring::open(app, p, room);
         }
     }
     if down

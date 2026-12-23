@@ -153,7 +153,7 @@ app without a window (`src/sweep.rs`, a few minutes):
   in both layouts.
 - **the phone layout**: at three phone sizes, every sheet opens and closes,
   nothing overlaps, and adding and typing work.
-- **the phone's tools** (`phone_tools.rs`): every tool for every kind of item
+- **the phone's tools** (`phone_tools.rs`), upright and sideways: every tool for every kind of item
   fits, overlaps nothing and closes.
 - **touch**: on the phone layout, tap, drag, lasso, pinch, two-finger move,
   the ring (`ring.rs`), and typing
