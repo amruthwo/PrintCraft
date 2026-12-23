@@ -117,7 +117,8 @@ from your browser or file app. It has everything the browser version has, works 
 * takes pictures shared from other apps: choose *Share*, then *PrintCraft*
 * keeps a copy of unsaved work, and offers it back next time
 
-To update it, install a newer `.apk` over it.
+PrintCraft tells you when there's a new version. Download it and open the file to update; your designs and settings
+stay as they are.
 
 The installers aren't code-signed. On **Windows**, SmartScreen may say "Windows protected your PC": choose
 *More info → Run anyway*. On **macOS**, right-click the app and choose *Open* the first time.

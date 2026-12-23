@@ -38,7 +38,7 @@ const TOPICS: [(&str, &str, &str); 31] = [
 /// Every topic, worded for a mouse or for fingers.
 pub fn topics(touch: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
     // The browser version is always the newest.
-    TOPICS.into_iter().filter(|t| !(crate::platform::WEB && t.0 == "Updates")).map(move |(title, mouse, fingers)| (title, if touch && !fingers.is_empty() { fingers } else { mouse }))
+    TOPICS.into_iter().filter(|t| (crate::update::wanted_here() || t.0 != "Updates")).map(move |(title, mouse, fingers)| (title, if touch && !fingers.is_empty() { fingers } else { mouse }))
 }
 
 #[cfg(test)]

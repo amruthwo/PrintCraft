@@ -569,7 +569,7 @@ pub fn settings_tools() -> Vec<(&'static str, Act, &'static str)> {
         ("Report a problem", Act::Report, "Or suggest an idea"),
         ("About PrintCraft", Act::About, "Version and thanks"),
     ];
-    if !crate::platform::WEB {
+    if crate::update::wanted_here() {
         list.push(("Check for updates", Act::CheckUpdates, "See if there's a newer PrintCraft"));
     }
     list

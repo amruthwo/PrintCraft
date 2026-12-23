@@ -62,6 +62,7 @@ body:
         - .rpm
         - AppImage
         - Portable .tar.gz (Linux)
+        - Android app (.apk)
         - Built from source
         - Web version
   - type: input

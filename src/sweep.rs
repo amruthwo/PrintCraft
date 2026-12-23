@@ -268,6 +268,10 @@ fn crowded_windows() -> Vec<(&'static str, Maker)> {
             let name = format!("printcraft-linux-{}.AppImage", crate::update::arch());
             update(Stage::Available(release(vec![Asset { name, url: String::new(), size: 123_000_000, digest: None }])))
         }),
+        ("Update: Android", |_| {
+            let asset = Asset { name: "printcraft-10.20.30-android.apk".into(), url: String::new(), size: 7_000_000, digest: None };
+            Dialog::Update(Box::new(UpdateState { stage: Stage::Available(release(vec![asset])), slot: None, install: Install::Android, save_first: false }))
+        }),
         ("Update: no package", |_| update(Stage::Available(release(Vec::new())))),
         ("Update: up to date", |_| update(Stage::UpToDate)),
         ("Update: ready", |_| update(Stage::Ready("x".into()))),

@@ -428,7 +428,7 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         item(ui, app, "Getting Around", Act::Help, out);
         ui.separator();
         item(ui, app, "Report a Problem or Suggest an Idea...", Act::Report, out);
-        if !crate::platform::WEB {
+        if crate::update::wanted_here() {
             item(ui, app, "Check for Updates...", Act::CheckUpdates, out);
         }
         ui.separator();

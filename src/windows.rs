@@ -421,7 +421,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
         (Icon::Help, "Troubleshooting"),
     ]
     .into_iter()
-    .filter(|(_, n)| desktop || !matches!(*n, "Updates" | "Troubleshooting"))
+    .filter(|(_, n)| match *n { "Updates" => crate::update::wanted_here(), "Troubleshooting" => desktop, _ => true })
     .collect();
     app.settings_section = app.settings_section.min(sections.len() - 1);
     let pal = crate::theme::palette(app.settings.look);

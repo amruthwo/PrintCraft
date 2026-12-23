@@ -67,7 +67,7 @@ impl ReportState {
 fn os_details() -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        return web_sys::window().and_then(|w| w.navigator().user_agent().ok()).map(|ua| format!("Web browser ({ua})")).unwrap_or_else(|| "Web browser".into());
+        return web_sys::window().and_then(|w| w.navigator().user_agent().ok()).map(|ua| format!("{} ({ua})", if crate::platform::in_app() { "Android app" } else { "Web browser" })).unwrap_or_else(|| "Web browser".into());
     }
     #[cfg(target_os = "linux")]
     {

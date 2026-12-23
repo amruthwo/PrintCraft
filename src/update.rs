@@ -2,7 +2,8 @@
 //! asked), picks the file that matches how this copy was installed (the
 //! same package type and processor), downloads it with a progress bar,
 //! checks it against GitHub's SHA-256, and installs it where that can be
-//! done safely. Desktop only; the browser version is always current.
+//! done safely. The Android app hands the new file to the web browser and
+//! Android installs it. The browser version is always current.
 
 use crate::fonts::Bold as _;
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ pub enum Install {
     Deb,
     Rpm,
     Tarball,
+    Android,
     /// Built from source, or the browser version: no package to update.
     Other,
 }
@@ -41,6 +43,7 @@ impl Install {
             Install::Deb => ".deb",
             Install::Rpm => ".rpm",
             Install::Tarball => "Portable .tar.gz (Linux)",
+            Install::Android => "Android app (.apk)",
             Install::Other if crate::platform::WEB => "Web version",
             Install::Other => "Built from source",
         }
@@ -55,8 +58,17 @@ pub fn arch() -> &'static str {
     }
 }
 
+/// Does this version look for updates? Not in a browser, where it's always
+/// the newest.
+pub fn wanted_here() -> bool {
+    !crate::platform::WEB || crate::platform::in_app()
+}
+
 /// Work out how this copy was installed.
 pub fn detect() -> Install {
+    if crate::platform::in_app() {
+        return Install::Android;
+    }
     if crate::platform::WEB {
         return Install::Other;
     }
@@ -109,6 +121,7 @@ fn wanted(install: Install) -> Vec<String> {
         Install::Deb => vec![format!("linux-{a}.deb")],
         Install::Rpm => vec![format!("linux-{a}.rpm")],
         Install::Tarball => vec![format!("linux-{a}.tar.gz")],
+        Install::Android => vec!["android.apk".into()],
         Install::Other => Vec::new(),
     }
 }
@@ -151,10 +164,10 @@ pub fn current_version() -> &'static str {
 }
 
 /// Ask GitHub about the newest release.
-pub fn latest() -> Result<Release, String> {
+pub async fn latest() -> Result<Release, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let agent = concat!("PrintCraft/", env!("CARGO_PKG_VERSION"), " (update check)");
-    let body = crate::platform::http_get(&url, agent, 20).map_err(|e| if e == crate::platform::DESKTOP_ONLY { e } else { "PrintCraft couldn't reach GitHub to check for updates. Check the internet connection and try again.".into() })?;
+    let body = crate::platform::fetch(&url, agent, 20).await.map_err(|e| if e == crate::platform::DESKTOP_ONLY { e } else { "PrintCraft couldn't reach GitHub to check for updates. Check the internet connection and try again.".into() })?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "GitHub's answer couldn't be read.".to_string())?;
     let tag = v["tag_name"].as_str().ok_or("No release found.")?;
     let assets = v["assets"]
@@ -196,15 +209,15 @@ pub enum Stage {
 pub type Slot = Arc<Mutex<Option<Stage>>>;
 
 pub fn due(settings: &crate::settings::Settings) -> bool {
-    !crate::platform::WEB && settings.check_updates && crate::platform::now_ms().saturating_sub(settings.last_update_check) > DAY_MS
+    wanted_here() && settings.check_updates && crate::platform::now_ms().saturating_sub(settings.last_update_check) > DAY_MS
 }
 
 /// Start a check in the background.
 pub fn check(ctx: &eframe::egui::Context) -> Slot {
     let slot: Slot = Arc::new(Mutex::new(None));
     let (out, ctx) = (slot.clone(), ctx.clone());
-    crate::platform::spawn(move || {
-        let stage = match latest() {
+    crate::platform::spawn_waiting(async move {
+        let stage = match latest().await {
             Ok(r) if is_newer(&r.version, current_version()) => Stage::Available(r),
             Ok(_) => Stage::UpToDate,
             Err(e) => Stage::Failed(e),
@@ -340,7 +353,7 @@ pub fn install(install: Install, file: &std::path::Path) -> Result<(String, bool
             crate::platform::open_path(file.parent().unwrap_or(file));
             Ok((format!("The new version was saved to {shown}. Unpack it over your PrintCraft folder (close PrintCraft first)."), false))
         }
-        Install::Other => Err("This copy of PrintCraft wasn't installed from a release, so it can't update itself.".into()),
+        Install::Android | Install::Other => Err("This copy of PrintCraft wasn't installed from a release, so it can't update itself.".into()),
     }
 }
 
@@ -358,9 +371,10 @@ mod tests {
 
     #[test]
     fn picks_the_matching_file() {
-        let names = ["printcraft-0.2.0-windows-x86_64-setup.exe", "printcraft-0.2.0-windows-arm64-setup.exe", "printcraft-0.2.0-linux-x86_64.AppImage", "printcraft-0.2.0-linux-arm64.deb", "printcraft-0.2.0-macos-universal.dmg"];
+        let names = ["printcraft-0.2.0-windows-x86_64-setup.exe", "printcraft-0.2.0-windows-arm64-setup.exe", "printcraft-0.2.0-linux-x86_64.AppImage", "printcraft-0.2.0-linux-arm64.deb", "printcraft-0.2.0-macos-universal.dmg", "printcraft-0.2.0-android.apk"];
         let r = Release { version: "0.2.0".into(), notes: String::new(), page: String::new(), assets: names.iter().map(|n| Asset { name: (*n).into(), url: String::new(), size: 0, digest: None }).collect() };
         assert_eq!(r.asset_for(Install::MacApp).map(|a| a.name), Some("printcraft-0.2.0-macos-universal.dmg".into()));
+        assert_eq!(r.asset_for(Install::Android).map(|a| a.name), Some("printcraft-0.2.0-android.apk".into()));
         // No arm64 .msi: falls back to the setup .exe.
         if arch() == "arm64" {
             assert_eq!(r.asset_for(Install::WindowsMsi).map(|a| a.name), Some("printcraft-0.2.0-windows-arm64-setup.exe".into()));
@@ -443,7 +457,8 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                     });
                 }
                 let asset = r.asset_for(st.install);
-                let main = if asset.is_some() { "Download and Install" } else { "Open the Download Page" };
+                let android = st.install == Install::Android;
+                let main = if android && asset.is_some() { "Download" } else if asset.is_some() { "Download and Install" } else { "Open the Download Page" };
                 let mut skip = false;
                 let (go, later) = crate::widgets::footer_end(ui, main, true, Some("Remind Me Later"), |ui| {
                     skip = crate::widgets::tertiary(ui, "Skip This Version").on_hover_text("Don't remind me about this version again").clicked();
@@ -453,6 +468,10 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
                 });
                 if go {
                     match &asset {
+                        Some(asset) if android => {
+                            crate::platform::open_url(&asset.url);
+                            next = Some(Stage::Done("Your web browser is downloading the new version. When it's done, open the file and choose Update. Your designs and settings stay as they are.".into()));
+                        }
                         Some(asset) => {
                             let got = Arc::new(AtomicU64::new(0));
                             st.slot = Some(download(asset.clone(), got.clone(), ctx));

@@ -300,6 +300,8 @@ pub struct App {
     pub settings_section: usize,
     /// The daily update check running in the background.
     pub update_job: Option<crate::update::Slot>,
+    /// Android app: when it last thought of looking for an update.
+    pub update_thought: u64,
     /// Opening the problem report: 2 = wait a frame for menus to close,
     /// 1 = picture of the window taken, open the form next.
     pub report_stage: u8,
@@ -382,6 +384,7 @@ impl App {
             last_autosave: 0.0,
             confirm_close: false,
             check_fonts: false,
+            update_thought: crate::platform::now_ms(),
             saving: None,
             close_when_saved: false,
             fonts_asked: Default::default(),
@@ -1184,6 +1187,15 @@ impl App {
 
     /// Android app: how saving went, and its Back button.
     pub fn poll_app(&mut self, ctx: &egui::Context) {
+        // The app can stay open for weeks, so the daily look for a new
+        // version can't wait for the next start.
+        let now = crate::platform::now_ms();
+        if crate::platform::in_app() && now.saturating_sub(self.update_thought) > 3_600_000 {
+            self.update_thought = now;
+            if self.update_job.is_none() && crate::update::due(&self.settings) {
+                self.update_job = Some(crate::update::check(ctx));
+            }
+        }
         if let Some((how, place)) = crate::platform::take_saved() {
             self.android_saved(&how, place, ctx);
         }
