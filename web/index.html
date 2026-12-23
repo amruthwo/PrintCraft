@@ -37,6 +37,53 @@
       view.addEventListener("resize", fit);
       view.addEventListener("scroll", fit);
     }
+    // Typing on the page with a phone's keyboard. The browser field that
+    // eframe types into only ever holds the last few letters, so a keyboard
+    // can't move the cursor through the text (or correct older words).
+    // While words on the page are typed, PrintCraft keeps that field the same
+    // as the text box, cursor included, and takes over what changes in it
+    // (keyboard_* in src/platform.rs).
+    const pc = { key: null, el: null, text: "", a: 0, b: 0, changed: false };
+    const plain = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    // Did the keyboard move the cursor since PrintCraft last placed it?
+    const moved = () => pc.key !== null && document.activeElement === pc.el && plain.get.call(pc.el) === pc.text
+      && (pc.el.selectionStart !== pc.a || pc.el.selectionEnd !== pc.b);
+    window.pcSync = (key, text, a, b) => {
+      const el = document.activeElement;
+      if (!el || el.tagName !== "INPUT") return;
+      if (pc.el !== el) {
+        pc.el = el;
+        // eframe empties the field now and then; not while it's ours
+        Object.defineProperty(el, "value", { configurable: true, get() { return plain.get.call(el); }, set(v) { if (pc.key === null) plain.set.call(el, v); } });
+      }
+      if (pc.key !== key) { pc.key = key; pc.changed = false; el.setAttribute("autocapitalize", "sentences"); }
+      else if (moved()) { changed(); return; }
+      if (pc.changed) return;
+      pc.text = text; pc.a = a; pc.b = b;
+      if (el.value !== text) plain.set.call(el, text);
+      if (el.selectionStart !== a || el.selectionEnd !== b) el.setSelectionRange(a, b);
+    };
+    window.pcTake = (key) => {
+      if (pc.key !== key || !(pc.changed || moved())) return undefined;
+      pc.changed = false;
+      pc.text = pc.el.value; pc.a = pc.el.selectionStart; pc.b = pc.el.selectionEnd;
+      return [pc.el.value, pc.el.selectionStart, pc.el.selectionEnd];
+    };
+    window.pcStop = () => {
+      if (pc.key === null) return;
+      pc.key = null; pc.changed = false;
+      plain.set.call(pc.el, "");
+      pc.el.setAttribute("autocapitalize", "off");
+    };
+    const mine = (e) => pc.key !== null && e.target === pc.el;
+    const changed = () => { pc.changed = true; if (window.pcWake) window.pcWake(); };
+    for (const kind of ["input", "compositionstart", "compositionend"]) {
+      window.addEventListener(kind, (e) => { if (mine(e)) { e.stopImmediatePropagation(); changed(); } }, true);
+    }
+    // The keyboard moved the cursor (sliding along Gboard's space bar).
+    document.addEventListener("selectionchange", () => {
+      if (moved()) changed();
+    }, true);
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }
   </script>
 </body>

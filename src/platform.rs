@@ -34,6 +34,36 @@ pub fn offline() -> bool {
     OFFLINE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A browser's one-line field can't hold line breaks, so this stands in for
+/// them (it's as long as one, so cursors still match).
+const LINE: char = '\u{2028}';
+
+/// Text and cursor (in characters) for a browser field, which counts in UTF-16.
+#[allow(dead_code)]
+fn to_field(text: &str, sel: (usize, usize)) -> (String, u32, u32) {
+    let at = |n: usize| text.chars().take(n).map(char::len_utf16).sum::<usize>() as u32;
+    (text.replace('\n', &LINE.to_string()), at(sel.0), at(sel.1))
+}
+
+/// And back.
+#[allow(dead_code)]
+fn from_field(field: &str, a: u32, b: u32) -> (String, (usize, usize)) {
+    let at = |n: u32| {
+        let mut left = n as usize;
+        field.chars().take_while(|c| { let fits = left >= c.len_utf16(); left = left.saturating_sub(c.len_utf16()); fits }).count()
+    };
+    (field.replace(LINE, "\n"), (at(a), at(b)))
+}
+
+#[test]
+fn keyboard_field_keeps_lines_and_cursor() {
+    let text = "Bake 🎂 sale\nSaturday";
+    let (field, a, b) = to_field(text, (6, 13));
+    assert!(!field.contains('\n') && (a, b) == (7, 14));
+    assert_eq!(from_field(&field, a, b), (text.to_string(), (6, 13)));
+    assert_eq!(from_field(&field, 0, 99).1, (0, text.chars().count()));
+}
+
 /// In a dry run, note `what` and return true (so the caller skips it).
 pub fn held_back(what: impl Into<String>) -> bool {
     if dry_run() {
@@ -285,6 +315,13 @@ mod imp {
         }
     }
 
+    // Only the web version has to help a phone's keyboard along.
+    pub fn keyboard_sync(_ctx: &eframe::egui::Context, _key: &str, _text: &str, _sel: (usize, usize)) {}
+    pub fn keyboard_take(_key: &str) -> Option<(String, (usize, usize))> {
+        None
+    }
+    pub fn keyboard_stop() {}
+
     /// Download from the internet (at most 60 MB), with a time limit.
     pub fn http_get(url: &str, agent: &str, seconds: u64) -> Result<Vec<u8>, String> {
         if offline() {
@@ -325,7 +362,7 @@ mod imp {
 mod imp {
     use super::*;
     use std::path::Path;
-    use wasm_bindgen::JsCast;
+    use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen::closure::Closure;
 
     const SETTINGS_KEY: &str = "printcraft.settings";
@@ -503,6 +540,47 @@ mod imp {
 
     pub fn set_clipboard_text(ctx: &egui::Context, text: &str) {
         ctx.copy_text(text.to_string());
+    }
+
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        // web/index.html
+        #[wasm_bindgen(js_namespace = window, js_name = pcSync)]
+        fn pc_sync(key: &str, text: &str, a: u32, b: u32);
+        #[wasm_bindgen(js_namespace = window, js_name = pcTake)]
+        fn pc_take(key: &str) -> JsValue;
+        #[wasm_bindgen(js_namespace = window, js_name = pcStop)]
+        fn pc_stop();
+    }
+
+    /// Show the phone's keyboard the text being typed and its cursor (counted
+    /// in characters). `key` tells one text box from another.
+    pub fn keyboard_sync(ctx: &eframe::egui::Context, key: &str, text: &str, sel: (usize, usize)) {
+        thread_local!(static WAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        if !WAKE.replace(true) {
+            let ctx = ctx.clone();
+            let wake = Closure::<dyn Fn()>::new(move || ctx.request_repaint());
+            if let Some(w) = web_sys::window() {
+                let _ = js_sys::Reflect::set(&w, &"pcWake".into(), wake.as_ref());
+            }
+            wake.forget();
+        }
+        let (field, a, b) = super::to_field(text, sel);
+        pc_sync(key, &field, a, b);
+    }
+
+    /// The text and cursor, if the keyboard changed them.
+    pub fn keyboard_take(key: &str) -> Option<(String, (usize, usize))> {
+        let v = pc_take(key);
+        if v.is_undefined() {
+            return None;
+        }
+        let v = js_sys::Array::from(&v);
+        Some(super::from_field(&v.get(0).as_string()?, v.get(1).as_f64()? as u32, v.get(2).as_f64()? as u32))
+    }
+
+    pub fn keyboard_stop() {
+        pc_stop();
     }
 
     pub fn http_get(_url: &str, _agent: &str, _seconds: u64) -> Result<Vec<u8>, String> {

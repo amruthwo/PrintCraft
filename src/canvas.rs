@@ -393,6 +393,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         ctx.data_mut(|d| d.remove::<(f32, Pos2, usize, usize)>(memo));
     }
     app.redrawn = 0;
+    if app.editing.is_none() {
+        crate::platform::keyboard_stop();
+    }
     let scale = SCREEN_PPI * app.zoom;
 
     // Lay the pages out. Every-page view: pages hang from the top of the
@@ -878,6 +881,17 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
                 ui.fonts_mut(|f| f.layout_job(job))
             };
+            let edit_id = egui::Id::new(("table-cell", id, cell));
+            // What a phone's own keyboard changed, in the words or the cursor.
+            let typing_key = format!("{id} {cell:?}");
+            if app.phone
+                && let Some((new, (a, b))) = crate::platform::keyboard_take(&typing_key)
+            {
+                text = new;
+                let mut st = egui::text_edit::TextEditState::load(&ctx, edit_id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))));
+                st.store(&ctx, edit_id);
+            }
             let mut edit = egui::TextEdit::multiline(&mut text)
                 .layouter(&mut layouter)
                 .hint_text(if cell.is_some() { "" } else { "Type your text here" })
@@ -892,7 +906,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             edit = edit.font(egui::FontId::new((look.size * to_pts).max(4.0), app.fonts.ensure(&ctx, &look.family, false, false)));
             // Take the keyboard in this very frame: phones only bring theirs
             // up in answer to a tap.
-            let edit_id = egui::Id::new(("table-cell", id, cell));
             edit = edit.id(edit_id);
             if ctx.memory(|m| m.focused().is_none()) {
                 ctx.memory_mut(|m| m.request_focus(edit_id));
@@ -905,6 +918,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             }
             if let Some(cr) = out_edit.cursor_range {
                 let (a, b) = (cr.primary.index.min(cr.secondary.index), cr.primary.index.max(cr.secondary.index));
+                if app.phone && er.has_focus() {
+                    crate::platform::keyboard_sync(&ctx, &typing_key, &text, (a.into(), b.into()));
+                }
                 if a != b {
                     app.edit_sel = Some((a.into(), b.into()));
                 } else if er.has_focus() {
