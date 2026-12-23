@@ -163,7 +163,8 @@ pub enum Dialog {
     AddressPick,
     Reminders,
     ContentPacks,
-    Fonts { list: Vec<(String, String)>, filter: String, error: Option<String>, previews: HashMap<String, Option<TextureHandle>> },
+    /// `style`: 0 for all, or one of online::FONT_STYLES counted from 1.
+    Fonts { list: Vec<crate::online::WebFont>, filter: String, style: usize, error: Option<String>, previews: HashMap<String, FontPreview> },
     Help { query: String },
     Settings,
     RenameTab { index: usize, name: String },
@@ -314,7 +315,7 @@ impl Dialog {
     }
     pub fn fonts(app: &mut App, ctx: &egui::Context) -> Self {
         app.online.list_fonts(ctx);
-        Dialog::Fonts { list: Vec::new(), filter: String::new(), error: None, previews: HashMap::new() }
+        Dialog::Fonts { list: Vec::new(), filter: String::new(), style: 0, error: None, previews: HashMap::new() }
     }
 }
 
@@ -457,7 +458,7 @@ fn drain_online(app: &mut App, dialogs: &mut [Dialog], ctx: &egui::Context) {
                     .map(|(w, h, rgba)| ctx.load_texture(format!("webfont-{id}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR));
                 for d in dialogs.iter_mut() {
                     if let Dialog::Fonts { previews, .. } = d {
-                        previews.insert(id.clone(), tex.clone());
+                        previews.insert(id.clone(), tex.clone().map_or(FontPreview::Missing, FontPreview::Ready));
                     }
                 }
             }
@@ -470,6 +471,14 @@ fn drain_online(app: &mut App, dialogs: &mut [Dialog], ctx: &egui::Context) {
             }
         }
     }
+}
+
+/// How a font in the Online Fonts window looks, once it's here. `Missing`
+/// is its own state so fonts that can't be shown don't hold up the rest.
+pub enum FontPreview {
+    Waiting,
+    Ready(TextureHandle),
+    Missing,
 }
 
 thread_local! {
@@ -1412,9 +1421,9 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
               });
             });
         }
-        Dialog::Fonts { list, filter, error, previews } => {
+        Dialog::Fonts { list, filter, style, error, previews } => {
             let mut install = None;
-            window("Online Fonts").open(&mut open).default_size([460.0, 480.0]).show(ctx, |ui| {
+            window("Online Fonts").open(&mut open).default_size([580.0, 620.0]).show(ctx, |ui| {
                 crate::widgets::hint(ui, "Free fonts with open licenses. Click one to add it to PrintCraft.");
                 ui.add_space(6.0);
                 crate::widgets::search(ui, filter, "Find a font", ui.available_width());
@@ -1428,28 +1437,50 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         ui.label("Getting the font list…");
                     });
                 }
-                let f = filter.to_lowercase();
-                let waiting = previews.values().filter(|v| v.is_none()).count();
+                let found: Vec<&crate::online::WebFont> = list.iter().filter(|f| (*style == 0 || f.style == *style - 1) && f.matches(filter)).collect();
+                if !list.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                        for (k, name) in std::iter::once("All").chain(crate::online::FONT_STYLES).enumerate() {
+                            if crate::widgets::chip(ui, name, *style == k).clicked() {
+                                *style = k;
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    crate::widgets::hint(ui, &match found.len() {
+                        0 => "No fonts match. Try another word or style.".to_string(),
+                        1 => "1 font".to_string(),
+                        n => format!("{n} fonts"),
+                    });
+                    ui.add_space(4.0);
+                }
+                let waiting = previews.values().filter(|v| matches!(v, FontPreview::Waiting)).count();
                 let mut ask = Vec::new();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (id, fam) in list.iter().filter(|(_, n)| f.is_empty() || n.to_lowercase().contains(&f)).take(300) {
+                // Only the rows in sight are drawn, so the list can be any length.
+                // A new search or style starts from the top.
+                egui::ScrollArea::vertical().id_salt(("online-fonts", *style, filter.as_str())).auto_shrink([false, false]).show_rows(ui, 40.0, found.len(), |ui, rows| {
+                    for font in &found[rows] {
                         let (r, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
                         let v = ui.visuals();
                         if row.hovered() {
                             ui.painter().rect_filled(r, 12.0, crate::theme::tones(crate::widgets::look(ui)).button);
                         }
-                        ui.painter().text(r.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, fam, egui::FontId::proportional(14.0), v.text_color());
-                        match previews.get(id) {
-                            Some(Some(t)) => {
+                        ui.painter().text(r.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, &font.family, egui::FontId::proportional(14.0), v.text_color());
+                        match previews.get(&font.id) {
+                            Some(FontPreview::Ready(t)) => {
                                 let s = t.size_vec2();
                                 let k = 24.0 / s.y.max(1.0);
                                 let img = egui::Rect::from_min_size(egui::pos2(r.right() - s.x * k - 90.0, r.center().y - 12.0), s * k);
                                 ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), ui.visuals().text_color());
                             }
-                            Some(None) => {}
+                            Some(FontPreview::Waiting) => {}
+                            Some(FontPreview::Missing) => {
+                                ui.painter().text(r.right_center() - egui::vec2(90.0, 0.0), egui::Align2::RIGHT_CENTER, "No preview", egui::FontId::proportional(13.0), ui.visuals().weak_text_color());
+                            }
                             None => {
-                                if ui.is_rect_visible(r) && waiting + ask.len() < 6 {
-                                    ask.push(id.clone());
+                                if ui.is_rect_visible(r) && waiting + ask.len() < 8 {
+                                    ask.push((*font).clone());
                                 }
                             }
                         }
@@ -1458,18 +1489,18 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         ui.painter().rect_filled(add, 14.0, if row.hovered() { ui.visuals().text_color() } else { t.button });
                         ui.painter().text(add.center(), egui::Align2::CENTER_CENTER, "Add", egui::FontId::new(13.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), if row.hovered() { ui.visuals().window_fill } else { ui.visuals().text_color() });
                         if row.on_hover_text("Click to add this font to PrintCraft").clicked() {
-                            install = Some((id.clone(), fam.clone()));
+                            install = Some((*font).clone());
                         }
                     }
                 });
-                for id in ask {
-                    previews.insert(id.clone(), None);
-                    app.online.font_preview(id, ctx);
+                for font in ask {
+                    previews.insert(font.id.clone(), FontPreview::Waiting);
+                    app.online.font_preview(font, ctx);
                 }
             });
-            if let Some((id, fam)) = install {
-                app.notify(format!("Downloading {fam}…"), ctx);
-                app.online.install_font(id, fam, ctx);
+            if let Some(font) = install {
+                app.notify(format!("Downloading {}…", font.family), ctx);
+                app.online.install_font(font, ctx);
             }
         }
         _ => {}

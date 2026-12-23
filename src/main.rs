@@ -417,7 +417,9 @@ impl Shell {
         let Some((path, frames)) = self.app.screenshot.as_mut() else { return };
         *frames += 1;
         ctx.request_repaint();
-        if *frames == SCREENSHOT_FRAMES {
+        // PRINTCRAFT_FRAMES waits longer, for things that come from the internet
+        let wait = std::env::var("PRINTCRAFT_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(SCREENSHOT_FRAMES);
+        if *frames == wait {
             let path = path.clone();
             let slot = self.shot.clone();
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
@@ -439,7 +441,7 @@ impl Shell {
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if *frames > SCREENSHOT_FRAMES + 600 {
+        if *frames > wait + 600 {
             eprintln!("screenshot timed out");
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

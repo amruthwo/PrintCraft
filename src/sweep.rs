@@ -352,6 +352,68 @@ fn sweep_table_typing() {
     }
 }
 
+/// The Online Fonts window with the real list (needs the internet): it goes
+/// all the way to the end, and previews keep coming there and in a search.
+#[test]
+#[ignore]
+fn sweep_online_fonts() {
+    use crate::dialogs::{Dialog, FontPreview};
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.reset(None);
+    let ctx = h.ctx.clone();
+    // This one test does go online (sandbox() turns that off again for the next).
+    crate::platform::OFFLINE.store(false, std::sync::atomic::Ordering::Relaxed);
+    h.shell.app.run(Act::GetFonts, &ctx);
+    // (fonts listed, previews ready, missing, waiting)
+    fn state(h: &mut Harness) -> (usize, usize, usize, usize) {
+        let Some(Dialog::Fonts { list, previews, .. }) = h.shell.app.dialogs.last() else { panic!("closed") };
+        let n = |f: fn(&FontPreview) -> bool| previews.values().filter(|p| f(p)).count();
+        (list.len(), n(|p| matches!(p, FontPreview::Ready(_))), n(|p| matches!(p, FontPreview::Missing)), n(|p| matches!(p, FontPreview::Waiting)))
+    }
+    // Draw until every preview asked for has come (or half a minute passes).
+    fn settle(h: &mut Harness) -> (usize, usize, usize, usize) {
+        let start = std::time::Instant::now();
+        loop {
+            h.frames(3);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let s = state(h);
+            if (s.0 > 0 && s.1 + s.2 > 0 && s.3 == 0) || start.elapsed().as_secs() > 30 {
+                return s;
+            }
+        }
+    }
+    let first = settle(&mut h);
+    println!("top: {first:?}");
+    assert!(first.0 > 2000 && first.1 >= 5 && first.3 == 0);
+    // To the very end.
+    let last = { let Some(Dialog::Fonts { list, .. }) = h.shell.app.dialogs.last() else { panic!() }; list.last().unwrap().id.clone() };
+    let middle = SCREEN.to_pos2() / 2.0;
+    h.frame(vec![Event::PointerMoved(middle)]);
+    for _ in 0..40 {
+        h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -5000.0), source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move }]);
+    }
+    h.frames(20);
+    let end = settle(&mut h);
+    println!("end: {end:?}");
+    let Some(Dialog::Fonts { previews, filter, .. }) = h.shell.app.dialogs.last_mut() else { panic!() };
+    assert!(previews.contains_key(&last), "{last} is reached");
+    *filter = "script".into();
+    let found = settle(&mut h);
+    h.frames(10);
+    let found2 = settle(&mut h);
+    println!("script: {found:?} {found2:?}");
+    assert!(found2.1 > end.1 + 4 && found2.3 == 0);
+    // One that only comes packed for web pages.
+    let Some(Dialog::Fonts { filter, .. }) = h.shell.app.dialogs.last_mut() else { panic!() };
+    *filter = "absans".into();
+    h.frames(3);
+    settle(&mut h);
+    let Some(Dialog::Fonts { previews, .. }) = h.shell.app.dialogs.last() else { panic!() };
+    assert!(matches!(previews.get("absans"), Some(FontPreview::Ready(_))));
+    crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Phone-sized windows get the phone layout: every sheet opens from its
 /// button and closes with a tap outside, and nothing overlaps or hangs off.
 #[test]
