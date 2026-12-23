@@ -143,7 +143,15 @@ fn texture_for(app: &mut App, ctx: &egui::Context, page: usize, item: &Item, wan
     {
         return Some((t.tex.id(), t.pad, t.ppi));
     }
-    let r = crate::raster::render_item(item, &app.doc, &app.fonts, &app.pics, ppi)?;
+    let mut r = crate::raster::render_item(item, &app.doc, &app.fonts, &app.pics, ppi)?;
+    // A shadow or glow needs room around it: no bigger than the graphics
+    // chip can hold.
+    let most = ctx.input(|i| i.max_texture_side) as f32;
+    let side = r.pixmap.width().max(r.pixmap.height()) as f32;
+    if side > most {
+        ppi *= most / side * 0.98;
+        r = crate::raster::render_item(item, &app.doc, &app.fonts, &app.pics, ppi)?;
+    }
     let rgba = crate::raster::pixmap_to_rgba(&r.pixmap);
     let img = egui::ColorImage::from_rgba_unmultiplied([r.pixmap.width() as usize, r.pixmap.height() as usize], &rgba);
     let tex = ctx.load_texture(format!("item{page}-{}", item.id), img, egui::TextureOptions::LINEAR);

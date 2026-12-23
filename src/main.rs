@@ -222,10 +222,20 @@ fn main() {
         let fingers = web_sys::window().and_then(|w| w.match_media("(pointer: coarse)").ok().flatten()).is_some_and(|m| m.matches());
         phone::TOUCH.store(fingers, std::sync::atomic::Ordering::Relaxed);
         let Some(canvas) = doc.get_element_by_id("printcraft").and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else { return };
+        // Only ask for what the graphics chip has: many tablets' stop at 4096.
+        let mut options = eframe::WebOptions::default();
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+            let base = setup.device_descriptor.clone();
+            setup.device_descriptor = std::sync::Arc::new(move |adapter: &eframe::wgpu::Adapter| {
+                let mut d = base(adapter);
+                d.required_limits = d.required_limits.or_worse_values_from(&adapter.limits());
+                d
+            });
+        }
         let started = eframe::WebRunner::new()
             .start(
                 canvas,
-                eframe::WebOptions::default(),
+                options,
                 Box::new(|cc| {
                     crate::platform::listen_for_pasted_pictures(&cc.egui_ctx);
                     Ok(Box::new(Shell::new(cc, None, None)))
