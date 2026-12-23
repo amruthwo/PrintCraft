@@ -121,11 +121,40 @@ pub enum Saved {
 
 static PICKED: Mutex<Vec<(Want, Opened)>> = Mutex::new(Vec::new());
 
-/// How saving went in the Android app: "saved", "canceled" or "failed".
-static SAVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// How saving went in the Android app: "saved", "canceled" or "failed", and
+/// where the file is.
+static SAVED: Mutex<Vec<(String, Option<PathBuf>)>> = Mutex::new(Vec::new());
 
-pub fn take_saved() -> Option<String> {
-    SAVED.lock().unwrap().pop()
+pub fn take_saved() -> Option<(String, Option<PathBuf>)> {
+    let mut all = SAVED.lock().unwrap();
+    if all.is_empty() { None } else { Some(all.remove(0)) }
+}
+
+/// Android names files by an address (content://...) that says nothing about
+/// the file's name. PrintCraft goes by paths, so there a path is made of both:
+/// /android/<the address, as hex>/<the name>.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn android_path(address: &str, name: &str) -> Option<PathBuf> {
+    let hex: String = address.bytes().map(|b| format!("{b:02x}")).collect();
+    (!address.is_empty()).then(|| PathBuf::from(format!("/android/{hex}/{}", name.replace('/', "_"))))
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn android_address(path: &std::path::Path) -> Option<String> {
+    let hex = path.to_str()?.strip_prefix("/android/")?.split('/').next()?;
+    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+    String::from_utf8(bytes?).ok()
+}
+
+#[cfg(test)]
+#[test]
+fn android_files_keep_their_address_and_name() {
+    let at = "content://com.android.externalstorage.documents/document/primary%3ADownload%2FCaf\u{e9}.pcraft";
+    let p = android_path(at, "Jo/Sam's Caf\u{e9}.pcraft").unwrap();
+    assert_eq!(android_address(&p).as_deref(), Some(at));
+    assert_eq!(p.file_stem().unwrap(), "Jo_Sam's Caf\u{e9}");
+    assert_eq!(android_path("", "x.pcraft"), None);
+    assert_eq!(android_address(std::path::Path::new("/home/x.pcraft")), None);
 }
 
 /// Android's Back button: is there something in PrintCraft for it to close,
@@ -499,7 +528,9 @@ mod imp {
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 if let Some(bytes) = read_file(&file).await {
-                    deliver(want, Opened { name: file.name(), bytes, path: None });
+                    let name = file.name();
+                    let path = android_path(&pc_chosen(), &name);
+                    deliver(want, Opened { name, bytes, path });
                     ctx.request_repaint();
                 }
             });
@@ -577,6 +608,9 @@ mod imp {
     }
 
     pub fn write_path(path: &Path, bytes: &[u8]) -> Result<(), String> {
+        if let Some(at) = android_address(path) {
+            return if pc_save_to(&at, js_sys::Uint8Array::from(bytes)) { Ok(()) } else { Err(NO_ROOM.into()) };
+        }
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("My Project.pcraft");
         download(name, bytes)
     }
@@ -675,6 +709,10 @@ mod imp {
         fn pc_in_app() -> bool;
         #[wasm_bindgen(js_namespace = window, js_name = pcSave)]
         fn pc_save(name: &str, bytes: js_sys::Uint8Array) -> bool;
+        #[wasm_bindgen(js_namespace = window, js_name = pcSaveTo)]
+        fn pc_save_to(address: &str, bytes: js_sys::Uint8Array) -> bool;
+        #[wasm_bindgen(js_namespace = window, js_name = pcChosen)]
+        fn pc_chosen() -> String;
         #[wasm_bindgen(js_namespace = window, js_name = pcPrint)]
         fn pc_print(name: &str, bytes: js_sys::Uint8Array, wide: bool) -> bool;
         #[wasm_bindgen(js_namespace = window, js_name = pcReady)]
@@ -705,13 +743,14 @@ mod imp {
     pub fn listen_to_app(ctx: &egui::Context) {
         let Some(w) = window().filter(|_| in_app()) else { return };
         let c = ctx.clone();
-        let open = Closure::<dyn Fn(String, js_sys::Uint8Array)>::new(move |name: String, bytes: js_sys::Uint8Array| {
-            deliver(Want::Any, Opened { name, bytes: bytes.to_vec(), path: None });
+        let open = Closure::<dyn Fn(String, js_sys::Uint8Array, String)>::new(move |name: String, bytes: js_sys::Uint8Array, at: String| {
+            let path = android_path(&at, &name);
+            deliver(Want::Any, Opened { name, bytes: bytes.to_vec(), path });
             c.request_repaint();
         });
         let c = ctx.clone();
-        let saved = Closure::<dyn Fn(String)>::new(move |how: String| {
-            SAVED.lock().unwrap().push(how);
+        let saved = Closure::<dyn Fn(String, String, String)>::new(move |how: String, at: String, name: String| {
+            SAVED.lock().unwrap().push((how, android_path(&at, &name)));
             c.request_repaint();
         });
         let c = ctx.clone();

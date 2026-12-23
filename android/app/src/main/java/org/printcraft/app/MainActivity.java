@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     private FrameLayout frame;
     private WebView web;
     private ValueCallback<Uri[]> choosing;
+    /** The file chosen last, if it can be saved over. */
+    private volatile String chosen = "";
     /** What's being handed over by the page, and what waits for a place. */
     private File incoming, saving;
     private OutputStream writing;
@@ -184,9 +186,24 @@ public class MainActivity extends Activity {
             if (u == null || !"content".equals(u.getScheme())) continue;
             String key = String.valueOf(++received);
             inbox.put(key, u);
-            String js = "pcArrived('/inbox/" + key + "'," + org.json.JSONObject.quote(nameOf(u)) + ")";
+            String js = "pcArrived('/inbox/" + key + "'," + quote(nameOf(u)) + "," + quote(keep(u) ? u.toString() : "") + ")";
             if (ready) web.evaluateJavascript(js, null); else waiting.add(js);
         }
+    }
+
+    private static String quote(String s) {
+        return org.json.JSONObject.quote(s);
+    }
+
+    /** Ask to keep using a file later, too. Can it be saved over? */
+    private boolean keep(Uri u) {
+        int both = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        try {
+            getContentResolver().takePersistableUriPermission(u, both);
+        } catch (SecurityException e) {
+            // only until the app closes, then
+        }
+        return checkUriPermission(u, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     private String nameOf(Uri u) {
@@ -288,6 +305,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int what, int result, Intent data) {
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
         if (what == CHOOSE && choosing != null) {
+            chosen = u != null && keep(u) ? u.toString() : "";
             choosing.onReceiveValue(u == null ? null : new Uri[]{u});
             choosing = null;
         } else if (what == SAVE && saving != null) {
@@ -295,27 +313,33 @@ public class MainActivity extends Activity {
             saving = null;
             if (u == null) {
                 from.delete();
-                saved("canceled");
+                saved("canceled", null);
                 return;
             }
-            new Thread(() -> {
-                boolean ok = false;
-                try (InputStream in = new FileInputStream(from); OutputStream out = getContentResolver().openOutputStream(u, "wt")) {
-                    copy(in, out);
-                    ok = true;
-                } catch (IOException | RuntimeException e) {
-                    // said below
-                }
-                from.delete();
-                String how = ok ? "saved" : "failed";
-                runOnUiThread(() -> saved(how));
-            }).start();
+            keep(u);
+            write(from, u);
         }
     }
 
-    /** Tell the page how saving went. */
-    private void saved(String how) {
-        web.evaluateJavascript("window.pcSaved && pcSaved('" + how + "')", null);
+    private void write(File from, Uri to) {
+        new Thread(() -> {
+            boolean ok = false;
+            try (InputStream in = new FileInputStream(from); OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
+                copy(in, out);
+                ok = true;
+            } catch (IOException | RuntimeException e) {
+                // said below
+            }
+            from.delete();
+            String how = ok ? "saved" : "failed";
+            runOnUiThread(() -> saved(how, to));
+        }).start();
+    }
+
+    /** Tell the page how saving went, and where. */
+    private void saved(String how, Uri where) {
+        String at = where == null ? "" : where.toString(), name = where == null ? "" : nameOf(where);
+        web.evaluateJavascript("window.pcSaved && pcSaved('" + how + "'," + quote(at) + "," + quote(name) + ")", null);
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {
@@ -380,9 +404,21 @@ public class MainActivity extends Activity {
                     startActivityForResult(i, SAVE);
                 } catch (ActivityNotFoundException e) {
                     saving = null;
-                    saved("failed");
+                    saved("failed", null);
                 }
             });
+        }
+
+        /** Save over a file chosen before. */
+        @JavascriptInterface
+        public synchronized void saveTo(String where) {
+            File f = finish();
+            if (f != null) write(f, Uri.parse(where));
+        }
+
+        @JavascriptInterface
+        public String chosen() {
+            return chosen;
         }
 
         @JavascriptInterface

@@ -498,6 +498,45 @@ fn sweep_missing_fonts() {
     let _ = ctx;
 }
 
+/// Android says a moment later how saving went; changes made meanwhile, a
+/// cancel or a failure mustn't pass for saved.
+#[test]
+#[ignore]
+fn sweep_android_saving() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let place = std::path::PathBuf::from("/android/6162/Party.pcraft");
+    let app = &mut h.shell.app;
+    let begin = |app: &mut App| {
+        app.dirty = true;
+        app.saving = Some((app.recovery_id, crate::app::print_of(&app.doc)));
+    };
+    begin(app);
+    app.android_saved("canceled", None, &ctx);
+    assert!(app.dirty && app.path.is_none());
+    begin(app);
+    app.android_saved("saved", Some(place.clone()), &ctx);
+    assert!(!app.dirty && app.path.as_ref() == Some(&place) && app.display_name() == "Party");
+    begin(app);
+    app.doc.width += 1.0;
+    app.android_saved("saved", Some(place.clone()), &ctx);
+    assert!(app.dirty, "changed while saving");
+    begin(app);
+    app.close_when_saved = true;
+    app.android_saved("canceled", None, &ctx);
+    assert!(app.dirty && app.path.is_some() && !app.close_when_saved, "still open, same file");
+    begin(app);
+    app.android_saved("failed", Some(place.clone()), &ctx);
+    assert!(app.dirty && app.path.is_none(), "asks where next time");
+    let id = app.recovery_id;
+    begin(app);
+    app.close_when_saved = true;
+    app.android_saved("saved", Some(place), &ctx);
+    assert!(app.recovery_id != id && !app.dirty, "closed once saved");
+}
+
 /// Android's Back button closes one thing at a time, front to back.
 #[test]
 #[ignore]

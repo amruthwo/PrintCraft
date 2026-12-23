@@ -184,6 +184,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                     app.save(ctx, false);
                     if !app.dirty {
                         app.close_tab(app.active);
+                    } else if app.saving.is_some() {
+                        app.close_when_saved = true;
                     }
                     close = true;
                 }

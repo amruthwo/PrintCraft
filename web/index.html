@@ -124,11 +124,13 @@
     };
     const kinds = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", bmp: "image/bmp" };
     window.pcSave = (name, bytes) => hand(bytes) && (app.save(name, kinds[name.split(".").pop().toLowerCase()] || "application/octet-stream"), true);
+    window.pcSaveTo = (where, bytes) => hand(bytes) && (app.saveTo(where), true);
+    window.pcChosen = () => app ? app.chosen() : "";
     window.pcPrint = (name, bytes, wide) => hand(bytes) && (app.print(name, wide), true);
     // A file from another app.
-    window.pcArrived = async (path, name) => {
+    window.pcArrived = async (path, name, where) => {
       const r = await fetch(path);
-      if (r.ok && window.pcOpen) window.pcOpen(name, new Uint8Array(await r.arrayBuffer()));
+      if (r.ok && window.pcOpen) window.pcOpen(name, new Uint8Array(await r.arrayBuffer()), where);
       else app.cantRead();
     };
     window.pcReady = () => { if (app) app.ready(); };

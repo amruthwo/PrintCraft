@@ -189,6 +189,9 @@ impl Settings {
     }
 
     pub fn remember(&mut self, p: PathBuf) {
+        if crate::platform::in_app() {
+            return; // Android's file window has its own list
+        }
         self.recent.retain(|r| r != &p);
         self.recent.insert(0, p);
         self.recent.truncate(8);

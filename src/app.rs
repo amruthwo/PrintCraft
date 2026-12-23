@@ -218,8 +218,11 @@ pub struct App {
     pub hint: String,
     pub toast: Option<(String, f64)>,
     pub editing: Option<(u64, String)>,
-    /// The design Android is asking a place for (its recovery id).
-    pub saving: Option<u64>,
+    /// Android app: the design being saved (its recovery id and what was
+    /// saved), until Android says how it went.
+    pub saving: Option<(u64, u64)>,
+    /// Close that design once it's saved.
+    pub close_when_saved: bool,
     pub drag: Option<Drag>,
     pub drag_snapshot: Option<Project>,
     pub online: Online,
@@ -380,6 +383,7 @@ impl App {
             confirm_close: false,
             check_fonts: false,
             saving: None,
+            close_when_saved: false,
             fonts_asked: Default::default(),
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
@@ -1142,6 +1146,8 @@ impl App {
         // design is downloaded).
         if let (Some(path), false) = (self.path.clone(), ask) {
             match self.doc.to_json().and_then(|b| crate::platform::write_path(&path, &b)) {
+                // Android says later how it went
+                Ok(()) if crate::platform::in_app() => self.saving = Some((self.recovery_id, print_of(&self.doc))),
                 Ok(()) => self.saved_design(Some(path), ctx),
                 Err(e) => self.dialogs.push(Dialog::message("Couldn't save", &e)),
             }
@@ -1165,7 +1171,7 @@ impl App {
         });
         match r {
             Ok(None) => {}
-            Ok(Some(crate::platform::Saved::Asked)) => self.saving = Some(self.recovery_id),
+            Ok(Some(crate::platform::Saved::Asked)) => self.saving = Some((self.recovery_id, print_of(&self.doc))),
             Ok(Some(_)) if matches!(chosen.as_str(), "pdf" | "png" | "jpg" | "jpeg") => {
                 self.notify(format!("Saved a copy as {}.", chosen.to_uppercase()), ctx);
             }
@@ -1178,29 +1184,50 @@ impl App {
 
     /// Android app: how saving went, and its Back button.
     pub fn poll_app(&mut self, ctx: &egui::Context) {
-        if let Some(how) = crate::platform::take_saved() {
-            let id = self.saving.take();
-            match how.as_str() {
-                "saved" => {
-                    if let Some(id) = id {
-                        if id == self.recovery_id {
-                            self.dirty = false;
-                        } else if let Some(t) = self.tabs.iter_mut().find(|t| t.recovery_id == id) {
-                            t.dirty = false;
-                        }
-                        crate::recovery::forget(id);
-                    }
-                    self.notify("Saved.", ctx);
-                }
-                "failed" => self.dialogs.push(Dialog::message("Couldn't save", "Android couldn't save the file there. Please try another folder.")),
-                _ => {}
-            }
+        if let Some((how, place)) = crate::platform::take_saved() {
+            self.android_saved(&how, place, ctx);
         }
         if crate::platform::take_back() {
             self.go_back(ctx);
         }
         let open = self.ring.is_some() || !self.dialogs.is_empty() || self.sheet.is_some() || self.tool.is_some() || self.editing.is_some() || !self.selected.is_empty() || egui::Popup::is_any_open(ctx);
         crate::platform::CAN_GO_BACK.store(open, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn android_saved(&mut self, how: &str, place: Option<PathBuf>, ctx: &egui::Context) {
+        let close = std::mem::take(&mut self.close_when_saved);
+        let design = self.saving.take();
+        let ok = how == "saved";
+        if let Some((id, print)) = design {
+            // Where it is now; or, when saving failed, ask anew next time.
+            // Changes made while it was being saved still need saving.
+            let mut clean = false;
+            if id == self.recovery_id {
+                clean = ok && print == print_of(&self.doc);
+                self.dirty &= !clean;
+                if ok || how == "failed" {
+                    self.path = place.filter(|_| ok);
+                }
+            } else if let Some(t) = self.tabs.iter_mut().find(|t| t.recovery_id == id) {
+                clean = ok && print == print_of(&t.doc);
+                t.dirty &= !clean;
+                if ok || how == "failed" {
+                    t.path = place.filter(|_| ok);
+                }
+            }
+            if clean {
+                crate::recovery::forget(id);
+                let at = if id == self.recovery_id { Some(self.active) } else { self.tabs.iter().position(|t| t.recovery_id == id) };
+                if let (true, Some(i)) = (close, at) {
+                    self.close_tab(i);
+                }
+            }
+        }
+        match how {
+            "saved" => self.notify("Saved.", ctx),
+            "failed" => self.dialogs.push(Dialog::message("Couldn't save", "Android couldn't save the file there. Save again to choose another place.")),
+            _ => {}
+        }
     }
 
     /// Close whatever is in front, one thing at a time.
@@ -1930,6 +1957,14 @@ impl App {
         let name = self.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled");
         format!("{}{} – {} – PrintCraft", if self.dirty { "• " } else { "" }, name, self.doc.kind.label())
     }
+}
+
+/// Tells whether a design changed since it was saved.
+pub fn print_of(doc: &Project) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    doc.to_json().unwrap_or_default().hash(&mut h);
+    h.finish()
 }
 
 fn percent_decode(s: &str) -> String {
