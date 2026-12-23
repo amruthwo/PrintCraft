@@ -38,18 +38,39 @@ impl WebFont {
 
     /// One face as a normal font file. Many of the fonts that aren't Google's
     /// come only packed for web pages.
-    fn face(&self, weight: u64, slant: &str) -> Option<Vec<u8>> {
+    async fn face(&self, weight: u64, slant: &str) -> Option<Vec<u8>> {
         let at = self.address(weight, slant);
-        let usable = |b: &Vec<u8>| ttf_parser::Face::parse(b, 0).is_ok();
-        get(&format!("{at}.ttf")).ok().filter(usable).or_else(|| unpack_woff(&get(&format!("{at}.woff")).ok()?).filter(usable))
+        if let Some(b) = get(&format!("{at}.ttf")).await.ok().and_then(as_font) {
+            return Some(b);
+        }
+        get(&format!("{at}.woff")).await.ok().and_then(as_font)
     }
 
     /// Do the typed words fit its name or its style? "Script" is what many
     /// people call handwriting.
+    /// Regular, bold, italic and bold italic, where offered: file names and
+    /// font files.
+    async fn faces(&self) -> Vec<(String, Vec<u8>)> {
+        let heavy = self.bold && self.weight != 700;
+        let mut out = Vec::new();
+        for (weight, style, offered) in [(self.weight, "normal", self.upright), (700, "normal", self.upright && heavy), (self.weight, "italic", self.italic), (700, "italic", self.italic && heavy)] {
+            if offered && let Some(b) = self.face(weight, style).await {
+                out.push((format!("{}-{weight}-{style}.ttf", self.id), b));
+            }
+        }
+        out
+    }
+
     pub fn matches(&self, words: &str) -> bool {
         let all = format!("{} {}{}", self.family, FONT_STYLES[self.style], if self.style == 0 { " script cursive" } else { "" }).to_lowercase();
         words.to_lowercase().split_whitespace().all(|w| all.contains(w))
     }
+}
+
+/// These bytes as a normal font file, unpacked if need be.
+pub fn as_font(b: Vec<u8>) -> Option<Vec<u8>> {
+    let b = if b.starts_with(b"wOFF") { unpack_woff(&b)? } else { b };
+    ttf_parser::Face::parse(&b, 0).is_ok().then_some(b)
 }
 
 /// Turn a web font (WOFF 1) back into the font file it was made from: the
@@ -95,6 +116,12 @@ fn unpack_woff(b: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The font a design means by this name.
+fn by_name<'a>(list: &'a [WebFont], name: &str) -> Option<&'a WebFont> {
+    let is = |n: &str| list.iter().find(|f| f.family.eq_ignore_ascii_case(n.trim()));
+    is(name).or_else(|| is(crate::fonts::plain_name(name.trim())))
+}
+
 /// Fontsource's list, by name: fonts with our letters, without icon sets.
 fn read_fonts(json: &[u8]) -> Result<Vec<WebFont>, String> {
     let v: serde_json::Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
@@ -127,10 +154,24 @@ fn read_fonts(json: &[u8]) -> Result<Vec<WebFont>, String> {
     Ok(list)
 }
 
+/// A design's missing fonts, looked for among the free ones.
+#[derive(Default)]
+pub struct FoundFonts {
+    pub got: Vec<(String, Vec<Vec<u8>>)>,
+    pub not_listed: Vec<String>,
+    pub failed: Vec<String>,
+}
+
 pub enum Reply {
     Full(Result<(WebPicture, Vec<u8>), String>),
     Fonts(Result<Vec<WebFont>, String>),
-    FontSaved(Result<String, String>),
+    /// A font's faces, ready to add: its name, the faces, and what went wrong
+    /// keeping them for next time.
+    FontSaved(Result<(String, Vec<Vec<u8>>, Option<String>), String>),
+    /// What came of looking for a design's missing fonts.
+    MissingFonts(Result<FoundFonts, String>),
+    /// Fonts kept from earlier visits (browser version).
+    KeptFonts(Vec<Vec<u8>>),
     FontPreview(String, Vec<u8>),
     /// A picture chosen in the Google Images window: its address (or the
     /// picture itself as a data: address) and Google's description.
@@ -141,6 +182,13 @@ pub struct Online {
     tx: Sender<Reply>,
     pub rx: Receiver<Reply>,
     pub busy: bool,
+    /// Fonts picked in the Online Fonts window: true once they're here.
+    pub font_picks: std::collections::HashMap<String, bool>,
+    /// How the last one went, said in that window.
+    pub font_note: String,
+    /// Fonts added on earlier visits are back (they take a moment in the
+    /// browser version).
+    pub fonts_back: bool,
     /// The Google Images window, while it's open.
     web_window: Option<std::process::Child>,
     /// What was searched for, for the picture's name and credit.
@@ -152,12 +200,13 @@ pub struct Online {
 impl Default for Online {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Self { tx, rx, busy: false, web_window: None, web_words: String::new(), web_keep: false }
+        Self { tx, rx, busy: false, font_picks: Default::default(), font_note: String::new(), fonts_back: !crate::platform::WEB, web_window: None, web_words: String::new(), web_keep: false }
     }
 }
 
-fn get(url: &str) -> Result<Vec<u8>, String> {
-    get_as(url, AGENT)
+/// Used for fonts, which the browser version gets too.
+async fn get(url: &str) -> Result<Vec<u8>, String> {
+    crate::platform::fetch(url, AGENT, 30).await.map_err(|e| friendly(&e).replace("picture service", "font service"))
 }
 
 /// Picture hosts found through Google often turn away anything that
@@ -256,52 +305,103 @@ impl Online {
 
     pub fn list_fonts(&mut self, ctx: &eframe::egui::Context) {
         self.busy = true;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        crate::platform::spawn(move || {
-            let r = get("https://api.fontsource.org/v1/fonts").and_then(|b| read_fonts(&b));
-            let _ = tx.send(Reply::Fonts(r));
+        self.send(ctx, async { Reply::Fonts(get("https://api.fontsource.org/v1/fonts").await.and_then(|b| read_fonts(&b))) });
+    }
+
+    /// Do something that takes a while and hand over what comes of it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn send(&self, ctx: &eframe::egui::Context, work: impl Future<Output = Reply> + Send + 'static) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        crate::platform::spawn_waiting(async move {
+            let _ = tx.send(work.await);
+            ctx.request_repaint();
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn send(&self, ctx: &eframe::egui::Context, work: impl Future<Output = Reply> + 'static) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        crate::platform::spawn_waiting(async move {
+            let _ = tx.send(work.await);
             ctx.request_repaint();
         });
     }
 
     /// Fetch just the regular face of a font to show what it looks like.
     pub fn font_preview(&self, font: WebFont, ctx: &eframe::egui::Context) {
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        crate::platform::spawn(move || {
-            let bytes = font.face(font.weight, if font.upright { "normal" } else { "italic" }).unwrap_or_default();
-            let _ = tx.send(Reply::FontPreview(font.id, bytes));
-            ctx.request_repaint();
+        self.send(ctx, async move {
+            let bytes = font.face(font.weight, if font.upright { "normal" } else { "italic" }).await.unwrap_or_default();
+            Reply::FontPreview(font.id, bytes)
         });
     }
 
     /// Download regular, bold, italic and bold-italic faces where offered.
     pub fn install_font(&mut self, font: WebFont, ctx: &eframe::egui::Context) {
         self.busy = true;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        crate::platform::spawn(move || {
-            let r = (|| {
-                let dir = crate::fonts::user_font_dir().ok_or("No place to keep fonts.")?;
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                let mut got = 0;
-                let WebFont { id, family, .. } = &font;
-                let heavy = font.bold && font.weight != 700;
-                for (weight, style, offered) in [(font.weight, "normal", font.upright), (700, "normal", font.upright && heavy), (font.weight, "italic", font.italic), (700, "italic", font.italic && heavy)] {
-                    if offered
-                        && let Some(b) = font.face(weight, style)
-                    {
-                        std::fs::write(dir.join(format!("{id}-{weight}-{style}.ttf")), b).map_err(|e| e.to_string())?;
-                        got += 1;
-                    }
-                }
-                if got == 0 { Err(format!("{family} couldn't be downloaded.")) } else { Ok(family.clone()) }
-            })();
-            let _ = tx.send(Reply::FontSaved(r));
-            ctx.request_repaint();
+        self.font_picks.insert(font.family.clone(), false);
+        self.send(ctx, async move {
+            let faces = font.faces().await;
+            if faces.is_empty() {
+                return Reply::FontSaved(Err(format!("{} couldn't be downloaded.", font.family)));
+            }
+            keep_fonts(font.family, faces).await
         });
     }
+
+    /// Look for a design's fonts by name, and add the ones that are free.
+    pub fn get_missing(&mut self, missing: Vec<String>, ctx: &eframe::egui::Context) {
+        self.busy = true;
+        self.send(ctx, async move {
+            let list = match get("https://api.fontsource.org/v1/fonts").await.and_then(|b| read_fonts(&b)) {
+                Ok(l) => l,
+                Err(e) => return Reply::MissingFonts(Err(e)),
+            };
+            let mut found = FoundFonts::default();
+            for name in missing {
+                let Some(font) = by_name(&list, &name) else {
+                    found.not_listed.push(name);
+                    continue;
+                };
+                let faces = font.faces().await;
+                if faces.is_empty() {
+                    found.failed.push(name);
+                    continue;
+                }
+                for (file, b) in &faces {
+                    let _ = crate::platform::keep_font(file, b).await;
+                }
+                found.got.push((name, faces.into_iter().map(|f| f.1).collect()));
+            }
+            Reply::MissingFonts(Ok(found))
+        });
+    }
+
+    /// Add a font file the person chose or dropped in.
+    pub fn add_font_file(&mut self, name: &str, bytes: Vec<u8>, ctx: &eframe::egui::Context) {
+        let stem = std::path::Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("Font").to_string();
+        let Some(b) = as_font(bytes) else {
+            let _ = self.tx.send(Reply::FontSaved(Err(format!("{name} isn't a font PrintCraft can use. Choose a .ttf, .otf or .woff file."))));
+            return;
+        };
+        let file = format!("{stem}.{}", if b.starts_with(b"OTTO") { "otf" } else { "ttf" });
+        self.send(ctx, keep_fonts(stem, vec![(file, b)]));
+    }
+
+    /// Bring back the fonts added on earlier visits (browser version; on a
+    /// computer they're found with its other fonts).
+    #[allow(dead_code)]
+    pub fn bring_back_fonts(&self, ctx: &eframe::egui::Context) {
+        self.send(ctx, async { Reply::KeptFonts(crate::platform::kept_fonts().await) });
+    }
+}
+
+async fn keep_fonts(name: String, faces: Vec<(String, Vec<u8>)>) -> Reply {
+    let mut trouble = None;
+    for (file, b) in &faces {
+        if let Err(e) = crate::platform::keep_font(file, b).await {
+            trouble = Some(e);
+        }
+    }
+    Reply::FontSaved(Ok((name, faces.into_iter().map(|f| f.1).collect(), trouble)))
 }
 
 #[cfg(test)]
@@ -322,6 +422,9 @@ mod tests {
         let l = read_fonts(json.as_bytes()).unwrap();
         assert_eq!(l.iter().map(|f| f.family.as_str()).collect::<Vec<_>>(), ["abel", "Buda", "Pacifico"]);
         assert!(l[1].address(l[1].weight, "normal").ends_with("/buda@latest/latin-300-normal"));
+        assert_eq!(by_name(&l, "pacifico").map(|f| f.id.as_str()), Some("pacifico"));
+        assert_eq!(by_name(&l, "Abel Thin").map(|f| f.id.as_str()), Some("abel"));
+        assert!(by_name(&l, "Paci").is_none());
         assert!(l[2].matches("script") && l[2].matches("PACI") && !l[0].matches("script") && l[0].matches("sans"));
     }
 

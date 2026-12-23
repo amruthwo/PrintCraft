@@ -171,6 +171,8 @@ pub enum Dialog {
     RenamePage { index: usize, name: String },
     ConfirmCloseTab(usize),
     ConfirmQuit,
+    /// The open design uses fonts that aren't here.
+    MissingFonts { missing: Vec<String>, stage: MissingFonts },
     Recover(Vec<(u64, String, Project)>),
     Shapes,
     Borders(Box<crate::windows::BorderState>),
@@ -315,6 +317,7 @@ impl Dialog {
     }
     pub fn fonts(app: &mut App, ctx: &egui::Context) -> Self {
         app.online.list_fonts(ctx);
+        app.online.font_note.clear();
         Dialog::Fonts { list: Vec::new(), filter: String::new(), style: 0, error: None, previews: HashMap::new() }
     }
 }
@@ -397,6 +400,7 @@ pub fn show_all(ctx: &egui::Context, app: &mut App) -> Vec<Act> {
     }
     keep.append(&mut app.dialogs);
     app.dialogs = keep;
+    app.ask_about_fonts();
     acts
 }
 
@@ -464,12 +468,100 @@ fn drain_online(app: &mut App, dialogs: &mut [Dialog], ctx: &egui::Context) {
             }
             Reply::FontSaved(r) => {
                 match r {
-                    Ok(f) => app.notify(format!("{f} is ready to use."), ctx),
-                    Err(e) => app.notify(e, ctx),
+                    Ok((name, faces, trouble)) => {
+                        if let Some(p) = app.online.font_picks.get_mut(&name) {
+                            *p = true;
+                        }
+                        let listed: Vec<String> = faces.into_iter().filter_map(|b| app.fonts.add(b)).collect();
+                        for f in &listed {
+                            app.font_previews.remove(f);
+                        }
+                        app.textures.clear();
+                        let name = listed.into_iter().next().unwrap_or(name);
+                        app.online.font_note = trouble.unwrap_or_else(|| format!("{name} is ready to use."));
+                        app.notify(app.online.font_note.clone(), ctx);
+                    }
+                    Err(e) => {
+                        app.online.font_picks.retain(|_, here| *here);
+                        app.online.font_note = e.clone();
+                        app.notify(e, ctx)
+                    }
                 }
-                app.fonts.rescan();
+            }
+            Reply::MissingFonts(r) => {
+                let window = dialogs.iter_mut().find_map(|d| match d {
+                    Dialog::MissingFonts { stage, .. } => Some(stage),
+                    _ => None,
+                });
+                let words = match r {
+                    Err(e) => {
+                        // worth asking again another time
+                        app.fonts_asked.clear();
+                        e
+                    }
+                    Ok(mut f) => {
+                        let mut got = Vec::new();
+                        for (name, faces) in f.got {
+                            for b in faces {
+                                if let Some(l) = app.fonts.add(b) {
+                                    app.font_previews.remove(&l);
+                                }
+                            }
+                            if app.fonts.knows(&name) { got.push(name) } else { f.not_listed.push(name) }
+                        }
+                        app.textures.clear();
+                        for n in &f.failed {
+                            app.fonts_asked.remove(n);
+                        }
+                        if !f.not_listed.is_empty() {
+                            app.settings.fonts_not_online.extend(f.not_listed.iter().cloned());
+                            app.settings.save();
+                        }
+                        let mut say = Vec::new();
+                        if !got.is_empty() {
+                            say.push(format!("Added {}.", listed(&got)));
+                        }
+                        if !f.failed.is_empty() {
+                            say.push(format!("{} couldn't be downloaded. Please try again later.", listed(&f.failed)));
+                        }
+                        if !f.not_listed.is_empty() {
+                            let (is, it) = if f.not_listed.len() == 1 { ("isn't", "it") } else { ("aren't", "them") };
+                            say.push(format!("{} {is} among the free online fonts, so a plain font stands in. If you have {it} as a file, add {it} with Add a Font File in Online Fonts, or pick another font for those words.", listed(&f.not_listed)));
+                        }
+                        say.join("\n\n")
+                    }
+                };
+                match window {
+                    Some(stage) => *stage = MissingFonts::Done(words),
+                    None => app.notify(words, ctx),
+                }
+            }
+            Reply::KeptFonts(faces) => {
+                app.online.fonts_back = true;
+                for b in faces {
+                    app.fonts.add(b);
+                }
+                app.textures.clear();
             }
         }
+    }
+}
+
+/// How far getting a design's missing fonts is.
+pub enum MissingFonts {
+    Ask,
+    Getting,
+    /// What to say at the end.
+    Done(String),
+}
+
+/// “A”, “B” and “C”.
+pub fn listed(names: &[String]) -> String {
+    let q: Vec<String> = names.iter().map(|n| format!("\u{201c}{n}\u{201d}")).collect();
+    match q.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
     }
 }
 
@@ -887,6 +979,34 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     app.replace_target = None;
                 }
             }
+        }
+        Dialog::MissingFonts { missing, stage } => {
+            window("Missing Fonts").open(&mut open).resizable(false).default_width(440.0).show(ctx, |ui| match stage {
+                MissingFonts::Ask => {
+                    let one = missing.len() == 1;
+                    ui.label(format!("This design uses {} that {} on this device: {}. {} for now.", if one { "a font" } else { "fonts" }, if one { "isn't" } else { "aren't" }, listed(missing), if one { "A plain font stands in for it" } else { "A plain font stands in for them" }));
+                    ui.add_space(6.0);
+                    ui.label(format!("PrintCraft can go online, look for {} among the free fonts, and add what it finds.", if one { "it" } else { "them" }));
+                    let (get, later) = crate::widgets::footer_end(ui, if one { "Get the Font" } else { "Get the Fonts" }, true, Some("Not Now"), |_| {});
+                    if get {
+                        app.online.get_missing(missing.clone(), ctx);
+                        *stage = MissingFonts::Getting;
+                    }
+                    close |= later;
+                }
+                MissingFonts::Getting => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Looking for the fonts…");
+                    });
+                    ui.add_space(6.0);
+                    crate::widgets::hint(ui, "You can close this; they're added when they arrive.");
+                }
+                MissingFonts::Done(words) => {
+                    ui.label(words.as_str());
+                    close |= crate::widgets::footer_end(ui, "OK", true, None, |_| {}).0;
+                }
+            });
         }
         Dialog::Message { title, body } => {
             window(title).open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
@@ -1554,7 +1674,15 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Fonts { list, filter, style, error, previews } => {
             let mut install = None;
             window("Online Fonts").open(&mut open).default_size([580.0, 620.0]).show(ctx, |ui| {
-                crate::widgets::hint(ui, "Free fonts with open licenses. Click one to add it to PrintCraft.");
+                crate::widgets::hint(ui, "Free fonts with open licenses. Pick one to add it to PrintCraft.");
+                ui.add_space(4.0);
+                if crate::widgets::icon_text_button(ui, crate::icons::Icon::Font, "Add a Font File…").on_hover_text("Use a font you already have (.ttf, .otf or .woff)").clicked() {
+                    crate::platform::pick_file(crate::platform::Want::Font, "Fonts", &["ttf", "otf", "woff"], ctx);
+                }
+                if !app.online.font_note.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(&app.online.font_note).bold());
+                }
                 ui.add_space(6.0);
                 crate::widgets::search(ui, filter, "Find a font", ui.available_width());
                 ui.add_space(8.0);
@@ -1585,6 +1713,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     });
                     ui.add_space(4.0);
                 }
+                let have = app.fonts.families();
                 let waiting = previews.values().filter(|v| matches!(v, FontPreview::Waiting)).count();
                 let mut ask = Vec::new();
                 // Only the rows in sight are drawn, so the list can be any length.
@@ -1616,9 +1745,19 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         }
                         let add = egui::Rect::from_center_size(r.right_center() - egui::vec2(40.0, 0.0), egui::vec2(64.0, 28.0));
                         let t = crate::theme::tones(crate::widgets::look(ui));
+                        let bold = egui::FontId::new(13.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
+                        let here = match app.online.font_picks.get(&font.family) {
+                            Some(false) => Some("Adding…"),
+                            Some(true) => Some("Added"),
+                            None => have.contains(&font.family).then_some("Added"),
+                        };
+                        if let Some(words) = here {
+                            ui.painter().text(add.center(), egui::Align2::CENTER_CENTER, words, bold, ui.visuals().weak_text_color());
+                            continue;
+                        }
                         ui.painter().rect_filled(add, 14.0, if row.hovered() { ui.visuals().text_color() } else { t.button });
-                        ui.painter().text(add.center(), egui::Align2::CENTER_CENTER, "Add", egui::FontId::new(13.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())), if row.hovered() { ui.visuals().window_fill } else { ui.visuals().text_color() });
-                        if row.on_hover_text("Click to add this font to PrintCraft").clicked() {
+                        ui.painter().text(add.center(), egui::Align2::CENTER_CENTER, "Add", bold, if row.hovered() { ui.visuals().window_fill } else { ui.visuals().text_color() });
+                        if row.on_hover_text("Add this font to PrintCraft").clicked() {
                             install = Some((*font).clone());
                         }
                     }

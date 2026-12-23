@@ -723,6 +723,25 @@ pub enum DropOnPicture {
 }
 
 impl Project {
+    /// Every font the design's words use.
+    pub fn families(&self) -> std::collections::BTreeSet<String> {
+        fn collect(items: &[Item], out: &mut std::collections::BTreeSet<String>) {
+            for i in items {
+                match &i.content {
+                    Content::Text { text, look, .. } | Content::Headline { text, look, .. } if !text.trim().is_empty() => _ = out.insert(look.family.clone()),
+                    Content::Group { items, .. } => collect(items, out),
+                    Content::Table(t) => out.extend(t.cells.iter().filter(|c| !c.text.trim().is_empty()).map(|c| c.look.family.clone())),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Default::default();
+        for p in &self.panels {
+            collect(&p.items, &mut out);
+        }
+        out
+    }
+
     pub fn new(kind: Kind, landscape: bool) -> Self {
         let (mut w, mut h) = kind.size();
         if landscape != kind.default_landscape() {

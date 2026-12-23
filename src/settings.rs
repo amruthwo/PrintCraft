@@ -105,6 +105,10 @@ pub struct Settings {
     /// A version the person chose to skip.
     #[serde(default)]
     pub skip_version: String,
+    /// Fonts designs asked for that aren't among the free online ones, so
+    /// they aren't asked about again.
+    #[serde(default)]
+    pub fonts_not_online: Vec<String>,
 }
 
 fn undo_default() -> usize {
@@ -153,6 +157,7 @@ impl Default for Settings {
             check_updates: true,
             last_update_check: 0,
             skip_version: String::new(),
+            fonts_not_online: Vec::new(),
         }
     }
 }

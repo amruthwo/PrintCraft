@@ -238,7 +238,9 @@ fn main() {
                 options,
                 Box::new(|cc| {
                     crate::platform::listen_for_pasted_pictures(&cc.egui_ctx);
-                    Ok(Box::new(Shell::new(cc, None, None)))
+                    let shell = Shell::new(cc, None, None);
+                    shell.app.online.bring_back_fonts(&cc.egui_ctx);
+                    Ok(Box::new(shell))
                 }),
             )
             .await;

@@ -35,7 +35,7 @@ never come. If PrintCraft is close to what you need, fork it and make it your ow
   and bulge bends, text inside 28 shapes, speech bubbles, seals, large initial capitals, numbers and handwritten
   signatures.
 * **Fonts**: every font on your computer, two bundled open fonts, and free online fonts from
-  [Fontsource](https://fontsource.org/) with previews. Use the arrow keys in the font list to try fonts on your
+  [Fontsource](https://fontsource.org/) with previews, on the computer and in the browser. You can add font files too. Use the arrow keys in the font list to try fonts on your
   text as you go.
 * **Pictures**: type what you want in the search box under **Pictures** and press Enter: Google Images opens in a
   PrintCraft window, and every picture you click **+ Add to my project** on goes straight onto your page. Or paste
@@ -105,8 +105,8 @@ Get the latest version from [Releases](https://github.com/amruthwo/PrintCraft/re
 **Try it in your browser:** <https://amruthwo.github.io/PrintCraft/>. You can design, open projects and pictures
 (or drop them on the page), and saving or printing downloads the file. Settings are kept in the browser. On a
 phone or tablet it opens in the Touch layout; use your browser's *Install* or *Add to Home screen* to keep it like an
-app. Google Images opens in another browser tab. Content packs, My Art, online fonts and AI pictures need the
-desktop app.
+app. Google Images opens in another browser tab. Online fonts you add are remembered in
+that browser and work offline. Content packs, My Art and AI pictures need the desktop app.
 
 The installers aren't code-signed. On **Windows**, SmartScreen may say "Windows protected your PC": choose
 *More info → Run anyway*. On **macOS**, right-click the app and choose *Open* the first time.
@@ -195,8 +195,8 @@ very welcome.
   (`%APPDATA%\PrintCraft\PrintCraft` on Windows, `~/Library/Application Support/org.PrintCraft.PrintCraft` on
   macOS, `~/.config/printcraft` and `~/.local/share/printcraft` on Linux; in the browser version, the browser's
   storage for the site).
-* PrintCraft only goes online when you use an online feature (Google Images, online fonts, AI pictures). An AI key
-  you enter stays on your computer and is only sent to the service you chose.
+* PrintCraft only goes online when you use an online feature (Google Images, online fonts, AI pictures); when a
+  design needs a font you don't have, it asks before looking for it online. An AI key you enter stays on your computer and is only sent to the service you chose.
 
 ## Build from source
 

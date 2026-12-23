@@ -242,6 +242,10 @@ pub struct App {
     pub eyedropper: Option<u8>,
     pub last_autosave: f64,
     pub confirm_close: bool,
+    /// Look whether the open design's fonts are all here.
+    pub check_fonts: bool,
+    /// Missing fonts already asked about since the start.
+    pub fonts_asked: std::collections::BTreeSet<String>,
     pub font_previews: HashMap<String, Option<egui::TextureHandle>>,
     pub modern_drawer: Option<usize>,
     /// The window is phone-sized: the phone layout shows (phone.rs).
@@ -372,6 +376,8 @@ impl App {
             eyedropper: None,
             last_autosave: 0.0,
             confirm_close: false,
+            check_fonts: false,
+            fonts_asked: Default::default(),
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             phone: false,
@@ -451,6 +457,7 @@ impl App {
                 Ok("new") => app.dialogs.push(Dialog::new_project()),
                 // the questions about unsaved work, and a new version found
                 // (made up, so nothing is asked of GitHub)
+                Ok("missing-fonts") => app.dialogs.push(Dialog::MissingFonts { missing: vec!["Pacifico".into(), "Goudy Old Style".into()], stage: crate::dialogs::MissingFonts::Ask }),
                 Ok("save") => app.dialogs.push(Dialog::ConfirmCloseTab(0)),
                 Ok("quit") => {
                     app.dirty = true;
@@ -614,6 +621,8 @@ impl App {
         match want {
             Want::Project => self.open_file(f),
             Want::Any if project => self.open_file(f),
+            Want::Font => self.online.add_font_file(&f.name, f.bytes, ctx),
+            Want::Any if ["ttf", "otf", "woff"].contains(&ext.as_str()) => self.online.add_font_file(&f.name, f.bytes, ctx),
             Want::Picture | Want::Any => {
                 let name = f.stem();
                 self.add_picture_bytes(&name, f.bytes, "", ctx);
@@ -795,6 +804,7 @@ impl App {
 
     fn load(&mut self, t: Tab) {
         self.tab_name = t.name;
+        self.check_fonts = true;
         self.doc = t.doc;
         self.path = t.path;
         self.dirty = t.dirty;
@@ -1077,6 +1087,20 @@ impl App {
         };
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("project").to_string();
         self.open_file(Opened { name, bytes, path: Some(path) });
+    }
+
+    /// A design may use fonts that aren't on this device: offer to get
+    /// them, once the fonts here are known and no other window is open.
+    pub fn ask_about_fonts(&mut self) {
+        if !self.check_fonts || !self.dialogs.is_empty() || self.fonts.scanning() || !self.online.fonts_back {
+            return;
+        }
+        self.check_fonts = false;
+        let missing: Vec<String> = self.doc.families().into_iter().filter(|f| !self.fonts.knows(f) && !self.fonts_asked.contains(f) && !self.settings.fonts_not_online.contains(f)).collect();
+        if !missing.is_empty() {
+            self.fonts_asked.extend(missing.iter().cloned());
+            self.dialogs.push(Dialog::MissingFonts { missing, stage: crate::dialogs::MissingFonts::Ask });
+        }
     }
 
     /// Open a design (or an older project) in a new tab.

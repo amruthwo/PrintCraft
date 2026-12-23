@@ -239,6 +239,9 @@ fn other_windows() -> Vec<(&'static str, Maker)> {
     vec![
         ("Save changes?", |_| Dialog::ConfirmCloseTab(0)),
         ("Quit", |_| Dialog::ConfirmQuit),
+        ("Missing Fonts", |_| Dialog::MissingFonts { missing: vec!["Pacifico".into(), "Goudy Old Style".into(), "Abril Fatface".into()], stage: crate::dialogs::MissingFonts::Ask }),
+        ("Missing Fonts, getting them", |_| Dialog::MissingFonts { missing: vec!["Pacifico".into()], stage: crate::dialogs::MissingFonts::Getting }),
+        ("Missing Fonts, done", |_| Dialog::MissingFonts { missing: vec!["Pacifico".into()], stage: crate::dialogs::MissingFonts::Done("Added \u{201c}Pacifico\u{201d}.\n\n\u{201c}Goudy Old Style\u{201d} isn't among the free online fonts, so a plain font stands in.".into()) }),
         ("Rename tab", |_| Dialog::RenameTab { index: 0, name: "Poster".into() }),
         ("Rename page", |_| Dialog::RenamePage { index: 0, name: "Front".into() }),
         ("Recover", |a| Dialog::Recover(vec![(1, "Lost poster".into(), a.doc.clone())])),
@@ -423,7 +426,76 @@ fn sweep_online_fonts() {
     settle(&mut h);
     let Some(Dialog::Fonts { previews, .. }) = h.shell.app.dialogs.last() else { panic!() };
     assert!(matches!(previews.get("absans"), Some(FontPreview::Ready(_))));
+    // Add it: it's in the font list right away.
+    let font = { let Some(Dialog::Fonts { list, .. }) = h.shell.app.dialogs.last() else { panic!() }; list.iter().find(|f| f.id == "absans").unwrap().clone() };
+    let before = h.shell.app.fonts.families().len();
+    h.shell.app.online.install_font(font, &ctx);
+    let start = std::time::Instant::now();
+    while h.shell.app.fonts.families().len() == before && start.elapsed().as_secs() < 30 {
+        h.frames(2);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(h.shell.app.fonts.families().iter().any(|f| f.to_lowercase().contains("absans")), "Absans is listed");
     crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A design with fonts that aren't here: the offer, getting them (needs the
+/// internet), and not asking again about the one that isn't free.
+#[test]
+#[ignore]
+fn sweep_missing_fonts() {
+    use crate::dialogs::{Dialog, MissingFonts};
+    use crate::model::Content;
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.reset(None);
+    let ctx = h.ctx.clone();
+    let mut doc = h.shell.app.doc.clone();
+    let names = ["Zilla Slab Highlight", "No Such Font 123"];
+    let mut k = 0;
+    for i in &mut doc.panels[0].items {
+        if let Content::Text { look, .. } | Content::Headline { look, .. } = &mut i.content
+            && k < 2
+        {
+            look.family = names[k].into();
+            k += 1;
+        }
+    }
+    assert_eq!(k, 2);
+    let open = |h: &mut Harness| {
+        let json = doc.to_json().unwrap();
+        h.shell.app.open_file(crate::platform::Opened { name: "Fancy.pcraft".into(), bytes: json, path: None });
+        let start = std::time::Instant::now();
+        while h.shell.app.check_fonts && start.elapsed().as_secs() < 30 {
+            h.frames(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.frames(3);
+    };
+    open(&mut h);
+    let Some(Dialog::MissingFonts { missing, .. }) = h.shell.app.dialogs.last() else { panic!("no offer") };
+    assert_eq!(missing.iter().map(String::as_str).collect::<Vec<_>>(), ["No Such Font 123", "Zilla Slab Highlight"]);
+    crate::platform::OFFLINE.store(false, std::sync::atomic::Ordering::Relaxed);
+    let at = h.targets.iter().find(|t| t.label == "Get the Fonts").expect("the button").rect.center();
+    h.click(at);
+    let start = std::time::Instant::now();
+    let words = loop {
+        h.frames(2);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Some(Dialog::MissingFonts { stage: MissingFonts::Done(w), .. }) = h.shell.app.dialogs.last() {
+            break w.clone();
+        }
+        assert!(start.elapsed().as_secs() < 40, "no answer");
+    };
+    crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+    println!("{words}");
+    assert!(words.contains("Added \u{201c}Zilla Slab Highlight\u{201d}") && words.contains("No Such Font 123"));
+    assert!(h.shell.app.fonts.knows(names[0]));
+    h.shell.app.dialogs.clear();
+    h.shell.app.fonts_asked.clear();
+    open(&mut h);
+    assert!(h.shell.app.dialogs.is_empty(), "nothing left to ask");
+    let _ = ctx;
 }
 
 /// The phone's tools: every panel for every kind of thing on the page fits,

@@ -314,7 +314,7 @@ fn heading(ui: &mut egui::Ui, words: &str) {
 fn fonts(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     let look = app.shown_look().unwrap_or_default();
     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-    tiles(ui, app, 3, &[(None, "Bold", Act::Bold, look.bold), (None, "Italic", Act::Italic, look.italic), (None, "Underline", Act::Underline, look.underline)], out);
+    tiles(ui, app, 4, &[(None, "Bold", Act::Bold, look.bold), (None, "Italic", Act::Italic, look.italic), (None, "Underline", Act::Underline, look.underline), (None, "More fonts", Act::GetFonts, false)], out);
     let families = app.fonts.families();
     let now = families.iter().position(|f| *f == look.family);
     let pal = theme::palette(app.settings.look);

@@ -24,16 +24,33 @@ const SANS: [&[u8]; 4] = [
 
 #[derive(Clone, Default, Debug)]
 pub struct Faces {
-    pub regular: Option<PathBuf>,
-    pub bold: Option<PathBuf>,
-    pub italic: Option<PathBuf>,
-    pub bold_italic: Option<PathBuf>,
+    regular: Option<Source>,
+    bold: Option<Source>,
+    italic: Option<Source>,
+    bold_italic: Option<Source>,
+}
+
+/// Where a face's bytes are: a font file, or here (one that was just added;
+/// in the browser version all of them).
+#[derive(Clone, Debug)]
+enum Source {
+    File(PathBuf),
+    Here(Arc<Vec<u8>>),
 }
 
 #[derive(Default)]
 struct Shared {
     families: BTreeMap<String, Faces>,
     scanned: bool,
+    /// Fonts added since the start.
+    added: Vec<Arc<Vec<u8>>>,
+}
+
+impl Shared {
+    /// A family by its name, or by the one earlier versions listed it under.
+    fn faces(&self, family: &str) -> Option<&Faces> {
+        self.families.get(family).or_else(|| self.families.get(plain_name(family)))
+    }
 }
 
 #[derive(Clone)]
@@ -66,15 +83,36 @@ impl FontBook {
     /// Look for fonts in the background; the list fills in when done.
     pub fn rescan(&self) {
         let shared = self.shared.clone();
+        shared.lock().unwrap().scanned = false;
         crate::platform::spawn(move || {
             let mut found: BTreeMap<String, Faces> = BTreeMap::new();
             for dir in font_dirs() {
                 walk(&dir, 0, &mut |p| index_file(p, &mut found));
             }
             let mut s = shared.lock().unwrap();
+            for b in &s.added {
+                index(b, Source::Here(b.clone()), &mut found);
+            }
             s.families = found;
             s.scanned = true;
         });
+    }
+
+    /// Add a font (.ttf, .otf or .woff) to the list right away. Gives the
+    /// name it's listed under, or None when it isn't a font.
+    pub fn add(&self, bytes: Vec<u8>) -> Option<String> {
+        let bytes = Arc::new(bytes);
+        let family = {
+            let mut s = self.shared.lock().unwrap();
+            let family = index(&bytes, Source::Here(bytes.clone()), &mut s.families)?;
+            s.added.push(bytes);
+            family
+        };
+        // Words in this font may have been drawn with a stand-in until now.
+        let mine = |key: &String| key.rsplit_once('|').is_some_and(|k| k.0 == family || plain_name(k.0) == family);
+        self.bytes_cache.lock().unwrap().retain(|k, _| !mine(k));
+        self.registered.lock().unwrap().retain(|k| !mine(k));
+        Some(family)
     }
 
     pub fn families(&self) -> Vec<String> {
@@ -82,6 +120,11 @@ impl FontBook {
         let s = self.shared.lock().unwrap();
         v.extend(s.families.iter().filter(|(k, f)| (f.regular.is_some() || f.bold.is_some()) && k.as_str() != SCRIPT_FAMILY).map(|(k, _)| k.clone()));
         v
+    }
+
+    /// Is this font here, or would a plain one stand in for it?
+    pub fn knows(&self, family: &str) -> bool {
+        [DEFAULT_FAMILY, SCRIPT_FAMILY, BUILTIN_MONO].contains(&family) || self.shared.lock().unwrap().faces(family).is_some()
     }
 
     pub fn scanning(&self) -> bool {
@@ -96,7 +139,7 @@ impl FontBook {
         }
         let path = {
             let s = self.shared.lock().unwrap();
-            s.families.get(family).and_then(|f| {
+            s.faces(family).and_then(|f| {
                 let pick = match (bold, italic) {
                     (true, true) => f.bold_italic.clone().or(f.bold.clone()),
                     (true, false) => f.bold.clone(),
@@ -107,9 +150,12 @@ impl FontBook {
             })
         };
         let bytes = path
-            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|s| match s {
+                Source::File(p) => std::fs::read(p).ok().map(Arc::new),
+                Source::Here(b) => Some(b),
+            })
             .unwrap_or_else(|| {
-                if family == DEFAULT_FAMILY {
+                Arc::new(if family == DEFAULT_FAMILY {
                     SANS[(bold as usize) | ((italic as usize) << 1)].to_vec()
                 } else if family == SCRIPT_FAMILY {
                     if bold { SCRIPT_BOLD.to_vec() } else { SCRIPT_REGULAR.to_vec() }
@@ -117,9 +163,8 @@ impl FontBook {
                     epaint_default_fonts::HACK_REGULAR.to_vec()
                 } else {
                     epaint_default_fonts::UBUNTU_LIGHT.to_vec()
-                }
+                })
             });
-        let bytes = Arc::new(bytes);
         self.bytes_cache.lock().unwrap().insert(key, bytes.clone());
         bytes
     }
@@ -134,7 +179,7 @@ impl FontBook {
             return !italic;
         }
         let s = self.shared.lock().unwrap();
-        s.families.get(family).is_some_and(|f| match (bold, italic) {
+        s.faces(family).is_some_and(|f| match (bold, italic) {
             (true, true) => f.bold_italic.is_some(),
             (true, false) => f.bold.is_some(),
             _ => f.italic.is_some(),
@@ -248,8 +293,18 @@ fn index_file(p: &Path, found: &mut BTreeMap<String, Faces>) {
     if ext != "ttf" && ext != "otf" {
         return;
     }
-    let Ok(bytes) = std::fs::read(p) else { return };
-    let Ok(face) = ttf_parser::Face::parse(&bytes, 0) else { return };
+    if let Ok(bytes) = std::fs::read(p) {
+        index(&bytes, Source::File(p.to_path_buf()), found);
+    }
+}
+
+pub fn plain_name(name: &str) -> &str {
+    [" Thin", " ExtraLight", " Light"].iter().find_map(|w| name.strip_suffix(w)).unwrap_or(name)
+}
+
+/// List a font under its own name, which this gives back.
+fn index(bytes: &[u8], from: Source, found: &mut BTreeMap<String, Faces>) -> Option<String> {
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
     let mut family = None;
     let mut typographic = None;
     for n in face.names() {
@@ -260,12 +315,16 @@ fn index_file(p: &Path, found: &mut BTreeMap<String, Faces>) {
             family = n.to_string();
         }
     }
-    let Some(name) = typographic.or(family) else { return };
+    let weight = face.weight().to_number();
+    let name = typographic.or(family)?;
+    // Some call themselves after the thinnest of the set ("Montserrat Thin")
+    // whatever they are.
+    let name = if weight >= 400 { plain_name(&name).to_string() } else { name };
     let bold = face.is_bold() || face.weight().to_number() >= 600;
     let italic = face.is_italic() || face.is_oblique();
     // Skip very light/heavy variants as the "regular" pick.
     let w = face.weight().to_number();
-    let entry = found.entry(name).or_default();
+    let entry = found.entry(name.clone()).or_default();
     let slot = match (bold, italic) {
         (true, true) => &mut entry.bold_italic,
         (true, false) => &mut entry.bold,
@@ -274,6 +333,43 @@ fn index_file(p: &Path, found: &mut BTreeMap<String, Faces>) {
     };
     let better = slot.is_none() || (!bold && w == 400);
     if better {
-        *slot = Some(p.to_path_buf());
+        *slot = Some(from);
+    }
+    Some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A font added while words already ask for it takes over from the
+    /// stand-in, at once and after the computer's fonts are listed.
+    #[test]
+    fn an_added_font_is_used() {
+        let book = FontBook::new();
+        let find = std::time::Instant::now();
+        while book.scanning() && find.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Nunito, under a name no computer has.
+        let mut font = SANS[0].to_vec();
+        let (old, new): (Vec<u8>, Vec<u8>) = ("Nunito".encode_utf16().flat_map(u16::to_be_bytes).collect(), "Zqxjkv".encode_utf16().flat_map(u16::to_be_bytes).collect());
+        while let Some(i) = font.windows(old.len()).position(|w| w == old) {
+            font[i..i + new.len()].copy_from_slice(&new);
+        }
+        // The file calls itself "Zqxjkv ExtraLight".
+        let name = "Zqxjkv";
+        let stand_in = book.face_bytes(name, false, false);
+        assert!(!book.families().iter().any(|f| f == name));
+        assert_eq!(book.add(font.clone()).as_deref(), Some(name));
+        assert!(book.families().iter().any(|f| f == name));
+        assert_ne!(book.face_bytes(name, false, false), stand_in);
+        assert_eq!(*book.face_bytes("Zqxjkv ExtraLight", false, false), font, "a design that used the old name");
+        book.rescan();
+        while book.scanning() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(*book.face_bytes(name, false, false), font);
+        assert_eq!(book.add(b"not a font".to_vec()), None);
     }
 }

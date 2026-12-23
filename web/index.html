@@ -84,6 +84,25 @@
     document.addEventListener("selectionchange", () => {
       if (moved()) changed();
     }, true);
+    // Online fonts, and keeping added fonts for next time (also offline).
+    window.pcFetch = async (url, seconds) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(seconds * 1000), credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!r.ok) throw "status code " + r.status;
+      return new Uint8Array(await r.arrayBuffer());
+    };
+    const fonts = (mode, work) => new Promise((done, fail) => {
+      const open = indexedDB.open("printcraft", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("fonts");
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const t = open.result.transaction("fonts", mode);
+        const r = work(t.objectStore("fonts"));
+        t.oncomplete = () => { open.result.close(); done(r.result); };
+        t.onerror = t.onabort = () => { open.result.close(); fail(t.error); };
+      };
+    });
+    window.pcKeepFont = (name, bytes) => fonts("readwrite", (s) => s.put(bytes, name));
+    window.pcKeptFonts = () => fonts("readonly", (s) => s.getAll());
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }
   </script>
 </body>

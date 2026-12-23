@@ -86,6 +86,8 @@ pub enum Want {
     Project,
     /// A picture to put on the page.
     Picture,
+    /// A font to add to the font list.
+    Font,
     /// Decide by the file's extension (dropped files).
     Any,
 }
@@ -134,6 +136,23 @@ pub fn spawn(f: impl FnOnce() + Send + 'static) {
     std::thread::spawn(f);
     #[cfg(target_arch = "wasm32")]
     f();
+}
+
+/// `spawn` for work that waits on the internet or on the browser. On the
+/// desktop every step simply waits its turn on the thread.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_waiting(work: impl Future<Output = ()> + Send + 'static) {
+    std::thread::spawn(move || {
+        let mut work = std::pin::pin!(work);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        while work.as_mut().poll(&mut cx).is_pending() {
+            std::thread::yield_now();
+        }
+    });
+}
+#[cfg(target_arch = "wasm32")]
+pub fn spawn_waiting(work: impl Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(work);
 }
 
 /// Milliseconds since 1970.
@@ -245,6 +264,26 @@ mod imp {
                 Err(e) => eprintln!("couldn't read {}: {e}", p.display()),
             }
         }
+    }
+
+    /// Get a file from the internet (one that lets web pages have it, for
+    /// the browser version's sake).
+    pub async fn fetch(url: &str, agent: &str, seconds: u64) -> Result<Vec<u8>, String> {
+        http_get(url, agent, seconds)
+    }
+
+    /// Keep an added font for next time.
+    pub async fn keep_font(name: &str, bytes: &[u8]) -> Result<(), String> {
+        if held_back(format!("keep the font {name}")) {
+            return Ok(());
+        }
+        let dir = crate::fonts::user_font_dir().ok_or("No place to keep fonts.")?;
+        std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(name), bytes)).map_err(|e| e.to_string())
+    }
+
+    /// Fonts kept earlier. Here they're files, found with the computer's own.
+    pub async fn kept_fonts() -> Vec<Vec<u8>> {
+        Vec::new()
     }
 
     pub fn pick_folder() -> Option<PathBuf> {
@@ -417,7 +456,9 @@ mod imp {
         let Some(doc) = window().and_then(|w| w.document()) else { return };
         let Ok(input) = doc.create_element("input").map(|e| e.unchecked_into::<web_sys::HtmlInputElement>()) else { return };
         input.set_type("file");
-        if !exts.is_empty() {
+        // Android grays out font files it has no name for, so there every
+        // file can be chosen.
+        if !exts.is_empty() && !(want == Want::Font && crate::phone::TOUCH.load(std::sync::atomic::Ordering::Relaxed)) {
             let accept: Vec<String> = exts.iter().map(|e| format!(".{e}")).collect();
             input.set_accept(&accept.join(","));
         }
@@ -581,6 +622,37 @@ mod imp {
 
     pub fn keyboard_stop() {
         pc_stop();
+    }
+
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        // web/index.html
+        #[wasm_bindgen(js_namespace = window, js_name = pcFetch, catch)]
+        async fn pc_fetch(url: &str, seconds: f64) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(js_namespace = window, js_name = pcKeepFont, catch)]
+        async fn pc_keep_font(name: &str, bytes: js_sys::Uint8Array) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(js_namespace = window, js_name = pcKeptFonts, catch)]
+        async fn pc_kept_fonts() -> Result<JsValue, JsValue>;
+    }
+
+    /// Get a file from the internet, from a site that lets web pages have it.
+    pub async fn fetch(url: &str, _agent: &str, seconds: u64) -> Result<Vec<u8>, String> {
+        match pc_fetch(url, seconds as f64).await {
+            Ok(v) => Ok(js_sys::Uint8Array::new(&v).to_vec()),
+            // a "status code" from the site, or no connection
+            Err(e) => Err(e.as_string().unwrap_or_else(|| "couldn't connect".into())),
+        }
+    }
+
+    /// Keep an added font in the browser's storage for next time.
+    pub async fn keep_font(name: &str, bytes: &[u8]) -> Result<(), String> {
+        pc_keep_font(name, js_sys::Uint8Array::from(bytes)).await.map(|_| ()).map_err(|_| "The browser didn't keep the font, so it's only here until PrintCraft is closed.".into())
+    }
+
+    /// Fonts kept earlier.
+    pub async fn kept_fonts() -> Vec<Vec<u8>> {
+        let Ok(list) = pc_kept_fonts().await else { return Vec::new() };
+        js_sys::Array::from(&list).iter().map(|b| js_sys::Uint8Array::new(&b).to_vec()).collect()
     }
 
     pub fn http_get(_url: &str, _agent: &str, _seconds: u64) -> Result<Vec<u8>, String> {

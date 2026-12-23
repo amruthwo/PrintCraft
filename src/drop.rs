@@ -42,7 +42,7 @@ impl Dropped {
             [] => self.picture.is_some() || !self.picture_addresses().is_empty(),
             [one] => {
                 let ext = one.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                ext != "pcraft" && crate::kinds::Kind::from_legacy_extension(&ext).is_none()
+                !["pcraft", "ttf", "otf", "woff"].contains(&ext.as_str()) && crate::kinds::Kind::from_legacy_extension(&ext).is_none()
             }
             _ => false,
         }
