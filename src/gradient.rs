@@ -285,16 +285,19 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut State, open: &mut boo
     let mut remove = false;
     let mut done = false;
     let has = if st.page { app.page().blend.is_some() } else { app.first_selected().is_some_and(|i| i.blend.is_some()) };
-    crate::dialogs::window(if st.page { "Page Gradient" } else { "Gradient" }).open(open).resizable(false).show(ctx, |ui| {
-        ui.set_width(420.0);
-        crate::widgets::hint(ui, "Changes show on the page as you make them. Drag this window by its title to see better.");
-        ui.add_space(10.0);
+    crate::dialogs::window(if st.page { "Page Gradient" } else { "Gradient" }).live(true).open(open).resizable(false).show(ctx, |ui| {
+        crate::phone::set_width(ui, 420.0);
+        if !app.phone {
+            crate::widgets::hint(ui, "Changes show on the page as you make them. Drag this window by its title to see better.");
+            ui.add_space(10.0);
+        }
         // ready-made blends
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             for (name, colors) in READY {
                 let g = Gradient::of(&colors.iter().map(|c| Rgba::hex(c)).collect::<Vec<_>>());
-                let (r, resp) = ui.allocate_exact_size(vec2(60.0, 34.0), Sense::click());
+                let w = crate::phone::tile_width(ui, 60.0);
+                let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
                 paint(ui.painter(), r.shrink(2.0), &g);
                 let on = st.now.stops == g.stops && st.now.style != Style::Corners;
                 let v = ui.visuals();

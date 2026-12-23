@@ -52,7 +52,7 @@ Linux needs the development packages for the window and the web engine:
 rustup target add wasm32-unknown-unknown
 cargo install trunk --locked
 trunk serve web/index.html            # http://127.0.0.1:8080, rebuilds on change
-trunk build --release web/index.html  # static site in web/dist
+trunk build web/index.html --release  # static site in web/dist
 ```
 
 In the browser, opening a file uses an upload button and saving downloads
@@ -112,15 +112,17 @@ the window and quits. Switches (environment variables):
 | Variable | Values |
 |---|---|
 | `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish), `blends` (gradients and tables); otherwise a poster |
-| `PRINTCRAFT_LAYOUT` | `modern` |
+| `PRINTCRAFT_LAYOUT` | `modern` or `touch` |
 | `PRINTCRAFT_FRAMES` | frames to draw before the picture is taken, when something has to download first |
 | `PRINTCRAFT_SIZE` | the window's size, such as `390x844` (phone-sized windows get the phone layout, `phone.rs`) |
-| `PRINTCRAFT_SHEET` | phone layout: opens the `add`, `text`, `photos`, `design` or `more` sheet |
+| `PRINTCRAFT_SHEET` | phone layout: opens the `add`, `text`, `photos`, `design`, `more` or `project` sheet |
+| `PRINTCRAFT_TOUCH` | `1`: the touch layout at any size, as on a tablet |
 | `PRINTCRAFT_TOOL` | phone layout: opens a tool's panel (`font`, `color`, `more`...) for what's selected; `PRINTCRAFT_OPEN=ring` shows the ring |
 | `PRINTCRAFT_PAGES` | `legacy` (one page at a time) or `tiled` (side by side) |
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
+| `PRINTCRAFT_PROJECTS` | how many projects are open |
 | `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
 | `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `table` and `table-typing` (with the `blends` sample: a table with cells chosen, or being typed in), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
 
@@ -155,6 +157,14 @@ app without a window (`src/sweep.rs`, a few minutes):
   nothing overlaps, and adding and typing work.
 - **the phone's tools** (`phone_tools.rs`), upright and sideways: every tool for every kind of item
   fits, overlaps nothing and closes.
+- **the phone's windows**: every window, as a panel, at four phone and four tablet sizes:
+  nothing hangs off or overlaps, and it swipes away. `SWEEP_ONLY=0` to `7`
+  checks one size, to run them side by side.
+- **many projects**: 2 to 12 tabs never cover each other or the saved
+  note, and a phone's list of projects switches and closes them.
+- **the phone's Photo Editor**: one finger touches up, two zoom.
+- **the phone's Borders**: a border goes on the page as it's chosen, and
+  each choice undoes in one step.
 - **touch**: on the phone layout, tap, drag, lasso, pinch, two-finger move,
   the ring (`ring.rs`), swiping menus away, and typing
   with the on-screen keyboard up.

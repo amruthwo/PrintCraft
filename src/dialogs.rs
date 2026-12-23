@@ -487,8 +487,78 @@ thread_local! {
 
 /// Pop-up windows open near the middle and can be dragged anywhere by
 /// their title, so they never have to cover what you're changing.
-pub fn window(title: &str) -> egui::Window<'_> {
-    egui::Window::new(RichText::new(title).bold()).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(|m| m.get())).constrain(true)
+///
+/// On a phone they're panels instead (`phone::pop`): as tall as what's in
+/// them, or nearly the whole screen for windows with a size of their own.
+pub fn window(title: &str) -> Pop<'_> {
+    let win = egui::Window::new(RichText::new(title).bold()).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(|m| m.get())).constrain(true);
+    Pop { win, title: title.to_string(), open: None, full: false, live: false, order: egui::Order::Middle }
+}
+
+pub struct Pop<'a> {
+    win: egui::Window<'a>,
+    title: String,
+    open: Option<&'a mut bool>,
+    full: bool,
+    live: bool,
+    order: egui::Order,
+}
+
+impl<'a> Pop<'a> {
+    pub fn open(mut self, open: &'a mut bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+    pub fn default_size(mut self, size: [f32; 2]) -> Self {
+        self.win = self.win.default_size(size);
+        self.full = true;
+        self
+    }
+    pub fn min_size(mut self, size: [f32; 2]) -> Self {
+        self.win = self.win.min_size(size);
+        self
+    }
+    pub fn fixed_size(mut self, size: [f32; 2]) -> Self {
+        self.win = self.win.fixed_size(size);
+        self
+    }
+    pub fn default_width(mut self, width: f32) -> Self {
+        self.win = self.win.default_width(width);
+        self
+    }
+    pub fn resizable(mut self, on: bool) -> Self {
+        self.win = self.win.resizable(on);
+        self
+    }
+    pub fn collapsible(mut self, on: bool) -> Self {
+        self.win = self.win.collapsible(on);
+        self
+    }
+    pub fn order(mut self, order: egui::Order) -> Self {
+        self.win = self.win.order(order);
+        self.order = order;
+        self
+    }
+    /// Its changes show on the page right away: a phone keeps the page in
+    /// sight beside it.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+    pub fn show(self, ctx: &egui::Context, add: impl FnOnce(&mut egui::Ui)) {
+        if crate::phone::on(ctx) {
+            let gone = crate::phone::pop(ctx, &self.title, self.full, self.live, self.order, add);
+            if gone && let Some(open) = self.open {
+                *open = false;
+            }
+            return;
+        }
+        let win = match self.open {
+            Some(open) => self.win.open(open),
+            None => self.win,
+        };
+        win.show(ctx, add);
+    }
 }
 
 /// Returns false when the dialog closes.
@@ -534,14 +604,28 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     (w, h)
                 };
                 let size_text = format!("{} × {} in", (pw * 100.0).round() / 100.0, (ph * 100.0).round() / 100.0);
-                let (go, cancel) = crate::widgets::footer(ui, "new-project", "Create", true, Some("Cancel"), |ui| {
+                // Where it's narrow, first the kind and then its settings.
+                let narrow = crate::phone::narrow(ui);
+                let step = egui::Id::new("new-project-step");
+                let frame = ctx.cumulative_frame_nr();
+                let settings = ctx.data(|d| d.get_temp::<u64>(step)).is_some_and(|f| frame <= f + 2);
+                if settings {
+                    ctx.data_mut(|d| d.insert_temp(step, frame));
+                }
+                let (go, cancel) = crate::widgets::footer(ui, "new-project", "Create", true, Some(if narrow && settings { "Back" } else { "Cancel" }), |ui| {
                     ui.label(RichText::new(crate::kind_icons::short(*kind)).bold());
                     ui.label(RichText::new(format!("· {size_text}")).color(ui.visuals().weak_text_color()));
                 });
                 create |= go;
-                close |= cancel;
+                if cancel && narrow && settings {
+                    ctx.data_mut(|d| d.remove::<u64>(step));
+                } else {
+                    close |= cancel;
+                }
                 // The chosen kind's settings, on the right.
-                egui::Panel::right("new-project-details").resizable(false).exact_size(348.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+                let side = if narrow { ui.available_width() } else { 348.0 };
+                if !narrow || settings {
+                egui::Panel::right("new-project-details").resizable(false).show_separator_line(!narrow).exact_size(side).frame(egui::Frame::new().inner_margin(egui::Margin { left: if narrow { 0 } else { 18 }, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
                   egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).show(ui, |ui| {
                     crate::widgets::heading(ui, "Size");
                     let presets = crate::kinds::sheet_presets(*kind);
@@ -612,15 +696,20 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     }
                   });
                 });
+                }
+                if narrow && settings {
+                    return;
+                }
                 egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
                   egui::ScrollArea::vertical().id_salt("kinds").auto_shrink([false, false]).show(ui, |ui| {
                     crate::widgets::heading(ui, "What would you like to make?");
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                        let tile = crate::phone::tile_width(ui, 128.0);
                         for k in Kind::ALL.iter() {
                             let on = *kind == *k;
-                            let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 104.0), egui::Sense::click());
+                            let (rect, resp) = ui.allocate_exact_size(egui::vec2(tile, 104.0), egui::Sense::click());
                             crate::widgets::named(&resp, egui::WidgetType::RadioButton, Some(on), crate::kind_icons::short(*k));
                             let v = ui.visuals();
                             crate::widgets::chosen_tile(ui, rect, 14.0, on, resp.hovered());
@@ -629,6 +718,9 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             let label = egui::WidgetText::from(RichText::new(crate::kind_icons::short(*k)).size(12.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width() - 8.0, egui::TextStyle::Body);
                             ui.painter().galley(rect.center_bottom() - egui::vec2(label.size().x / 2.0, 24.0), label, v.text_color());
                             if resp.clicked() {
+                                if narrow {
+                                    ctx.data_mut(|d| d.insert_temp(step, frame));
+                                }
                                 *kind = *k;
                                 *landscape = k.default_landscape();
                                 *design = 0;
@@ -681,7 +773,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             let mut make = false;
             let landscape = app.doc.width > app.doc.height;
             window("Calendar Maker").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.set_width(380.0);
+                crate::phone::set_width(ui, 380.0);
                 crate::widgets::hint(ui, "Fills this calendar with months, one page each. It replaces what's on the pages now (Undo brings it back).");
                 ui.add_space(4.0);
                 calendar_options(ui, cal, landscape);
@@ -702,9 +794,12 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Ornaments => {
             let mut pick: Option<u8> = None;
             window("Flourishes & Dividers").open(&mut open).default_size([560.0, 520.0]).show(ctx, |ui| {
-                crate::widgets::hint(ui, "Click one to add it to the page. Afterwards, the Line and Fill buttons change its colors.");
+                crate::widgets::hint(ui, if app.phone { "Tap one to add it to the page. The Color button changes its colors afterward." } else { "Click one to add it to the page. Afterwards, the Line and Fill buttons change its colors." });
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    let narrow = crate::phone::narrow(ui);
+                    let per = if narrow { 2 } else { 3 };
+                    let wide = if narrow { (ui.available_width() - 8.0) / 2.0 } else { 170.0 };
                     egui::Grid::new("ornaments").spacing([8.0, 8.0]).show(ui, |ui| {
                         for (i, name) in crate::raster::ORNAMENT_NAMES.iter().enumerate() {
                             let key = format!("ornament-{i}");
@@ -719,7 +814,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                                     app.design_thumbs.insert(key.clone(), tex);
                                 }
                             }
-                            let (r, resp) = ui.allocate_exact_size(egui::vec2(170.0, 74.0), egui::Sense::click());
+                            let (r, resp) = ui.allocate_exact_size(egui::vec2(wide, 74.0), egui::Sense::click());
                             let v = ui.visuals();
                             let _ = v;
                             ui.painter().rect_filled(r, 14.0, Color32::WHITE);
@@ -733,7 +828,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             if resp.clicked() {
                                 pick = Some(i as u8);
                             }
-                            if i % 3 == 2 {
+                            if i % per == per - 1 {
                                 ui.end_row();
                             }
                         }
@@ -756,11 +851,11 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::ReplacePicture => {
             let mut chosen = false;
             window("Replace Picture").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.set_width(420.0);
+                crate::phone::set_width(ui, 420.0);
                 ui.label("Where is the new picture? It takes the old one's place and keeps its shadow, frame and other effects.");
                 ui.add_space(12.0);
                 use crate::icons::Icon;
-                if crate::widgets::choice_card(ui, Icon::Open, "A picture on this computer", "From your Pictures folder, a USB stick or a disc").clicked() {
+                if crate::widgets::choice_card(ui, if app.phone { Icon::Device } else { Icon::Open }, if app.phone { "A picture on this device" } else { "A picture on this computer" }, if app.phone { "From your photos or files" } else { "From your Pictures folder, a USB stick or a disc" }).clicked() {
                     crate::platform::pick_file(crate::platform::Want::Picture, "Pictures", &["png", "jpg", "jpeg", "bmp", "gif", "wmf"], ctx);
                     chosen = true;
                 }
@@ -772,7 +867,9 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     acts.push(Act::MyArt);
                     chosen = true;
                 }
-                crate::widgets::hint(ui, "You can also paste a picture now (Ctrl+V).");
+                if !app.phone {
+                    crate::widgets::hint(ui, "You can also paste a picture now (Ctrl+V).");
+                }
                 ui.add_space(6.0);
                 ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::widgets::tertiary(ui, "Cancel").clicked() {
@@ -806,7 +903,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 let (ok, cancel) = crate::widgets::footer(ui, "headline", if h.edit.is_some() { "Update Headline" } else { "Add to Page" }, !h.text.trim().is_empty(), Some("Cancel"), |_| {});
                 done |= ok;
                 close |= cancel;
-              egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+              // The preview stays put above the choices on a phone.
+              let narrow = crate::phone::narrow(ui);
+              let pinned = narrow && ui.available_height() > 330.0;
+              let preview = |ui: &mut egui::Ui, h: &mut HeadlineState, app: &App| {
                 // Live preview through the same renderer as the page.
                 let item = Item::new(0, Frame::new(0.0, 0.0, 5.0, 1.4), Content::Headline { text: h.text.clone(), look: h.look.clone(), flair: h.flair, warp: h.warp, second: h.second, outline: h.outline, stretch: h.stretch, bend: h.bend, bulge: h.bulge });
                 let key = {
@@ -839,10 +939,18 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     });
                 });
                 ui.add_space(14.0);
+              };
+              if pinned {
+                  preview(ui, h, app);
+              }
+              egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                if !pinned {
+                    preview(ui, h, app);
+                }
                 crate::widgets::heading(ui, "Your words");
                 ui.add(egui::TextEdit::multiline(&mut h.text).desired_rows(2).desired_width(f32::INFINITY).hint_text("Type your headline"));
                 ui.add_space(16.0);
-                ui.columns(2, |cols| {
+                ui.columns(if narrow { 1 } else { 2 }, |cols| {
                     let ui = &mut cols[0];
                     crate::widgets::heading(ui, "Letters");
                     ui.horizontal(|ui| {
@@ -866,7 +974,10 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     color_row(ui, &mut app.settings, &mut app.eyedropper, "Color", &mut h.look.color);
                     color_row(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut h.second);
                     color_row(ui, &mut app.settings, &mut app.eyedropper, "Edge / shadow", &mut h.outline);
-                    let ui = &mut cols[1];
+                    if narrow {
+                        ui.add_space(16.0);
+                    }
+                    let ui = &mut cols[usize::from(!narrow)];
                     crate::widgets::heading(ui, "Shape");
                     ui.horizontal_wrapped(|ui| {
                         for w in Warp::ALL {
@@ -915,8 +1026,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Effects { which, amount, angle, size, color, style } => {
             let title = ["Drop Shadow", "Glow", "Frame"][*which as usize];
             let mut apply = None;
-            window(title).open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
-                crate::widgets::hint(ui, "Changes show on the page as you make them. Drag this window by its title to see better.");
+            window(title).live(true).open(&mut open).resizable(false).default_width(420.0).show(ctx, |ui| {
+                crate::widgets::hint(ui, if app.phone { "Changes show on the page as you make them." } else { "Changes show on the page as you make them. Drag this window by its title to see better." });
                 ui.add_space(10.0);
                 let mut live = false;
                 egui::Grid::new("effect-rows").num_columns(2).spacing([16.0, 12.0]).show(ui, |ui| {
@@ -1010,7 +1121,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
             let mut pick: Option<Option<Outline>> = None;
             window("Choose a Shape").open(&mut open).resizable(false).show(ctx, |ui| {
                 let is_text = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { .. }));
-                ui.set_width(440.0);
+                crate::phone::set_width(ui, 440.0);
                 crate::widgets::hint(ui, if is_text { "The words in the selected box will follow the shape." } else { "Pick a shape to draw." });
                 ui.add_space(8.0);
                 let now = app.first_selected().and_then(|i| if let Content::Text { shape, .. } = &i.content { Some(*shape) } else { None });
@@ -1048,7 +1159,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Gradient(g) => crate::gradient::window(ctx, app, g, &mut open, &mut close),
         Dialog::Table(t) => crate::table::window(ctx, app, t, &mut open, &mut close),
         Dialog::Backdrop => {
-            window("Page Color & Pattern").open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
+            window("Page Color & Pattern").live(true).open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
                 crate::widgets::heading(ui, "Page color");
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
@@ -1070,7 +1181,11 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             app.page_mut().blend = None;
                         }
                     }
-                    ui.add_space(6.0);
+                    if app.phone {
+                        ui.end_row();
+                    } else {
+                        ui.add_space(6.0);
+                    }
                     let mut c = app.page().background;
                     if color_row(ui, &mut app.settings, &mut app.eyedropper, "More colors", &mut c) {
                         app.checkpoint();
@@ -1087,6 +1202,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 let mut pick_pattern = None;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    let tile = crate::phone::tile_width(ui, 96.0);
                     for (k, name) in crate::raster::PATTERN_NAMES.iter().enumerate() {
                         let key = egui::Id::new(("pattern-prev", k, app.page().pattern_color.0, app.page().pattern_color.1, app.page().pattern_color.2, app.page().background.0, format!("{:?}", app.page().blend)));
                         let tex: Option<TextureHandle> = ui.ctx().data(|d| d.get_temp(key)).or_else(|| {
@@ -1098,7 +1214,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                             ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
                             Some(t)
                         });
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 94.0), egui::Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(tile, 94.0), egui::Sense::click());
                         let v = ui.visuals();
                         crate::widgets::chosen_tile(ui, r, 12.0, current as usize == k, resp.hovered());
                         if let Some(t) = tex {
@@ -1162,7 +1278,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::Print { copies } => {
             let mut go = false;
             window("Print").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.set_width(380.0);
+                crate::phone::set_width(ui, 380.0);
                 let sheets = crate::export::sheets(&app.doc);
                 ui.label(RichText::new(app.doc.kind.label()).size(18.0).bold());
                 ui.label(RichText::new(format!("{} sheet{} of paper", sheets.len(), if sheets.len() == 1 { "" } else { "s" })).color(ui.visuals().weak_text_color()));
@@ -1223,7 +1339,13 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         Dialog::AddressBook { editing } => {
             window("Address Book").open(&mut open).default_size([720.0, 500.0]).min_size([560.0, 380.0]).show(ctx, |ui| {
                 let mut remove = None;
-                egui::Panel::left("people").resizable(false).exact_size(240.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 16, top: 0, bottom: 0 })).show(ui, |ui| {
+                let narrow = crate::phone::narrow(ui);
+                let side = if narrow { ui.available_width() } else { 240.0 };
+                if narrow && editing.is_some() && crate::widgets::icon_text_button(ui, crate::icons::Icon::ChevronLeft, "Everyone").clicked() {
+                    *editing = None;
+                }
+                if !narrow || editing.is_none() {
+                egui::Panel::left("people").resizable(false).show_separator_line(!narrow).exact_size(side).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: if narrow { 0 } else { 16 }, top: 0, bottom: 0 })).show(ui, |ui| {
                     if crate::widgets::icon_text_button(ui, crate::icons::Icon::Plus, "Add a Person").clicked() {
                         app.settings.contacts.push(Contact::default());
                         *editing = Some(app.settings.contacts.len() - 1);
@@ -1248,7 +1370,14 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                         }
                     });
                 });
-                egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+                if narrow {
+                    if app.settings.contacts.is_empty() {
+                        ui.painter().text(ui.max_rect().center(), egui::Align2::CENTER_CENTER, "No one here yet", egui::FontId::proportional(17.0), ui.visuals().weak_text_color());
+                    }
+                    return;
+                }
+                }
+                egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: if narrow { 0 } else { 18 }, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
                     let Some(i) = *editing else {
                         ui.add_space(60.0);
                         ui.vertical_centered(|ui| {
@@ -1268,7 +1397,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                     });
                     ui.add_space(10.0);
                     egui::Grid::new("contact").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-                        let w = (ui.available_width() - 110.0).max(200.0);
+                        let w = (ui.available_width() - 110.0).max(if narrow { 120.0 } else { 200.0 });
                         for (l, hint, v) in [("Name", "", &mut c.name), ("Street", "", &mut c.street), ("City", "", &mut c.city), ("State", "", &mut c.region), ("ZIP", "", &mut c.postcode), ("Phone", "", &mut c.phone), ("Email", "", &mut c.email), ("Birthday", "MM-DD, e.g. 04-27", &mut c.birthday)] {
                             ui.label(l);
                             changed |= ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(w)).changed();
@@ -1338,7 +1467,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
         }
         Dialog::Reminders => {
             window("Event Reminder").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.set_width(380.0);
+                crate::phone::set_width(ui, 380.0);
                 let list: Vec<&Contact> = app.settings.contacts.iter().filter(|c| !c.birthday.is_empty()).collect();
                 if list.is_empty() {
                     ui.add_space(10.0);
@@ -1543,6 +1672,22 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
     window("Pictures").open(open).default_size([1000.0, 660.0]).min_size([720.0, 460.0]).show(ctx, |ui| {
         use crate::icons::Icon;
         let mut chosen: Option<usize> = None;
+        let narrow = crate::phone::narrow(ui);
+        if narrow {
+            let tabs: &[(u8, &str)] = if crate::platform::WEB { &[(1, "Google Images"), (2, "My Art")] } else { &[(1, "Google Images"), (2, "My Art"), (0, "Packs")] };
+            let mut k = tabs.iter().position(|t| t.0 == g.tab).unwrap_or(0);
+            if crate::widgets::segmented_wide(ui, &mut k, &tabs.iter().map(|t| t.1).collect::<Vec<_>>()) {
+                g.tab = tabs[k].0;
+                if g.tab == 2 {
+                    g.mine = crate::library::list();
+                }
+            }
+            ui.add_space(8.0);
+            if g.tab != 2 {
+                crate::widgets::switch(ui, &mut g.keep, "Keep a copy in My Art");
+                ui.add_space(8.0);
+            }
+        } else {
         egui::Panel::left("gallery-nav").resizable(false).exact_size(200.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 18, top: 0, bottom: 0 })).show(ui, |ui| {
             if crate::widgets::nav_item(ui, Icon::Search, "Google Images", g.tab == 1).clicked() {
                 g.tab = 1;
@@ -1561,11 +1706,14 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                 });
             }
         });
+        }
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             // The search line along the top.
             let mut go = false;
             let mut search_google = false;
-            ui.horizontal(|ui| {
+            let small = narrow || (app.phone && ui.available_width() < 480.0);
+            let line = if small { egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true) } else { egui::Layout::left_to_right(egui::Align::Center) };
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), line, |ui| {
                 let hint = match g.tab {
                     1 => "What are you looking for?",
                     2 => "Find in My Art",
@@ -1578,7 +1726,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                     2 => crate::widgets::button_width(ui, "Open the Folder", false, true) + crate::widgets::button_width(ui, "Refresh", false, false).max(80.0) + 2.0 * gap,
                     _ => 0.0,
                 };
-                let r = crate::widgets::search(ui, &mut g.words, hint, (ui.available_width() - extra).max(160.0));
+                let r = crate::widgets::search(ui, &mut g.words, hint, if small { ui.available_width() } else { (ui.available_width() - extra).max(160.0) });
                 go |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if g.tab == 1 {
                     search_google = crate::widgets::primary_icon(ui, Icon::Search, "Search Google Images").on_hover_text("Opens Google Images; pictures you pick go straight onto your page").clicked();
@@ -1608,7 +1756,7 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                         ui.label(RichText::new("Turn on \"Keep a copy\" when you pick a picture, and it's saved here.").color(ui.visuals().weak_text_color()));
                     });
                 } else {
-                    crate::widgets::hint(ui, "Click a picture to add it. Right-click one to delete it.");
+                    crate::widgets::hint(ui, if app.phone { "Tap a picture to add it. Hold one to delete it." } else { "Click a picture to add it. Right-click one to delete it." });
                     ui.add_space(6.0);
                 }
                 let mut budget = 4;
@@ -1737,9 +1885,17 @@ fn gallery(ctx: &egui::Context, app: &mut App, g: &mut GalleryState, open: &mut 
                         g.web_kind = i;
                     }
                 }
-                ui.add_space(14.0);
+                if app.phone {
+                    ui.end_row();
+                } else {
+                    ui.add_space(14.0);
+                }
                 crate::widgets::switch(ui, &mut g.web_clear, "See-through background");
-                ui.add_space(10.0);
+                if app.phone {
+                    ui.end_row();
+                } else {
+                    ui.add_space(10.0);
+                }
                 crate::widgets::switch(ui, &mut g.web_free, "Free to reuse").on_hover_text("Pictures on Google belong to the people who made them. For things you share or sell, choose pictures that are free to reuse.");
             });
             let url = google_images_url(&g.words, g.web_kind, g.web_free, g.web_clear);
@@ -1839,7 +1995,13 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
 
     let strong = ui.visuals().strong_text_color();
     let _ = strong;
-    let steps: [&str; 3] = if crate::platform::WEB {
+    let steps: [&str; 3] = if crate::platform::WEB && app.phone {
+        [
+            "Type what you're looking for above, then tap Search Google Images. Google opens in a new browser tab.",
+            "Hold a finger on a picture you like and save it to your phone.",
+            "Come back to PrintCraft, tap Photos and add it from your device.",
+        ]
+    } else if crate::platform::WEB {
         [
             "Type what you're looking for above, then click Search Google Images. Google opens in a new browser tab.",
             "Right-click a picture you like and choose Copy Image.",
@@ -1913,7 +2075,7 @@ fn google_tab(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App, g: &mut Gal
         });
         ui.add_space(6.0);
         ui.label(RichText::new("You can also drag a saved picture file onto PrintCraft, or press Ctrl+V on the page.").weak().size(12.0));
-    } else {
+    } else if !app.phone {
         ui.label(RichText::new("Pictures you copy in a web browser show up here too. You can also drag a saved picture file onto PrintCraft, or press Ctrl+V on the page.").weak().size(12.0));
     }
 }
@@ -1930,11 +2092,12 @@ fn thumb(bytes: &[u8]) -> Option<egui::ColorImage> {
 }
 
 fn tile(ui: &mut egui::Ui, tex: Option<&TextureHandle>, title: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 150.0), egui::Sense::click());
+    let w = crate::phone::tile_width(ui, 128.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 150.0), egui::Sense::click());
     crate::widgets::named(&resp, egui::WidgetType::Button, None, title);
     let v = ui.visuals();
     ui.painter().rect_filled(rect, 8.0, if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-    let img_r = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(112.0, 108.0));
+    let img_r = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(w - 16.0, 108.0));
     ui.painter().rect_filled(img_r, 4.0, Color32::WHITE);
     if let Some(t) = tex {
         let s = t.size_vec2();
@@ -2006,7 +2169,8 @@ fn calendar_options(ui: &mut egui::Ui, cal: &mut crate::calendar::CalendarOption
 
 /// A ready-made design (or Blank) as a little picture to click.
 fn design_tile(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context, on: bool, name: &str, d: Option<&crate::templates::Design>) -> bool {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(150.0, 168.0), egui::Sense::click());
+    let w = crate::phone::tile_width(ui, 150.0);
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 168.0), egui::Sense::click());
     crate::widgets::named(&resp, egui::WidgetType::RadioButton, Some(on), &format!("Start with: {name}"));
     let v = ui.visuals().clone();
     crate::widgets::chosen_tile(ui, r, 10.0, on, resp.hovered());
@@ -2048,7 +2212,7 @@ fn page_setup(ctx: &egui::Context, app: &mut App, s: &mut PageSetupState, open: 
     let kind = app.doc.kind;
     let mut ok = false;
     window("Page Setup").open(open).resizable(false).show(ctx, |ui| {
-        ui.set_width(480.0);
+        crate::phone::set_width(ui, 480.0);
         ui.label(RichText::new(kind.label()).size(18.0).bold());
         ui.label(RichText::new("Page size").color(ui.visuals().weak_text_color()));
         ui.add_space(12.0);

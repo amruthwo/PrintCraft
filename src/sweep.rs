@@ -22,6 +22,7 @@ use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, R
 use crate::Shell;
 use crate::app::{Act, App};
 use crate::dialogs::Dialog;
+use crate::model::Content;
 use crate::theme::{self, Accent, Look};
 
 const SCREEN: egui::Vec2 = vec2(1440.0, 900.0);
@@ -50,6 +51,10 @@ struct Harness {
     targets: Vec<Target>,
     /// Every piece of text drawn, and where (cut to what shows).
     texts: Vec<(String, Rect)>,
+    /// The ones that show only in part, at the edge of something scrolled.
+    cut: Vec<(String, Rect)>,
+    /// For each of `texts`, the part of the screen it can show in.
+    clips: Vec<Rect>,
     screen: egui::Vec2,
 }
 
@@ -85,18 +90,20 @@ fn sandbox() -> std::sync::MutexGuard<'static, ()> {
 
 impl Harness {
     fn new(look: Look, accent: Accent, modern: bool) -> Harness {
+        crate::phone::TOUCH.store(false, std::sync::atomic::Ordering::Relaxed);
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut app = App::new(&ctx, None, None);
         app.settings.look = look;
         app.settings.accent = accent;
         app.settings.modern = modern;
+        app.settings.touch = false;
         app.settings.legacy_pages = false;
         app.settings.tile_pages = false;
         theme::set_accent(accent);
         theme::apply(&ctx, look);
         let shell = Shell { app, shot: Default::default(), icon: None, icon_dark: None, shown_look: Some(look), frames: 3 };
-        let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new(), texts: Vec::new(), screen: SCREEN };
+        let mut h = Harness { shell, ctx, time: 0.0, targets: Vec::new(), texts: Vec::new(), cut: Vec::new(), clips: Vec::new(), screen: SCREEN };
         h.reset(None);
         h
     }
@@ -108,8 +115,13 @@ impl Harness {
         let shell = &mut self.shell;
         let mut out = ctx.run_ui(input, |ui| shell.draw(ui));
         self.texts.clear();
+        self.cut.clear();
+        self.clips.clear();
         for s in &out.shapes {
+            let n = self.texts.len();
             drawn_text(&s.shape, s.clip_rect, &mut self.texts);
+            self.clips.resize(self.texts.len(), s.clip_rect);
+            self.cut.extend(self.texts[n..].iter().filter(|t| !s.clip_rect.expand(1.0).contains_rect(t.1)).cloned());
         }
         // No renderer to hand new textures to.
         out.textures_delta.clear();
@@ -421,9 +433,10 @@ fn sweep_online_fonts() {
 fn sweep_phone_tools() {
     use crate::phone_tools::{Button, buttons};
     let _lock = sandbox();
-    for (screen, look) in [(vec2(390.0, 844.0), Look::Light), (vec2(360.0, 640.0), Look::Dark), (vec2(844.0, 390.0), Look::Light), (vec2(740.0, 300.0), Look::Dark), (vec2(640.0, 360.0), Look::Light)] {
+    for (screen, look) in [(vec2(390.0, 844.0), Look::Light), (vec2(360.0, 640.0), Look::Dark), (vec2(844.0, 390.0), Look::Light), (vec2(740.0, 300.0), Look::Dark), (vec2(640.0, 360.0), Look::Light), (vec2(800.0, 1280.0), Look::Light), (vec2(1280.0, 800.0), Look::Light)] {
         let side = screen.x > screen.y;
         let mut h = Harness::new(look, Accent::Teal, false);
+        crate::phone::TOUCH.store(screen.x.min(screen.y) > 560.0, std::sync::atomic::Ordering::Relaxed);
         h.screen = screen;
         h.reset(None);
         let mut picks: Vec<Vec<u64>> = h.shell.app.page().items.iter().map(|i| vec![i.id]).collect();
@@ -459,6 +472,127 @@ fn sweep_phone_tools() {
     }
 }
 
+/// Every pop-up window as a phone's panel: nothing hangs off or overlaps,
+/// and it swipes away.
+#[test]
+#[ignore]
+fn sweep_phone_windows() {
+    let _lock = sandbox();
+    let mut wrong = BTreeSet::new();
+    // SWEEP_ONLY=0 to 7 checks one screen, to run them side by side.
+    let only: Option<usize> = std::env::var("SWEEP_ONLY").ok().and_then(|v| v.parse().ok());
+    for (k, screen) in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0), vec2(640.0, 360.0), vec2(600.0, 960.0), vec2(960.0, 600.0), vec2(800.0, 1280.0), vec2(1280.0, 800.0)].into_iter().enumerate() {
+        if only.is_some_and(|o| o != k) {
+            continue;
+        }
+        let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        crate::phone::TOUCH.store(k >= 4, std::sync::atomic::Ordering::Relaxed);
+        h.screen = screen;
+        h.reset(None);
+        let kinds = one_of_each(&h.shell.app);
+        type Open = Box<dyn Fn(&mut Harness)>;
+        let mut all: Vec<(String, Open)> = Vec::new();
+        for (name, act) in every_act() {
+            all.push((name, Box::new(move |h: &mut Harness| {
+                let ctx = h.ctx.clone();
+                h.shell.app.run(act.clone(), &ctx);
+            })));
+        }
+        for (name, make) in other_windows() {
+            all.push((name.to_string(), Box::new(move |h: &mut Harness| {
+                let d = make(&h.shell.app);
+                h.shell.app.dialogs.push(d);
+            })));
+        }
+        for tab in 0..7u8 {
+            all.push((format!("Photo Editor, tool {tab}"), Box::new(move |h: &mut Harness| {
+                let ctx = h.ctx.clone();
+                let it = h.shell.app.first_selected().expect("the photo");
+                let Content::Picture { asset } = it.content else { panic!("not a photo") };
+                let d = Dialog::photo(it.id, asset, tab, &h.shell.app, &ctx);
+                h.shell.app.dialogs.push(d);
+            })));
+        }
+        for part in 0..6usize {
+            all.push((format!("Settings, part {part}"), Box::new(move |h: &mut Harness| {
+                let ctx = h.ctx.clone();
+                h.shell.app.settings_section = part;
+                h.shell.app.run(Act::Settings, &ctx);
+            })));
+        }
+        for (name, open) in all {
+            if name == "New Tab" {
+                continue; // New Project, in a tab
+            }
+            for sel in std::iter::once(None).chain(kinds.iter().map(|k| Some(k.1))) {
+                h.reset(sel);
+                if name.starts_with("Photo Editor, tool") {
+                    if sel.is_some() {
+                        continue; // always the same photo
+                    }
+                    let ctx = h.ctx.clone();
+                    h.shell.app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", &ctx);
+                    h.frames(4);
+                }
+                let behind = (h.targets.clone(), h.texts.clone());
+                open(&mut h);
+                h.frames(8);
+                if h.open_count() == 0 {
+                    continue;
+                }
+                let what = format!("{screen} {name}");
+                // Only what's in the panel, as far as it shows.
+                let place = h.ctx.memory(|m| m.areas().visible_layer_ids().into_iter().filter(|l| l.order >= egui::Order::Middle).filter_map(|l| m.area_rect(l.id)).filter(|r| r.area() < screen.x * screen.y - 1.0).last()).unwrap_or(Rect::from_min_size(Pos2::ZERO, screen));
+                let place = place.intersect(Rect::from_min_size(Pos2::ZERO, screen));
+                for t in h.targets.iter().filter(|t| !behind.0.contains(t) && t.rect.center().y > place.top() && t.rect.center().y < place.bottom() && t.rect.left() < place.right() - 2.0 && t.rect.area() < screen.x * screen.y - 1.0) {
+                    if t.rect.left() < place.left() - 1.0 || t.rect.right() > place.right() + 1.0 {
+                        wrong.insert(format!("{what}: {} hangs off ({:.0} to {:.0} in {:.0} to {:.0})", t.name(), t.rect.left(), t.rect.right(), place.left(), place.right()));
+                    }
+                }
+                for (words, r) in h.texts.iter().filter(|t| !behind.1.contains(t) && place.contains(t.1.center())) {
+                    if r.right() > place.right() + 1.0 || r.left() < place.left() - 1.0 {
+                        wrong.insert(format!("{what}: words \"{words}\" hang off"));
+                    }
+                }
+                let held: Vec<Target> = h.targets.clone();
+                // Buttons end where the list they're in does.
+                for t in &mut h.targets {
+                    if let Some(k) = h.texts.iter().position(|x| t.label.contains(x.0.as_str()) && t.rect.expand(2.0).contains_rect(x.1)) {
+                        t.rect = t.rect.intersect(h.clips[k]);
+                    }
+                }
+                h.targets.retain(|t| place.contains_rect(t.rect));
+                let texts = h.texts.clone();
+                h.texts.retain(|t| place.contains_rect(t.1) && !h.cut.contains(t));
+                // Tabs appear behind it, and tips aren't part of it.
+                h.texts.retain(|t| !["Untitled", "All changes", "Not saved", "Saved", "Opens Google"].iter().any(|w| t.0.trim_start_matches("• ").starts_with(w)));
+                for o in overlaps(&h, &behind) {
+                    wrong.insert(format!("{what}: {o}"));
+                }
+                (h.targets, h.texts) = (held, texts);
+                // Swiped away by its title.
+                let count = h.open_count();
+                let (from, by) = if screen.x > screen.y && (k < 4 || crate::phone::covered(&h.ctx).is_some()) { (pos2(place.left() + 200.0, place.top() + 12.0), vec2(-190.0, 0.0)) } else { (place.left_top() + vec2(60.0, 14.0), vec2(0.0, 200.0)) };
+                h.time += 1.0;
+                h.frame(vec![Event::PointerMoved(from), Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+                for k in 1..=8 {
+                    h.frame(vec![Event::PointerMoved(from + by * k as f32 / 8.0)]);
+                }
+                h.frame(vec![Event::PointerButton { pos: from + by, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+                h.frames(40);
+                if h.open_count() >= count {
+                    wrong.insert(format!("{what}: didn't swipe away"));
+                }
+                break;
+            }
+        }
+    }
+    for w in &wrong {
+        println!("WRONG {w}");
+    }
+    assert!(wrong.is_empty(), "{} things wrong", wrong.len());
+}
+
 /// Fingers on the phone layout: tap, drag, pinch, long press and typing.
 #[test]
 #[ignore]
@@ -467,21 +601,6 @@ fn sweep_touch() {
     let mut h = Harness::new(Look::Light, Accent::Teal, false);
     h.screen = vec2(390.0, 844.0);
     h.reset(None);
-    // What a browser sends: every finger as a touch, the first as a mouse too.
-    fn touch(h: &mut Harness, phase: egui::TouchPhase, fingers: &[(u64, Pos2)]) {
-        let mut ev = Vec::new();
-        if let Some((_, p)) = fingers.iter().find(|f| f.0 == 0) {
-            ev.push(match phase {
-                egui::TouchPhase::Move => Event::PointerMoved(*p),
-                _ => Event::PointerButton { pos: *p, button: PointerButton::Primary, pressed: phase == egui::TouchPhase::Start, modifiers: Modifiers::NONE },
-            });
-            if phase == egui::TouchPhase::End {
-                ev.push(Event::PointerGone);
-            }
-        }
-        ev.extend(fingers.iter().map(|(id, pos)| Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(*id), phase, pos: *pos, force: None }));
-        h.frame(ev);
-    }
     use egui::TouchPhase::{End, Move, Start};
     let tap = |h: &mut Harness, p: Pos2| {
         touch(h, Start, &[(0, p)]);
@@ -722,8 +841,10 @@ fn sweep_touch() {
 #[ignore]
 fn sweep_phone_layout() {
     let _lock = sandbox();
-    for screen in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0), vec2(740.0, 300.0), vec2(640.0, 360.0)] {
+    for screen in [vec2(390.0, 844.0), vec2(360.0, 640.0), vec2(844.0, 390.0), vec2(740.0, 300.0), vec2(640.0, 360.0), vec2(600.0, 960.0), vec2(800.0, 1280.0), vec2(1280.0, 800.0)] {
         let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        let touch = |on| crate::phone::TOUCH.store(on, std::sync::atomic::Ordering::Relaxed);
+        touch(screen.x.min(screen.y) > 560.0);
         h.screen = screen;
         h.reset(None);
         assert!(h.shell.app.phone);
@@ -788,9 +909,204 @@ fn sweep_phone_layout() {
         assert!((h.shell.app.zoom - zoom).abs() < 0.001, "{screen}: turned back");
         // Back to a big window, back to the usual layout.
         h.screen = SCREEN;
+        touch(false);
         h.frames(2);
         assert!(!h.shell.app.phone);
     }
+}
+
+/// What a browser sends: every finger as a touch, the first as a mouse too.
+fn touch(h: &mut Harness, phase: egui::TouchPhase, fingers: &[(u64, Pos2)]) {
+    let mut ev = Vec::new();
+    if let Some((_, p)) = fingers.iter().find(|f| f.0 == 0) {
+        ev.push(match phase {
+            egui::TouchPhase::Move => Event::PointerMoved(*p),
+            _ => Event::PointerButton { pos: *p, button: PointerButton::Primary, pressed: phase == egui::TouchPhase::Start, modifiers: Modifiers::NONE },
+        });
+        if phase == egui::TouchPhase::End {
+            ev.push(Event::PointerGone);
+        }
+    }
+    ev.extend(fingers.iter().map(|(id, pos)| Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(*id), phase, pos: *pos, force: None }));
+    h.frame(ev);
+}
+
+/// In the Photo Editor, one finger touches up; two zoom, and leave no mark.
+#[test]
+#[ignore]
+fn sweep_phone_photo() {
+    use egui::TouchPhase::{End, Move, Start};
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.screen = vec2(390.0, 844.0);
+    h.reset(None);
+    let ctx = h.ctx.clone();
+    h.shell.app.add_picture_bytes("Test photo", crate::sample::test_photo(), "", &ctx);
+    h.shell.app.toast = None;
+    h.shell.app.run(Act::Photo(6), &ctx);
+    h.frames(6);
+    let photo = |h: &Harness| h.shell.app.dialogs.iter().find_map(|d| if let Dialog::Photo(p) = d { Some((p.adjust.touchups.len(), p.zoom())) } else { None }).expect("the Photo Editor");
+    let (a, b) = (pos2(150.0, 320.0), pos2(230.0, 320.0));
+    touch(&mut h, Start, &[(0, a)]);
+    touch(&mut h, Move, &[(0, a + vec2(4.0, 0.0))]);
+    touch(&mut h, Start, &[(1, b)]);
+    for k in 1..=10 {
+        let d = vec2(6.0 * k as f32, 0.0);
+        touch(&mut h, Move, &[(0, a - d), (1, b + d)]);
+    }
+    touch(&mut h, End, &[(1, b + vec2(60.0, 0.0))]);
+    touch(&mut h, Move, &[(0, a)]);
+    touch(&mut h, End, &[(0, a)]);
+    h.frames(4);
+    let (marks, zoom) = photo(&h);
+    assert_eq!(marks, 0, "pinching shouldn't paint");
+    assert!(zoom > 1.5, "pinching should zoom in, not {zoom}");
+    touch(&mut h, Start, &[(0, a)]);
+    for k in 1..=8 {
+        touch(&mut h, Move, &[(0, a + vec2(5.0 * k as f32, 0.0))]);
+    }
+    touch(&mut h, End, &[(0, a + vec2(40.0, 0.0))]);
+    h.frames(4);
+    assert_eq!(photo(&h).0, 1, "one finger paints one touch-up");
+}
+
+/// However many projects are open, the tabs and the saved note keep clear of
+/// each other; a phone lists the projects under the name.
+#[test]
+#[ignore]
+fn sweep_many_tabs() {
+    let _lock = sandbox();
+    let mut wrong = BTreeSet::new();
+    for modern in [false, true] {
+        for width in [720.0, 960.0, 1280.0] {
+            let mut h = Harness::new(Look::Light, Accent::Teal, modern);
+            h.screen = vec2(width, 800.0);
+            h.reset(None);
+            for n in 2..=12 {
+                let doc = h.shell.app.doc.clone();
+                h.shell.app.open_tab(doc, Some(format!("/x/{}.printcraft", if n % 2 == 0 { "Family reunion and birthday party 2027" } else { "Card" }).into()), n % 3 == 0);
+                h.shell.app.toast = None;
+                h.frames(3);
+                let plus = h.texts.iter().filter(|t| ["All changes", "Not saved yet", "Card", "• Card", "Family", "• Family", "Untitled"].iter().any(|w| t.0.starts_with(w)) || t.0.ends_with(" more")).collect::<Vec<_>>();
+                // the row the open tab's name is in
+                let row = h.targets.iter().filter(|t| t.rect.height() == 34.0 && (t.label.contains("Card") || t.label.contains("Family"))).map(|t| t.rect.center().y).next().expect("a tab");
+                let line: Vec<_> = plus.into_iter().filter(|t| t.1.y_range().contains(row)).collect();
+                for (i, a) in line.iter().enumerate() {
+                    if a.1.right() > width {
+                        wrong.insert(format!("{width}, {n} tabs, modern {modern}: {} runs off", a.0));
+                    }
+                    for b in &line[i + 1..] {
+                        if a.1.intersects(b.1) {
+                            wrong.insert(format!("{width}, {n} tabs, modern {modern}: \"{}\" and \"{}\"", a.0, b.0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.screen = vec2(390.0, 844.0);
+    h.reset(None);
+    let doc = h.shell.app.doc.clone();
+    h.shell.app.open_tab(doc, Some("/x/Card.printcraft".into()), false);
+    h.frames(3);
+    assert_eq!(h.shell.app.active, 1);
+    let press = |h: &mut Harness, name: &str| {
+        let at = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("no {name}")).rect.center();
+        h.click(at);
+        h.frames(3);
+    };
+    press(&mut h, "Card: project menu");
+    press(&mut h, "Untitled 1");
+    assert_eq!(h.shell.app.active, 0, "tapping a project goes to it");
+    press(&mut h, "Untitled 1: project menu");
+    press(&mut h, "Close Card");
+    assert_eq!(h.shell.app.tabs.len(), 1);
+}
+
+/// The Touch layout on a computer: chosen in Settings, worked with a mouse,
+/// and back to Classic.
+#[test]
+#[ignore]
+fn sweep_touch_on_a_computer() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let ctx = h.ctx.clone();
+    let choose = |h: &mut Harness, word: &str| {
+        h.shell.app.settings_section = 0;
+        h.shell.app.run(Act::Settings, &ctx);
+        h.frames(4);
+        // It can be further down the list: scroll until it shows.
+        h.frame(vec![Event::PointerMoved(h.screen.to_pos2() * 0.5)]);
+        for _ in 0..12 {
+            if h.texts.iter().any(|t| t.0.starts_with(word) && t.1.height() > 14.0) {
+                break;
+            }
+            h.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -60.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }]);
+            h.frames(8);
+        }
+        let at = h.targets.iter().find(|t| t.label.starts_with(word)).unwrap_or_else(|| panic!("no {word}")).rect;
+        h.click(at.left_center() + vec2(12.0, 0.0));
+        h.shell.app.dialogs.clear();
+        h.frames(4);
+    };
+    choose(&mut h, "Touch:");
+    assert!(h.shell.app.phone && h.shell.app.settings.touch);
+    assert!(h.targets.iter().any(|t| t.label == "Add"), "the touch layout's buttons");
+    // A right-click opens the ring.
+    h.shell.app.selected.clear();
+    let at = h.screen.to_pos2() * 0.5;
+    h.frame(vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        h.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]);
+    }
+    h.frames(2);
+    assert!(h.shell.app.ring.is_some(), "a right-click opens the ring");
+    h.shell.app.ring = None;
+    choose(&mut h, "Classic:");
+    assert!(!h.shell.app.phone && !h.shell.app.settings.touch);
+}
+
+/// On a phone the border goes on the page as it's chosen: one border, changed
+/// by each tap, with an undo step for each.
+#[test]
+#[ignore]
+fn sweep_phone_borders() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.screen = vec2(390.0, 844.0);
+    let ctx = h.ctx.clone();
+    h.reset(None);
+    let borders = |h: &Harness| h.shell.app.page().items.iter().filter_map(|i| if let Content::Border { style } = i.content { Some(style) } else { None }).collect::<Vec<_>>();
+    let press = |h: &mut Harness, name: &str| {
+        let at = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("no {name}")).rect.center();
+        h.click(at);
+        h.frames(2);
+    };
+    h.shell.app.page_mut().items.retain(|i| !matches!(i.content, Content::Border { .. }));
+    h.shell.app.undo.clear();
+    h.shell.app.run(Act::Borders, &ctx);
+    h.frames(6);
+    assert!(borders(&h).is_empty(), "only opening it adds nothing");
+    press(&mut h, crate::raster::BORDER_NAMES[1]);
+    assert_eq!(borders(&h), [1]);
+    press(&mut h, crate::raster::BORDER_NAMES[2]);
+    assert_eq!(borders(&h), [2]);
+    assert_eq!(h.shell.app.undo.len(), 2);
+    assert!(crate::phone::covered(&ctx).is_some_and(|r| r.top() > 300.0), "the page shows above it");
+    // Opened again, it changes the border the page has.
+    h.shell.app.dialogs.clear();
+    h.frames(2);
+    h.shell.app.run(Act::Borders, &ctx);
+    h.frames(6);
+    press(&mut h, crate::raster::BORDER_NAMES[0]);
+    assert_eq!(borders(&h), [0]);
+    press(&mut h, "Color & Size");
+    press(&mut h, "Remove Border");
+    assert!(borders(&h).is_empty());
+    press(&mut h, "Done");
+    assert!(h.shell.app.dialogs.is_empty());
 }
 
 /// The Gradient window changes the page as it goes, in one undo step.

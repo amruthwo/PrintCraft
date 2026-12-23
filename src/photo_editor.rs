@@ -70,6 +70,8 @@ pub struct PhotoState {
     effect_tiles: Option<(Adjust, Vec<TextureHandle>)>,
     history: Vec<Adjust>,
     pending: Option<Adjust>,
+    /// Two fingers are (or were, until they all lift) zooming the photo.
+    pinched: bool,
     drag: Option<BoxDrag>,
     /// Crop shape (see CROP_SHAPES), or free.
     crop_shape: usize,
@@ -108,6 +110,7 @@ impl PhotoState {
             effect_tiles: None,
             history: Vec::new(),
             pending: None,
+            pinched: false,
             drag: None,
             crop_shape: 0,
             finished_view: false,
@@ -433,6 +436,31 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
     let mut touched: Option<crate::heal::Stroke> = None;
     crate::dialogs::window("Photo Editor").open(open).default_size([1040.0, 790.0]).min_size([760.0, 520.0]).show(ctx, |ui| {
         // ---- the tools across the top, in one pill row
+        let narrow = crate::phone::narrow(ui);
+        let room = ui.available_width();
+        if narrow || app.phone {
+            // Icons across the whole width; the chosen one's name shows below.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let w = ui.available_width() / TOOL_ORDER.len() as f32;
+                let pal = crate::theme::palette(crate::widgets::look(ui));
+                for i in TOOL_ORDER {
+                    let (icon, name) = TOOLS[i];
+                    let on = p.tab == i as u8;
+                    let (r, resp) = ui.allocate_exact_size(vec2(w, 44.0), Sense::click());
+                    if on {
+                        ui.painter().rect_filled(r.shrink2(vec2(1.0, 2.0)), 16.0, pal.text);
+                    }
+                    crate::icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(22.0, 22.0)), icon, if on { pal.panel } else { pal.text });
+                    crate::widgets::named(&resp, egui::WidgetType::Button, Some(on), name);
+                    if resp.clicked() {
+                        p.tab = i as u8;
+                        p.drag = None;
+                        p.painting.clear();
+                    }
+                }
+            });
+        } else {
         ui.vertical_centered(|ui| {
             crate::widgets::pill_group(ui, |ui| {
                 for i in TOOL_ORDER {
@@ -445,7 +473,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                 }
             });
         });
-        ui.add_space(12.0);
+        }
+        ui.add_space(if narrow { 6.0 } else { 12.0 });
 
         // ---- the bar along the bottom
         let mut start_over = false;
@@ -453,15 +482,22 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
         let mut comparing = false;
         egui::Panel::bottom("photo-actions").resizable(false).show_separator_line(true).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 })).show(ui, |ui| {
             ui.horizontal(|ui| {
-                undo = ui.add_enabled_ui(!p.history.is_empty(), |ui| crate::widgets::icon_text_button(ui, crate::icons::Icon::Undo, "Undo")).inner.on_hover_text("Take back the last change (Ctrl+Z)").clicked();
-                start_over = crate::widgets::tertiary(ui, "Start Over").on_hover_text("Go back to the photo as it was").clicked();
-                let cmp = crate::widgets::icon_text_button(ui, crate::icons::Icon::Eye, "Hold to Compare").interact(Sense::click_and_drag()).on_hover_text("Press and hold to see the photo as it was");
+                // On a phone, icons; and the X at the top is Cancel.
+                let small = app.phone || room < 640.0;
+                if small {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    undo = crate::phone::big_button(ui, crate::icons::Icon::Undo, "Undo", !p.history.is_empty());
+                } else {
+                    undo = ui.add_enabled_ui(!p.history.is_empty(), |ui| crate::widgets::icon_text_button(ui, crate::icons::Icon::Undo, "Undo")).inner.on_hover_text("Take back the last change (Ctrl+Z)").clicked();
+                }
+                start_over = crate::widgets::tertiary(ui, if small { "Reset" } else { "Start Over" }).on_hover_text("Go back to the photo as it was").clicked();
+                let cmp = if room < 350.0 { crate::widgets::tertiary(ui, "Compare") } else { crate::widgets::icon_text_button(ui, crate::icons::Icon::Eye, if small { "Compare" } else { "Hold to Compare" }) }.interact(Sense::click_and_drag()).on_hover_text("Press and hold to see the photo as it was");
                 comparing = cmp.is_pointer_button_down_on();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::widgets::primary(ui, "Apply").on_hover_text("Keep these changes").clicked() {
                         apply = true;
                     }
-                    if crate::widgets::tertiary(ui, "Cancel").clicked() {
+                    if !small && crate::widgets::tertiary(ui, "Cancel").clicked() {
                         *close = true;
                     }
                 });
@@ -482,10 +518,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
         }
 
         // ---- the side panel for the current tool
-        egui::Panel::right("photo-side").exact_size(320.0).resizable(false).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                side_panel(ui, ctx, p, &src);
-            });
+        crate::phone::options(ui, "photo-side", 320.0, 0.46, |ui| {
+            side_panel(ui, ctx, p, &src);
         });
 
         // ---- the picture
@@ -494,7 +528,14 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                 ui.horizontal(|ui| {
                     if p.tab == 5 {
                         let mut v = usize::from(p.finished_view);
-                        if crate::widgets::segmented(ui, &mut v, &["What will be cut", "The finished picture"]) {
+                        let changed = if app.phone {
+                            // Shorter, to leave room for the zoom buttons.
+                            let w = (ui.available_width() - 180.0).clamp(150.0, 260.0);
+                            ui.allocate_ui(vec2(w, 40.0), |ui| crate::widgets::segmented_wide(ui, &mut v, &["Cutting", "Finished"])).inner
+                        } else {
+                            crate::widgets::segmented(ui, &mut v, &["What will be cut", "The finished picture"])
+                        };
+                        if changed {
                             p.finished_view = v == 1;
                         }
                     }
@@ -505,7 +546,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
             // The photo sits on a soft gray stage.
             let stage = ui.available_rect_before_wrap();
             ui.painter().rect_filled(stage, 16.0, crate::theme::tones(crate::widgets::look(ui)).button);
-            let area = stage.shrink(20.0);
+            let area = stage.shrink(if narrow { 12.0 } else { 20.0 });
             let cutting = p.tab == 5 && !p.finished_view;
             // Which picture to show: the photo before cropping (crop tool),
             // before the cut-out (cut-out tool), or the finished result.
@@ -537,6 +578,13 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
             let resp = ui.allocate_rect(r.intersect(area), sense);
             if zoomable(p.tab) {
                 zoom_and_move(ui, &resp, fitted, area, r, p);
+            }
+            // The first finger of a pinch isn't painting or outlining.
+            let pinched = p.pinched;
+            if pinched {
+                p.painting.clear();
+                p.lasso.clear();
+                p.pinched = ctx.input(|i| i.any_touches());
             }
             checkerboard(ui.painter(), r.shrink(1.0));
             ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -576,7 +624,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                                     }
                                 }
                             }
-                            1..=3 => {
+                            1..=3 if !pinched => {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
                                 let to_px = |q: Pos2| (((q.x - r.left()) / r.width() * ww as f32).clamp(0.0, ww as f32 - 1.0), ((q.y - r.top()) / r.height() * wh as f32).clamp(0.0, wh as f32 - 1.0));
                                 if let Some(pos) = resp.interact_pointer_pos() {
@@ -614,7 +662,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
                         }
                     }
                 }
-                6 => {
+                6 if !pinched => {
                     touched = paint_touch_up(ui, &resp, r, p, (src.width(), src.height()));
                 }
                 _ => {}
@@ -697,7 +745,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, p: &mut PhotoState, open: &mut b
 fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &DynamicImage) {
     use crate::widgets::slider;
     // Room for each slider's name beside it.
-    ui.spacing_mut().slider_width = 130.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - 190.0).clamp(90.0, 130.0);
     let a = &mut p.adjust;
     match p.tab {
         0 => {
@@ -743,7 +791,7 @@ fn side_panel(ui: &mut egui::Ui, ctx: &egui::Context, p: &mut PhotoState, src: &
             }
         }
         1 => {
-            heading(ui, "Color", "Scroll over a slider, or click it and use the arrow keys, for small steps.");
+            heading(ui, "Color", if crate::phone::on(ctx) { "Drag a slider, or tap its number to type one." } else { "Scroll over a slider, or click it and use the arrow keys, for small steps." });
             slider(ui, &mut a.saturation, -1.0..=1.0, |s| s.text("Color strength"));
             slider(ui, &mut a.warmth, -1.0..=1.0, |s| s.text("Cool ↔ Warm"));
             ui.add_space(10.0);
@@ -972,6 +1020,18 @@ fn zoomed(fitted: Rect, area: Rect, zoom: f32, pan: &mut egui::Vec2) -> Rect {
 /// Ctrl + scroll or pinch zooms about the pointer; scroll, or a right- or
 /// middle-button drag, moves around. Takes effect next frame.
 fn zoom_and_move(ui: &egui::Ui, resp: &egui::Response, fitted: Rect, area: Rect, r: Rect, p: &mut PhotoState) {
+    if let Some(t) = ui.ctx().multi_touch()
+        && (p.pinched || area.contains(t.center_pos))
+    {
+        // Two fingers zoom about the point between them, and move it.
+        p.pinched = true;
+        let z = (p.zoom * t.zoom_delta).clamp(1.0, MAX_ZOOM);
+        let k = (t.center_pos - t.translation_delta - r.min) / r.size();
+        p.pan = t.center_pos - (k - vec2(0.5, 0.5)) * (fitted.size() * z) - fitted.center();
+        p.zoom = z;
+        ui.ctx().request_repaint();
+        return;
+    }
     if !ui.rect_contains_pointer(area) && !resp.dragged() {
         return;
     }

@@ -180,6 +180,7 @@ fn main() -> eframe::Result {
     gfx::configure(&mut options, graphics);
     if screenshot.is_some() {
         options.viewport = options.viewport.with_active(false);
+        phone::TOUCH.store(std::env::var("PRINTCRAFT_TOUCH").is_ok(), std::sync::atomic::Ordering::Relaxed);
         // PRINTCRAFT_SIZE=390x844 pictures a phone-sized window.
         if let Some((w, h)) = std::env::var("PRINTCRAFT_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
             options.viewport = options.viewport.with_min_inner_size([w, h]).with_inner_size([w, h]);
@@ -217,6 +218,9 @@ fn main() {
     use wasm_bindgen::JsCast;
     wasm_bindgen_futures::spawn_local(async {
         let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+        // Phones and tablets: the finger is the main pointer, not a mouse.
+        let fingers = web_sys::window().and_then(|w| w.match_media("(pointer: coarse)").ok().flatten()).is_some_and(|m| m.matches());
+        phone::TOUCH.store(fingers, std::sync::atomic::Ordering::Relaxed);
         let Some(canvas) = doc.get_element_by_id("printcraft").and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else { return };
         let started = eframe::WebRunner::new()
             .start(
@@ -676,7 +680,8 @@ impl Shell {
         let bar = |m: (i8, i8)| egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(m.0, m.1));
 
         // A phone-sized window gets the phone layout, whichever is chosen.
-        let phone = phone::fits(ctx.content_rect().size());
+        phone::CHOSEN.store(app.settings.touch, std::sync::atomic::Ordering::Relaxed);
+        let phone = phone::on(&ctx);
         if phone != app.phone {
             app.phone = phone;
             app.fit_pending = true;
@@ -688,6 +693,10 @@ impl Shell {
                 app.tool = None;
                 app.ring = None;
             }
+        }
+        // Fingers scroll and swipe; they don't select a window's words.
+        if ctx.global_style().interaction.selectable_labels == phone {
+            ctx.all_styles_mut(|s| s.interaction.selectable_labels = !phone);
         }
         let mut buttons_at = egui::Rect::NOTHING;
         if phone {
@@ -712,7 +721,12 @@ impl Shell {
                     None
                 }
             };
-            if side {
+            let covered = phone::covered(&ctx);
+            app.covered = covered.is_some();
+            if let (Some(r), true) = (covered, side) {
+                // a panel that changes the page is there instead
+                egui::Panel::left("phone-covered-side").resizable(false).exact_size(r.width()).show(ui, |_| {});
+            } else if side {
                 // Held sideways: the buttons run down the left, full height.
                 buttons_at = egui::Panel::left("phone-column").resizable(false).exact_size(phone::COLUMN).frame(bar((4, 4))).show(ui, |ui| acts.extend(buttons(ui, app))).response.rect;
             }
@@ -723,13 +737,15 @@ impl Shell {
                 });
             }
             let room = ui.available_height();
-            if !side {
+            if let (Some(r), false) = (covered, side) {
+                egui::Panel::bottom("phone-covered").resizable(false).exact_size(r.height()).show(ui, |_| {});
+            } else if !side {
                 buttons_at = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| acts.extend(buttons(ui, app))).response.rect;
             }
-            if let Some(tool) = app.tool {
+            if let Some(tool) = app.tool.filter(|_| covered.is_none()) {
                 let free = ui.available_rect_before_wrap();
                 let place = if side { free.with_max_x(free.left() + phone::side_width(&ctx)) } else { free.with_min_y(free.bottom() - phone_tools::panel_height(tool, room)) };
-                let (by, gone) = phone::swipe(&ctx, tool.name(), ui.layer_id(), place);
+                let (by, gone) = phone::swipe(&ctx, tool.name(), side, ui.layer_id(), place);
                 if gone {
                     app.tool = None;
                 }
@@ -741,7 +757,7 @@ impl Shell {
                     let whole = place.translate(if side { egui::vec2(-by, 0.0) } else { egui::vec2(0.0, by) });
                     let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(whole.shrink2(egui::vec2(14.0, 8.0))));
                     inside.set_clip_rect(seen);
-                    phone::grip(&inside, whole);
+                    phone::grip(&inside, whole, side);
                     acts.extend(phone_tools::panel(&mut inside, app, tool));
                     ui.allocate_rect(seen, egui::Sense::hover());
                 });
@@ -783,7 +799,8 @@ impl Shell {
             });
         }
         // Modern shows the tabs only when more than one project is open.
-        if (!app.settings.modern && !phone) || app.tab_views().len() > 1 {
+        // A phone lists them under the project's name instead.
+        if !phone && (!app.settings.modern || app.tab_views().len() > 1) {
         egui::Panel::top("tabs").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 })).show(ui, |ui| {
             acts.extend(chrome::tab_bar(ui, app));
         });

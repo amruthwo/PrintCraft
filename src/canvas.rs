@@ -400,6 +400,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     // Phone layout: once a tool panel closes, the page goes back to where it
     // was (unless it has been moved since).
     if app.tool.is_none()
+        && !app.covered
         && let Some((before, moved)) = app.tool_view.take()
         && app.pan == moved
     {
@@ -471,7 +472,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
 
     // Phone layout: keep what's being changed in sight above its tool panel.
-    if app.tool.is_some()
+    if (app.tool.is_some() || app.covered)
         && app.tool_view.is_none()
         && app.editing.is_none()
         && let Some(f) = app.first_selected().map(|i| i.frame)
@@ -681,8 +682,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     {
         press(app, &view, p, &items, true, &ctx);
     }
-    // A long press is a right-click: choose what's under it, then its menu.
-    if resp.long_touched()
+    // A long press is a right-click (and in the touch layout, the other way
+    // around): choose what's under it, then its menu or ring.
+    if (resp.long_touched() || (app.phone && resp.secondary_clicked()))
         && !pinching
         && let Some(p) = now
     {

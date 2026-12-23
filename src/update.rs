@@ -416,7 +416,7 @@ pub fn window(ctx: &eframe::egui::Context, app: &mut crate::app::App, st: &mut U
     }
     let mut next: Option<Stage> = None;
     crate::dialogs::window("PrintCraft Updates").open(open).resizable(false).show(ctx, |ui| {
-        ui.set_width(560.0);
+        crate::phone::set_width(ui, 560.0);
         match &st.stage {
             Stage::Checking => {
                 ui.horizontal(|ui| {

@@ -124,7 +124,7 @@ pub fn sections() -> Vec<Section> {
         },
         Section {
             title: "Print & Share",
-            icon: Icon::Flag,
+            icon: Icon::Share,
             tools: vec![
                 ("Print...", Act::Print, "Print your project"),
                 ("Page Setup...", Act::PageSetup, "Paper size and direction"),
@@ -441,18 +441,7 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
 pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHandle>) -> Option<Act> {
     let mut out = None;
     let pal = theme::palette(app.settings.look);
-    let bar = ui.max_rect();
-    // The whole bar moves the window. It is set up before the menus and
-    // buttons, so they still get their own clicks; anywhere else (the gap
-    // after the menus included) picks up the window.
-    let handle = ui.interact(bar, egui::Id::new("titlebar-move"), Sense::CLICK | Sense::DRAG); // not a Tab stop
-    if handle.drag_started_by(egui::PointerButton::Primary) {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-    }
-    if handle.double_clicked() {
-        let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
-    }
+    window_handle(ui);
     ui.horizontal(|ui| {
         ui.set_height(38.0);
         if let Some(t) = icon {
@@ -472,7 +461,11 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
                 out = Some(Act::ToggleLook);
             }
             ui.add_space(6.0);
-            search_box(ui, app, &mut out, 380.0, "Search tools, settings, help");
+            // It gets what the menus leave; the tool panel has one too.
+            let room = ui.available_width() - 12.0;
+            if room > 150.0 {
+                search_box(ui, app, &mut out, room.min(380.0), "Search tools, settings, help");
+            }
             // The project's name in whatever room is left.
             let free = ui.available_width().max(0.0);
             let (title_rect, _) = ui.allocate_exact_size(vec2(free, 30.0), Sense::hover());
@@ -482,10 +475,22 @@ pub fn title_bar(ui: &mut egui::Ui, app: &mut App, icon: Option<&egui::TextureHa
             }
         });
     });
-    let _ = bar;
     out
 }
 
+/// The whole bar moves the window. Set up before the bar's menus and
+/// buttons, so they still get their own clicks; anywhere else (the gap after
+/// the menus included) picks up the window.
+pub(crate) fn window_handle(ui: &egui::Ui) {
+    let handle = ui.interact(ui.max_rect(), egui::Id::new("titlebar-move"), Sense::CLICK | Sense::DRAG); // not a Tab stop
+    if handle.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if handle.double_clicked() {
+        let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+    }
+}
 
 /// Close, maximize and minimize, drawn right to left (none in a browser).
 pub(crate) fn window_buttons(ui: &mut egui::Ui, pal: &theme::Palette) {
@@ -564,6 +569,8 @@ fn open_hit(app: &mut App, act: Act, kind: &str, label: &str) -> Act {
 /// Row 1: file and editing buttons, colors, tint and see-through, help.
 pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let mut out = None;
+    // A narrow window drops words first, then what the Edit menu has too.
+    let room = ui.available_width();
     ui.horizontal(|ui| {
         let b = |ui: &mut egui::Ui, app: &App, out: &mut Option<Act>, icon, tip: &str, act: Act| {
             let tip = match app.why_disabled(&act) {
@@ -579,11 +586,17 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         b(ui, app, &mut out, Icon::Save, "Save (Ctrl+S)", Act::Save);
         b(ui, app, &mut out, Icon::Preview, "Print preview", Act::PrintPreview);
         ui.separator();
-        b(ui, app, &mut out, Icon::Cut, "Cut (Ctrl+X)", Act::Cut);
-        b(ui, app, &mut out, Icon::Copy, "Copy (Ctrl+C)", Act::Copy);
-        b(ui, app, &mut out, Icon::Paste, "Paste (Ctrl+V)", Act::Paste);
-        ui.separator();
+        if room >= 820.0 {
+            b(ui, app, &mut out, Icon::Cut, "Cut (Ctrl+X)", Act::Cut);
+            b(ui, app, &mut out, Icon::Copy, "Copy (Ctrl+C)", Act::Copy);
+            b(ui, app, &mut out, Icon::Paste, "Paste (Ctrl+V)", Act::Paste);
+            ui.separator();
+        }
         for (icon, label, tip, act) in [(Icon::Undo, "Undo", "Undo the last change (Ctrl+Z)", Act::Undo), (Icon::Redo, "Redo", "Redo (Ctrl+Y)", Act::Redo)] {
+            if room < 1000.0 {
+                b(ui, app, &mut out, icon, tip, act);
+                continue;
+            }
             let on = app.enabled(&act);
             let r = ui.add_enabled_ui(on, |ui| crate::widgets::icon_text_button(ui, icon, label)).inner.on_hover_text(tip);
             if r.clicked() {
@@ -605,7 +618,8 @@ pub fn standard_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             if crate::widgets::round_text_button(ui, "?").on_hover_text("Help (F1)").clicked() {
                 out = Some(Act::HelpTopics);
             }
-            if crate::widgets::icon_text_button(ui, Icon::Settings, "Settings").on_hover_text("Settings").clicked() {
+            let settings = if room < 900.0 { icons::button(ui, Icon::Settings, "Settings", true) } else { crate::widgets::icon_text_button(ui, Icon::Settings, "Settings") };
+            if settings.on_hover_text("Settings").clicked() {
                 out = Some(Act::Settings);
             }
         });
@@ -1180,9 +1194,13 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("new project") || has("new design") { Icon::New }
     else if has("add a page") { Icon::AddPage }
     else if has("this device") { Icon::Device }
+    else if has("remove guideline") { Icon::Trash }
     else if has("guideline") { Icon::Guides }
     else if has("whole page") { Icon::Fit }
     else if has("dark or light") { Icon::Moon }
+    else if has("getting around") { Icon::Arrow }
+    else if has("report") { Icon::Bubble }
+    else if has("updates") { Icon::Download }
     else if has("settings") { Icon::Settings }
     else if has("help") { Icon::Help }
     else if has("about") { Icon::Bulb }
@@ -1355,6 +1373,37 @@ pub fn all_tools(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     out
 }
 
+/// Which tabs show, and how wide, given how wide each would like to be.
+/// They shrink together, the widest first; when even narrow ones don't fit,
+/// the rest are left out (for the "more" menu), but never the open one.
+fn fit_tabs(want: &[f32], open: usize, room: f32) -> Vec<(usize, f32)> {
+    const GAP: f32 = 4.0;
+    const LEAST: f32 = 104.0;
+    const MORE: f32 = 88.0;
+    let mut shown: Vec<usize> = (0..want.len()).collect();
+    if want.iter().map(|w| w.min(LEAST) + GAP).sum::<f32>() > room {
+        let n = (((room - MORE) / (LEAST + GAP)).floor() as usize).clamp(1, want.len());
+        shown.truncate(n);
+        if !shown.contains(&open) {
+            shown[n - 1] = open;
+        }
+    }
+    let room = if shown.len() < want.len() { room - MORE } else { room } - GAP * shown.len() as f32;
+    // The width that the wider ones come down to.
+    let (mut left, mut cap) = (room, f32::MAX);
+    let mut sizes: Vec<f32> = shown.iter().map(|i| want[*i]).collect();
+    sizes.sort_by(f32::total_cmp);
+    for (k, w) in sizes.iter().enumerate() {
+        let each = left / (sizes.len() - k) as f32;
+        if *w > each {
+            cap = each.max(60.0);
+            break;
+        }
+        left -= w;
+    }
+    shown.into_iter().map(|i| (i, want[i].min(cap))).collect()
+}
+
 /// Project tabs: click to switch, × to close, right-click for more, drag
 /// to reorder, + for a new one.
 pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
@@ -1363,14 +1412,27 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let views = app.tab_views();
     let drag_id = egui::Id::new("tab-drag");
     let mut rects = Vec::new();
+    // What the saved note at the far right needs, and the + button. Where
+    // there's little room, the note is just its dot.
+    let dirty = views.get(app.active).is_some_and(|v| v.1);
+    let (note, dot) = if dirty { ("Not saved yet", Color32::from_rgb(0xE0, 0x9A, 0x1F)) } else { ("All changes saved", Color32::from_rgb(0x2E, 0xA0, 0x5A)) };
+    let measure = |words: &str, bold: bool| {
+        let font = if bold { egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(14.5) };
+        ui.painter().layout_no_wrap(words.to_string(), font, pal.text).size().x
+    };
+    let want: Vec<f32> = views.iter().enumerate().map(|(i, (name, dirty))| (measure(&format!("{}{}", if *dirty { "• " } else { "" }, name), i == app.active) + 52.0).clamp(96.0, 260.0)).collect();
+    let least: f32 = want.iter().map(|w| w.min(104.0) + 4.0).sum();
+    let all = ui.available_width() - 38.0;
+    let note_width = measure(note, false) + 40.0;
+    let spelled = least + note_width <= all;
+    let shown = fit_tabs(&want, app.active, all - if spelled { note_width } else { 34.0 });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (i, (name, dirty)) in views.iter().enumerate() {
+        for (i, w) in shown.iter().copied() {
+            let (name, dirty) = &views[i];
             let active = i == app.active;
             let label = format!("{}{}", if *dirty { "• " } else { "" }, name);
             let font = if active { egui::FontId::new(14.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into())) } else { egui::FontId::proportional(14.5) };
-            let galley = ui.painter().layout_no_wrap(label.clone(), font.clone(), pal.text);
-            let w = (galley.size().x + 52.0).clamp(96.0, 260.0);
             let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click_and_drag());
             rects.push(r);
             // the open tab is a pill in the text color (as chosen buttons are)
@@ -1378,7 +1440,13 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let fill = if active { pal.text } else if resp.hovered() { t.button } else { Color32::TRANSPARENT };
             ui.painter().rect_filled(r, egui::CornerRadius::same(17), fill);
             let ink = if active { pal.panel } else { pal.text };
-            ui.painter().text(r.left_center() + vec2(18.0, 0.0), egui::Align2::LEFT_CENTER, &label, font, ink);
+            let mut job = egui::text::LayoutJob::simple_singleline(label.clone(), font, ink);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(w - 50.0);
+            let words = ui.painter().layout_job(job);
+            let cut = words.elided;
+            ui.painter().galley(r.left_center() + vec2(18.0, -words.size().y / 2.0), words, ink);
+            crate::widgets::named(&resp, egui::WidgetType::Button, Some(active), &label);
+            let resp = if cut { resp.on_hover_text(name) } else { resp };
             let close = egui::Rect::from_center_size(r.right_center() - vec2(18.0, 0.0), vec2(20.0, 20.0));
             let over_close = resp.hover_pos().is_some_and(|p| close.contains(p));
             if over_close {
@@ -1411,6 +1479,25 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
             });
         }
+        let hidden: Vec<usize> = (0..views.len()).filter(|i| !shown.iter().any(|s| s.0 == *i)).collect();
+        if !hidden.is_empty() {
+            let t = theme::tones(app.settings.look);
+            let (r, resp) = ui.allocate_exact_size(vec2(84.0, 34.0), Sense::click());
+            ui.painter().rect_filled(r, 17.0, if resp.hovered() { t.button_hover } else { t.button });
+            let words = format!("{} more", hidden.len());
+            ui.painter().text(r.left_center() + vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, &words, egui::FontId::proportional(14.5), pal.text);
+            icons::paint(ui.painter(), egui::Rect::from_center_size(r.right_center() - vec2(16.0, 0.0), vec2(12.0, 12.0)), Icon::ChevronDown, pal.text);
+            crate::widgets::named(&resp, egui::WidgetType::Button, None, &words);
+            egui::Popup::menu(&resp).show(|ui| {
+                for i in hidden {
+                    let (name, dirty) = &views[i];
+                    if ui.button(format!("{}{}", if *dirty { "• " } else { "" }, name)).clicked() {
+                        out = Some(Act::SwitchTab(i));
+                        ui.close();
+                    }
+                }
+            });
+        }
         let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
         let t = theme::tones(app.settings.look);
         ui.painter().circle_filled(r.center(), 17.0, if resp.hovered() { t.button_hover } else { t.button });
@@ -1420,26 +1507,31 @@ pub fn tab_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         // whether the open project is saved, at the far right
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let dirty = views.get(app.active).is_some_and(|v| v.1);
-            let (words, dot) = if dirty { ("Not saved yet", Color32::from_rgb(0xE0, 0x9A, 0x1F)) } else { ("All changes saved", Color32::from_rgb(0x2E, 0xA0, 0x5A)) };
             ui.add_space(6.0);
-            ui.label(RichText::new(words).size(14.0).color(pal.muted));
-            let (d, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            if spelled {
+                ui.label(RichText::new(note).size(14.0).color(pal.muted));
+            }
+            let (d, resp) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
             ui.painter().circle_filled(d.center(), 4.5, dot);
+            if !spelled {
+                resp.on_hover_text(note);
+            }
         });
     });
     // Drag to reorder.
     if let Some(from) = ui.ctx().data(|d| d.get_temp::<usize>(drag_id)) {
         let (down, pos) = ui.ctx().input(|i| (i.pointer.primary_down(), i.pointer.interact_pos()));
         if let Some(p) = pos {
+            // where among the ones that show
             let to = rects.iter().position(|r| p.x < r.center().x).unwrap_or(rects.len().saturating_sub(1));
+            let index = |k: usize| shown.get(k).map_or(0, |s| s.0);
             if down {
                 if let Some(r) = rects.get(to) {
-                    ui.painter().vline(if to <= from { r.left() - 2.0 } else { r.right() + 2.0 }, r.y_range(), Stroke::new(3.0, pal.accent));
+                    ui.painter().vline(if index(to) <= from { r.left() - 2.0 } else { r.right() + 2.0 }, r.y_range(), Stroke::new(3.0, pal.accent));
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             } else {
-                app.move_tab(from, to.min(rects.len().saturating_sub(1)));
+                app.move_tab(from, index(to));
                 ui.ctx().data_mut(|d| d.remove::<usize>(drag_id));
             }
         } else if !down {

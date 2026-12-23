@@ -259,6 +259,8 @@ pub struct App {
     pub sheet: Option<crate::phone::Sheet>,
     /// The phone layout's open tool panel, for what's selected.
     pub tool: Option<crate::phone_tools::Tool>,
+    /// A panel that changes the page as it goes is up (phone layout).
+    pub covered: bool,
     /// Where the page was before a tool panel moved it, and to where.
     pub tool_view: Option<(egui::Vec2, egui::Vec2)>,
     /// The ring that opens when something is held (phone layout).
@@ -321,6 +323,7 @@ impl App {
             settings.tile_pages = std::env::var("PRINTCRAFT_PAGES").is_ok_and(|v| v == "tiled");
             settings.show_guides = true;
             settings.modern = std::env::var("PRINTCRAFT_LAYOUT").is_ok_and(|v| v == "modern");
+            settings.touch = std::env::var("PRINTCRAFT_LAYOUT").is_ok_and(|v| v == "touch");
         }
         theme::set_accent(settings.accent);
         theme::apply(ctx, settings.look);
@@ -371,6 +374,7 @@ impl App {
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             phone: false,
+            covered: false,
             tool: std::env::var("PRINTCRAFT_TOOL").ok().and_then(|v| crate::phone_tools::Tool::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(&v))),
             tool_view: None,
             ring: None,
@@ -378,7 +382,7 @@ impl App {
             before_touch: Vec::new(),
             redrawn: 0,
             type_view: None,
-            sheet: std::env::var("PRINTCRAFT_SHEET").ok().and_then(|v| crate::phone::BUTTONS.iter().find(|b| b.1.eq_ignore_ascii_case(&v)).map(|b| b.0)),
+            sheet: std::env::var("PRINTCRAFT_SHEET").ok().and_then(|v| crate::phone::BUTTONS.iter().find(|b| b.1.eq_ignore_ascii_case(&v)).map(|b| b.0).or((v == "project").then_some(crate::phone::Sheet::Project))),
             edit_sel: None,
             edit_cell: None,
             cell_pick: None,
@@ -416,6 +420,12 @@ impl App {
             };
             if let Some(id) = app.doc.panels[0].items.get(2).map(|i| i.id) {
                 app.selected = vec![id];
+            }
+            // PRINTCRAFT_PROJECTS=<n>: with n projects open.
+            for k in 1..std::env::var("PRINTCRAFT_PROJECTS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1) {
+                let name = ["Family Reunion Invitation 2027.printcraft", "Card.printcraft", "Bake Sale.printcraft"][k % 3];
+                let doc = app.doc.clone();
+                app.open_tab(doc, Some(name.into()), false);
             }
             // For checking a window's look: PRINTCRAFT_OPEN=google.
             if std::env::var("PRINTCRAFT_OPEN").is_ok_and(|v| v == "google") {
@@ -971,12 +981,21 @@ impl App {
     }
 
     pub fn web_search_hint(&mut self, _ctx: &egui::Context) {
-        self.toast = Some(("Google Images opened in a new tab. Right-click a picture, choose Copy Image, then come back here and press Ctrl+V. You can also drag a picture onto your page.".into(), f64::MAX));
+        let words = if self.phone {
+            "Google Images opened in a new tab. Hold a finger on a picture and save it, then come back here and add it from Photos."
+        } else {
+            "Google Images opened in a new tab. Right-click a picture, choose Copy Image, then come back here and press Ctrl+V. You can also drag a picture onto your page."
+        };
+        self.toast = Some((words.into(), f64::MAX));
         self.toast_until_click = true;
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, ctx: &egui::Context) {
-        self.toast = Some((msg.into(), ctx.input(|i| i.time) + 4.0));
+        let mut msg = msg.into();
+        if self.phone {
+            msg = msg.replace("Click ", "Tap ").replace(" click ", " tap ");
+        }
+        self.toast = Some((msg, ctx.input(|i| i.time) + 4.0));
     }
 
     pub fn set_look(&mut self, ctx: &egui::Context, look: Look) {

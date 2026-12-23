@@ -253,6 +253,9 @@ pub fn icon_button(ui: &mut egui::Ui, icon: crate::icons::Icon, on: bool, tip: &
 /// One choice out of a few, side by side in a gray track; the chosen one
 /// is a raised white pill (Gestalt's segmented control).
 pub fn segmented(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) -> bool {
+    if crate::phone::narrow(ui) {
+        return segmented_wide(ui, value, choices);
+    }
     let with: Vec<(Option<crate::icons::Icon>, &str)> = choices.iter().map(|c| (None, *c)).collect();
     segmented_icons(ui, value, &with)
 }
@@ -264,6 +267,9 @@ pub fn segmented_wide(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) ->
     let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
     ui.painter().rect_filled(track, CornerRadius::same(16), t.button);
     let w = (track.width() - 6.0) / choices.len() as f32;
+    // all the same size, smaller if the longest needs it
+    let longest = choices.iter().map(|c| ui.painter().layout_no_wrap(c.to_string(), egui::FontId::proportional(15.0), pal.text).size().x).fold(1.0, f32::max);
+    let size = 15.0 * ((w - 10.0) / longest).clamp(0.7, 1.0);
     let mut changed = false;
     for (i, c) in choices.iter().enumerate() {
         let r = Rect::from_min_size(track.min + vec2(3.0 + i as f32 * w, 3.0), vec2(w, 42.0));
@@ -273,7 +279,7 @@ pub fn segmented_wide(ui: &mut egui::Ui, value: &mut usize, choices: &[&str]) ->
             ui.painter().rect_filled(r.translate(vec2(0.0, 1.0)), CornerRadius::same(13), Color32::from_black_alpha(18));
             ui.painter().rect_filled(r, CornerRadius::same(13), t.field);
         }
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *c, egui::FontId::proportional(15.0), if i == *value { pal.text } else { pal.muted });
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *c, egui::FontId::proportional(size), if i == *value { pal.text } else { pal.muted });
         if resp.clicked() && *value != i {
             *value = i;
             changed = true;
@@ -693,8 +699,23 @@ pub fn footer_end(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Opt
 
 fn footer_row(ui: &mut egui::Ui, main: &str, main_enabled: bool, cancel: Option<&str>, left: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
     let mut out = (false, false);
+    let mut left = Some(left);
+    if crate::phone::narrow(ui) {
+        // What's on the left gets a line of its own, if there's anything.
+        let mut line = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap()).layout(egui::Layout::left_to_right(egui::Align::TOP)));
+        if let Some(f) = left.take() {
+            f(&mut line);
+        }
+        let used = line.min_rect();
+        if used.width() > 2.0 {
+            ui.allocate_rect(used, Sense::hover());
+            ui.add_space(8.0);
+        }
+    }
     ui.horizontal(|ui| {
-        left(ui);
+        if let Some(f) = left.take() {
+            f(ui);
+        }
         // At least as wide as its buttons: in a window too narrow for the
         // whole bar they'd run over what's on the left. This way the
         // window grows to fit instead.
@@ -726,7 +747,10 @@ pub fn choice_card(ui: &mut egui::Ui, icon: crate::icons::Icon, title: &str, sub
     crate::icons::paint(ui.painter(), Rect::from_center_size(c, vec2(22.0, 22.0)), icon, pal.text);
     let bold = egui::FontId::new(15.5, egui::FontFamily::Name(crate::fonts::UI_BOLD.into()));
     ui.painter().text(r.left_center() + vec2(66.0, -10.0), egui::Align2::LEFT_CENTER, title, bold, pal.text);
-    ui.painter().text(r.left_center() + vec2(66.0, 11.0), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(13.0), pal.muted);
+    let mut job = egui::text::LayoutJob::simple_singleline(sub.to_string(), egui::FontId::proportional(13.0), pal.muted);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 104.0);
+    let g = ui.painter().layout_job(job);
+    ui.painter().galley(r.left_center() + vec2(66.0, 11.0 - g.size().y / 2.0), g, pal.muted);
     crate::icons::paint(ui.painter(), Rect::from_center_size(r.right_center() - vec2(22.0, 0.0), vec2(18.0, 18.0)), crate::icons::Icon::ChevronRight, pal.muted);
     ui.add_space(4.0);
     resp

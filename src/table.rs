@@ -653,25 +653,34 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut State, open: &mut boo
         return;
     }
     let mut go = false;
-    crate::dialogs::window(if st.change { "Table Look" } else { "Insert Table" }).open(open).resizable(false).show(ctx, |ui| {
-        ui.set_width(430.0);
+    crate::dialogs::window(if st.change { "Table Look" } else { "Insert Table" }).live(st.change).open(open).resizable(false).show(ctx, |ui| {
+        crate::phone::set_width(ui, 430.0);
         if !st.change {
             crate::widgets::heading(ui, "Size");
             size_picker(ui, st);
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                crate::widgets::stepper(ui, &mut st.rows, 1, MOST_ROWS as u32, "Rows");
-                ui.add_space(18.0);
-                crate::widgets::stepper(ui, &mut st.cols, 1, MOST_COLS as u32, "Columns");
-            });
+            let rows = |ui: &mut egui::Ui, st: &mut State| crate::widgets::stepper(ui, &mut st.rows, 1, MOST_ROWS as u32, "Rows");
+            let cols = |ui: &mut egui::Ui, st: &mut State| crate::widgets::stepper(ui, &mut st.cols, 1, MOST_COLS as u32, "Columns");
+            if crate::phone::narrow(ui) {
+                rows(ui, st);
+                cols(ui, st);
+            } else {
+                ui.horizontal(|ui| {
+                    rows(ui, st);
+                    ui.add_space(18.0);
+                    cols(ui, st);
+                });
+            }
             crate::widgets::hint(ui, "You can add and remove rows and columns later.");
             ui.add_space(16.0);
         }
         crate::widgets::heading(ui, "Look");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let tile = crate::phone::tile_width(ui, 138.0);
+            let tall = if crate::phone::narrow(ui) { 80.0 } else { 92.0 };
             for (k, name) in LOOKS.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(vec2(138.0, 92.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(tile, tall), Sense::click());
                 crate::widgets::chosen_tile(ui, r, 12.0, st.look == k, resp.hovered());
                 look_picture(ui.painter(), egui::Rect::from_center_size(r.center() - vec2(0.0, 11.0), vec2(96.0, 48.0)), k, st.color);
                 ui.painter().text(r.center_bottom() - vec2(0.0, 7.0), egui::Align2::CENTER_BOTTOM, *name, egui::FontId::proportional(12.5), ui.visuals().text_color());
@@ -718,12 +727,13 @@ pub fn window(ctx: &egui::Context, app: &mut App, st: &mut State, open: &mut boo
 
 /// Squares to sweep across: 8 columns by 6 rows. Click to choose the size.
 fn size_picker(ui: &mut egui::Ui, st: &mut State) {
-    let step = 26.0;
-    let (r, resp) = ui.allocate_exact_size(vec2(8.0 * step, 6.0 * step), Sense::click());
+    // On a phone wider for fingers, but not taller: the buttons need to show.
+    let step = vec2(if crate::phone::narrow(ui) { ((ui.available_width() - 110.0) / 8.0).min(36.0) } else { 26.0 }, 26.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(8.0, 6.0) * step, Sense::click());
     crate::widgets::named(&resp, egui::WidgetType::Button, None, "Table size");
-    let over = resp.hover_pos().map(|p| ((((p.y - r.top()) / step) as u32 + 1).min(6), (((p.x - r.left()) / step) as u32 + 1).min(8)));
+    let over = resp.hover_pos().map(|p| ((((p.y - r.top()) / step.y) as u32 + 1).min(6), (((p.x - r.left()) / step.x) as u32 + 1).min(8)));
     if resp.clicked()
-        && let Some((rows, cols)) = resp.interact_pointer_pos().map(|p| ((((p.y - r.top()) / step) as u32 + 1).min(6), (((p.x - r.left()) / step) as u32 + 1).min(8)))
+        && let Some((rows, cols)) = resp.interact_pointer_pos().map(|p| ((((p.y - r.top()) / step.y) as u32 + 1).min(6), (((p.x - r.left()) / step.x) as u32 + 1).min(8)))
     {
         (st.rows, st.cols) = (rows, cols);
     }
@@ -732,7 +742,7 @@ fn size_picker(ui: &mut egui::Ui, st: &mut State) {
     let t = crate::theme::tones(crate::widgets::look(ui));
     for y in 0..6 {
         for x in 0..8 {
-            let cell = egui::Rect::from_min_size(r.min + vec2(x as f32, y as f32) * step, vec2(step - 4.0, step - 4.0));
+            let cell = egui::Rect::from_min_size(r.min + vec2(x as f32, y as f32) * step, step - vec2(4.0, 4.0));
             let on = y < rows && x < cols;
             ui.painter().rect_filled(cell, 4.0, if on { pal.accent } else { t.button });
         }

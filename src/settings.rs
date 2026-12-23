@@ -65,6 +65,10 @@ pub struct Settings {
     pub autosave_minutes: u32,
     #[serde(default)]
     pub modern: bool,
+    /// The Touch layout, chosen on a computer. (Phones and tablets get it
+    /// whatever this says.)
+    #[serde(default)]
+    pub touch: bool,
     #[serde(default)]
     pub recent_colors: Vec<crate::model::Rgba>,
     #[serde(default)]
@@ -132,6 +136,7 @@ impl Default for Settings {
             printable_margin: margin_default(),
             autosave_minutes: autosave_default(),
             modern: false,
+            touch: false,
             recent_colors: Vec::new(),
             ai_provider: String::new(),
             ai_key: String::new(),

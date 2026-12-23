@@ -16,6 +16,11 @@ pub struct BorderState {
     pub thickness: f32,
     pub inset: f32,
     pub previews: Vec<Option<TextureHandle>>,
+    /// On a phone: which tab is open, whether it has looked at the page's
+    /// border yet, and whether this touch already has its undo step.
+    pub tab: usize,
+    pub looked: bool,
+    pub touched: bool,
 }
 
 pub struct PrintState {
@@ -47,7 +52,7 @@ pub struct SignatureState {
 
 impl Dialog {
     pub fn borders() -> Self {
-        Dialog::Borders(Box::new(BorderState { style: 0, line: Rgba::hex("#2f6fb0"), fill: Rgba::hex("#f2b631"), thickness: 18.0, inset: 0.25, previews: Vec::new() }))
+        Dialog::Borders(Box::new(BorderState { style: 0, line: Rgba::hex("#2f6fb0"), fill: Rgba::hex("#f2b631"), thickness: 18.0, inset: 0.25, previews: Vec::new(), tab: 0, looked: false, touched: false }))
     }
     pub fn ai() -> Self {
         Dialog::Ai(Box::new(AiState { prompt: String::new(), key: String::new(), provider: String::new(), job: None, error: None }))
@@ -114,7 +119,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
         Dialog::DropOnPicture { drop, target, at, remember } => {
             let mut choice = None;
             window("Picture dropped on a picture").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
-                ui.set_width(420.0);
+                crate::phone::set_width(ui, 420.0);
                 ui.label("You let go of a picture on top of one that's already on the page.");
                 ui.add_space(12.0);
                 if crate::widgets::choice_card(ui, crate::icons::Icon::Replace, "Swap the pictures", "The new one takes the old one's place, size and frame").clicked() {
@@ -146,7 +151,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             };
             let mut ok = false;
             window(if page { "Rename Page" } else { "Rename Tab" }).open(&mut open).resizable(false).show(ctx, |ui| {
-                let r = ui.add(egui::TextEdit::singleline(name).desired_width(340.0));
+                let r = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width().min(340.0)));
                 r.request_focus();
                 ok = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let (yes, no) = crate::widgets::footer_end(ui, "Rename", !name.trim().is_empty(), Some("Cancel"), |_| {});
@@ -236,7 +241,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                 for (k, (id, name, doc)) in list.iter().enumerate() {
                     let t = crate::theme::tones(app.settings.look);
                     egui::Frame::new().fill(t.button).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
-                        ui.set_width(440.0);
+                        crate::phone::set_width(ui, 440.0);
                         let end = crate::widgets::button_width(ui, "Bring Back", false, false) + crate::widgets::button_width(ui, "Throw Away", false, false).max(80.0) + ui.spacing().item_spacing.x;
                         crate::widgets::row_with_end(ui, end, |ui| {
                             ui.vertical(|ui| {
@@ -279,12 +284,13 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
             let mut pick = None;
             window("Shapes").open(&mut open).default_size([520.0, 520.0]).show(ctx, |ui| {
                 let is_text = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { .. }));
-                hint(ui, if is_text { "Pick a shape for the selected text; the words will follow it." } else { "Click a shape to put it on the page." });
+                hint(ui, if is_text { "Pick a shape for the selected text; the words will follow it." } else { if app.phone { "Tap a shape to put it on the page." } else { "Click a shape to put it on the page." } });
                 ui.add_space(8.0);
                 let fill = app.fill_color;
                 let line = app.line_color;
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        let tile = crate::phone::tile_width(ui, 96.0);
                         for o in Outline::ALL {
                             let key = egui::Id::new(("shape-prev", o.label(), fill.0, fill.1, fill.2));
                             let tex: Option<TextureHandle> = ui.ctx().data(|d| d.get_temp(key)).or_else(|| {
@@ -298,7 +304,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                                 }
                                 t
                             });
-                            let (r, resp) = ui.allocate_exact_size(egui::vec2(96.0, 104.0), egui::Sense::click());
+                            let (r, resp) = ui.allocate_exact_size(egui::vec2(tile, 104.0), egui::Sense::click());
                             let v = ui.visuals();
                             crate::widgets::chosen_tile(ui, r, 14.0, false, resp.hovered());
                             if let Some(t) = tex {
@@ -335,7 +341,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
         Dialog::Signature(s) => {
             let mut add = false;
             window("Signature").open(&mut open).resizable(false).show(ctx, |ui| {
-                ui.set_width(440.0);
+                crate::phone::set_width(ui, 440.0);
                 let look = TextLook { family: s.family.clone(), size: s.size, color: s.color, ..Default::default() };
                 let it = Item::new(0, Frame::new(0.0, 0.0, 4.0, s.size / 72.0 * 1.6 + 0.1), Content::Text { text: s.name.clone(), look, shape: None, fit: false, runs: Vec::new() });
                 let t = crate::theme::tones(app.settings.look);
@@ -345,22 +351,23 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                         egui::Frame::new().fill(Color32::WHITE).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
                             match preview_of(app, ctx, &it, 90.0, "sig-preview".into()) {
                                 Some(t) => {
-                                    ui.add(egui::Image::new(&t).max_width(380.0).max_height(110.0));
+                                    ui.add(egui::Image::new(&t).max_width(ui.available_width().min(380.0)).max_height(110.0));
                                 }
                                 None => {
-                                    ui.allocate_space(egui::vec2(380.0, 60.0));
+                                    ui.allocate_space(egui::vec2(ui.available_width().min(380.0), 60.0));
                                 }
                             }
                         });
                     });
                 });
                 ui.add_space(14.0);
+                let wide = if app.phone { (ui.available_width() - 125.0).min(300.0) } else { 300.0 };
                 egui::Grid::new("signature-rows").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
                     ui.label("Name");
-                    ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(300.0));
+                    ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(wide));
                     ui.end_row();
                     ui.label("Handwriting");
-                    egui::ComboBox::from_id_salt("sigfont").selected_text(s.family.clone()).width(300.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("sigfont").selected_text(s.family.clone()).width(wide).show_ui(ui, |ui| {
                         let script_like = ["script", "hand", "brush", "signature", "pacifico", "satisfy", "allura", "vibes", "cursive", "caveat", "kalam", "sacramento", "parisienne", "tangerine", "z003", "chancery"];
                         for f in app.fonts.families() {
                             let l = f.to_lowercase();
@@ -420,6 +427,16 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
         let mut changed = false;
         let mut refit = false;
         let mut check_now = false;
+        if crate::phone::narrow(ui) {
+            ui.horizontal_wrapped(|ui| {
+                for (k, (_, name)) in sections.iter().enumerate() {
+                    if crate::widgets::chip(ui, name, app.settings_section == k).clicked() {
+                        app.settings_section = k;
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        } else {
         egui::Panel::left("settings-sections").resizable(false).exact_size(196.0).show(ui, |ui| {
             ui.add_space(4.0);
             for (k, (icon, name)) in sections.iter().enumerate() {
@@ -428,6 +445,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                 }
             }
         });
+        }
         let section = sections[app.settings_section].1;
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -454,10 +472,11 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                         });
                         card(ui, "Accent color", "The color of the open section, the selected buttons and the main buttons.", |ui| {
                             ui.horizontal(|ui| {
+                                let w = ((ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0).min(76.0);
                                 for a in crate::theme::Accent::ALL {
                                     let (on_light, on_dark) = a.colors();
                                     let color = if s.look == crate::theme::Look::Light { on_light } else { on_dark };
-                                    let (r, resp) = ui.allocate_exact_size(egui::vec2(76.0, 64.0), egui::Sense::click());
+                                    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 64.0), egui::Sense::click());
                                     let chosen = s.accent == a;
                                     if resp.hovered() || chosen {
                                         ui.painter().rect_filled(r, 10.0, ui.visuals().widgets.hovered.weak_bg_fill);
@@ -478,11 +497,23 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                                 }
                             });
                         });
-                        card(ui, "Layout", "Where the tools are.", |ui| {
-                            changed |= crate::widgets::radio_value(ui, &mut s.modern, false, "Classic: a tool panel on the left and toolbars along the top").changed();
-                            ui.add_space(4.0);
-                            changed |= crate::widgets::radio_value(ui, &mut s.modern, true, "Modern: a side bar with big buttons").changed();
-                        });
+                        // A phone or tablet has just the one.
+                        if !crate::phone::TOUCH.load(std::sync::atomic::Ordering::Relaxed) {
+                            card(ui, "Layout", "Where the tools are.", |ui| {
+                                let before = if s.touch { 2 } else { usize::from(s.modern) };
+                                let mut which = before;
+                                for (k, words) in ["Classic: a tool panel on the left and toolbars along the top", "Modern: a side bar with big buttons", "Touch: like on a tablet, with large buttons and menus for fingers (a mouse works too)"].into_iter().enumerate() {
+                                    if k > 0 {
+                                        ui.add_space(4.0);
+                                    }
+                                    crate::widgets::radio_value(ui, &mut which, k, words);
+                                }
+                                if which != before {
+                                    (s.modern, s.touch) = (which == 1, which == 2);
+                                    changed = true;
+                                }
+                            });
+                        }
                         card(ui, "Rulers", "Inch marks along the top and left of the page.", |ui| {
                             changed |= crate::widgets::switch(ui, &mut s.show_rulers, "Show rulers").changed();
                         });
@@ -514,8 +545,10 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                         card(ui, "Snapping", "While you drag, things pull toward the page edges, the middle and each other, so they line up neatly.", |ui| {
                             changed |= crate::widgets::slider(ui, &mut s.snap_strength, 0.0..=20.0, |s| s.text("Strength (0 = off)")).changed();
                             ui.add_space(4.0);
-                            changed |= crate::widgets::switch(ui, &mut s.snap_grid, "Also snap to the ruler marks (every 1/16 inch)").changed();
-                            hint(ui, "Hold Alt while dragging to move freely.");
+                            changed |= crate::widgets::switch(ui, &mut s.snap_grid, if app.phone { "Snap to every 1/16 inch" } else { "Also snap to the ruler marks (every 1/16 inch)" }).changed();
+                            if !app.phone {
+                                hint(ui, "Hold Alt while dragging to move freely.");
+                            }
                         });
                         card(ui, "Guidelines", "Click a ruler to add a line you can line things up against. Guidelines never print.", |ui| {
                             changed |= crate::widgets::switch(ui, &mut s.show_guides, "Show guidelines").changed();
@@ -569,7 +602,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             });
                             ui.horizontal(|ui| {
                                 ui.label("Key:");
-                                changed |= ui.add(egui::TextEdit::singleline(&mut s.ai_key).password(true).desired_width(260.0)).changed();
+                                changed |= ui.add(egui::TextEdit::singleline(&mut s.ai_key).password(true).desired_width((ui.available_width() - 96.0).min(260.0))).changed();
                                 if ui.button("Remove").clicked() {
                                     s.ai_key.clear();
                                     changed = true;
@@ -632,7 +665,133 @@ fn troubleshooting(ui: &mut egui::Ui) {
 #[cfg(target_arch = "wasm32")]
 fn troubleshooting(_ui: &mut egui::Ui) {}
 
+fn border_previews(ctx: &egui::Context, app: &App, b: &BorderState) -> Vec<Option<TextureHandle>> {
+    crate::raster::BORDER_NAMES
+        .iter()
+        .enumerate()
+        .map(|(k, n)| {
+            let mut it = Item::new(0, Frame::new(0.0, 0.0, 1.5, 1.9), Content::Border { style: k as u8 });
+            it.stroke = b.line;
+            it.fill = b.fill;
+            it.stroke_pt = b.thickness * 0.35;
+            preview_of(app, ctx, &it, 70.0, format!("border-{n}"))
+        })
+        .collect()
+}
+
+/// How far in from the page's edge a border goes.
+fn border_frame(app: &App, inset: f32) -> Frame {
+    let (w, h) = (app.doc.width, app.doc.height);
+    let m = inset.min(w.min(h) / 3.0);
+    Frame::new(m, m, w - 2.0 * m, h - 2.0 * m)
+}
+
+/// Borders on a phone: half the screen, and the border goes on the page (and
+/// changes there) as you choose, instead of when you press a button.
+fn borders_phone(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut bool) {
+    let is_border = |i: &Item| matches!(i.content, Content::Border { .. });
+    // The one that's picked, or else the one the page has.
+    let target = app.first_selected().filter(|i| is_border(i)).or_else(|| app.page().items.iter().find(|i| is_border(i))).cloned();
+    if !b.looked {
+        b.looked = true;
+        if let Some(it) = &target
+            && let Content::Border { style } = it.content
+        {
+            (b.style, b.line, b.fill, b.thickness) = (style, it.stroke, it.fill, it.stroke_pt);
+            b.inset = it.frame.x.clamp(0.0, 1.0);
+        }
+    }
+    if !ctx.input(|i| i.pointer.any_down()) {
+        b.touched = false;
+    }
+    let has = target.is_some();
+    let (mut change, mut moved, mut remove, mut done) = (false, false, false, false);
+    if b.previews.len() != crate::raster::BORDER_NAMES.len() {
+        b.previews = border_previews(ctx, app, b);
+    }
+    window("Borders").live(true).open(open).show(ctx, |ui| {
+        crate::widgets::segmented_wide(ui, &mut b.tab, &["Style", "Color & Size"]);
+        ui.add_space(10.0);
+        if b.tab == 0 {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                let tile = crate::phone::tile_width(ui, 84.0);
+                for (k, n) in crate::raster::BORDER_NAMES.iter().enumerate() {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(tile, 112.0), egui::Sense::click());
+                    let on = has && b.style as usize == k;
+                    crate::widgets::chosen_tile(ui, r, 12.0, on, resp.hovered());
+                    if let Some(Some(t)) = b.previews.get(k) {
+                        let img = egui::Rect::from_center_size(r.center_top() + egui::vec2(0.0, 48.0), egui::vec2(63.0, 80.0));
+                        ui.painter().rect_filled(img, 2.0, Color32::WHITE);
+                        ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    ui.painter().text(r.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, *n, egui::FontId::proportional(11.0), ui.visuals().text_color());
+                    crate::widgets::named(&resp, egui::WidgetType::Button, Some(on), n);
+                    if resp.clicked() {
+                        b.style = k as u8;
+                        change = true;
+                    }
+                }
+            });
+        } else {
+            let mut look = false;
+            egui::Grid::new("border-looks").num_columns(2).spacing([16.0, 12.0]).show(ui, |ui| {
+                ui.label("Main color");
+                look |= crate::dialogs::color_only(ui, &mut app.settings, &mut app.eyedropper, "Main color", &mut b.line);
+                ui.end_row();
+                ui.label("Second color");
+                look |= crate::dialogs::color_only(ui, &mut app.settings, &mut app.eyedropper, "Second color", &mut b.fill);
+                ui.end_row();
+                ui.label("Thickness");
+                look |= crate::widgets::slider(ui, &mut b.thickness, 6.0..=60.0, |s| s.suffix(" pt")).changed();
+                ui.end_row();
+                ui.label("From the edge");
+                moved = crate::widgets::slider(ui, &mut b.inset, 0.0..=1.0, |s| s.suffix(" in")).changed();
+                ui.end_row();
+            });
+            if look {
+                b.previews.clear();
+            }
+            change |= look | moved;
+            crate::widgets::hint(ui, "Most printers leave about ¼ inch blank at the edges.");
+        }
+        (done, _) = crate::widgets::footer_end(ui, "Done", true, None, |ui| {
+            remove = has && crate::widgets::tertiary(ui, "Remove Border").clicked();
+        });
+    });
+    if (change || remove) && !b.touched {
+        // One drag of a slider is one step to undo.
+        app.checkpoint();
+        b.touched = true;
+    }
+    let place = border_frame(app, b.inset);
+    if remove {
+        let id = target.map(|i| i.id);
+        app.page_mut().items.retain(|i| Some(i.id) != id);
+        app.selected.retain(|s| Some(*s) != id);
+    } else if change {
+        let id = target.as_ref().map(|i| i.id).unwrap_or_else(|| {
+            let id = app.doc.fresh_id();
+            app.page_mut().items.insert(0, Item::new(id, place, Content::Border { style: b.style }));
+            id
+        });
+        if let Some(it) = app.page_mut().items.iter_mut().find(|i| i.id == id) {
+            it.content = Content::Border { style: b.style };
+            (it.stroke, it.fill, it.stroke_pt) = (b.line, b.fill, b.thickness);
+            if moved {
+                it.frame = place;
+            }
+        }
+    }
+    if done {
+        *open = false;
+    }
+}
+
 fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut bool) {
+    if app.phone {
+        return borders_phone(ctx, app, b, open);
+    }
     let mut add = false;
     window("Borders").open(open).default_size([820.0, 600.0]).min_size([600.0, 420.0]).show(ctx, |ui| {
         let has = app.first_selected().is_some_and(|i| matches!(i.content, Content::Border { .. }));
@@ -659,7 +818,7 @@ fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut b
             }
         }
         let mut redo = b.previews.len() != crate::raster::BORDER_NAMES.len();
-        egui::Panel::right("border-options").exact_size(270.0).resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+        crate::phone::options(ui, "border-options", 270.0, 0.5, |ui| {
             ui.spacing_mut().slider_width = 120.0;
             crate::widgets::heading(ui, "Colors");
             egui::Grid::new("border-colors").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
@@ -679,24 +838,15 @@ fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut b
             crate::widgets::hint(ui, "Most printers leave about ¼ inch blank at the edges.");
         });
         if redo {
-            b.previews = crate::raster::BORDER_NAMES
-                .iter()
-                .enumerate()
-                .map(|(k, n)| {
-                    let mut it = Item::new(0, Frame::new(0.0, 0.0, 1.5, 1.9), Content::Border { style: k as u8 });
-                    it.stroke = b.line;
-                    it.fill = b.fill;
-                    it.stroke_pt = b.thickness * 0.35;
-                    preview_of(app, ctx, &it, 70.0, format!("border-{n}"))
-                })
-                .collect();
+            b.previews = border_previews(ctx, app, b);
         }
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                    let tile = crate::phone::tile_width(ui, 120.0);
                     for (k, n) in crate::raster::BORDER_NAMES.iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(120.0, 164.0), egui::Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(tile, 164.0), egui::Sense::click());
                         let v = ui.visuals();
                         let on = b.style as usize == k;
                         crate::widgets::chosen_tile(ui, r, 14.0, on, resp.hovered());
@@ -720,9 +870,7 @@ fn borders(ctx: &egui::Context, app: &mut App, b: &mut BorderState, open: &mut b
     if add {
         app.checkpoint();
         let id = app.doc.fresh_id();
-        let (w, h) = (app.doc.width, app.doc.height);
-        let m = b.inset.min(w.min(h) / 3.0);
-        let mut it = Item::new(id, Frame::new(m, m, w - 2.0 * m, h - 2.0 * m), Content::Border { style: b.style });
+        let mut it = Item::new(id, border_frame(app, b.inset), Content::Border { style: b.style });
         it.stroke = b.line;
         it.fill = b.fill;
         it.stroke_pt = b.thickness;
@@ -813,7 +961,7 @@ fn ai_window(ctx: &egui::Context, app: &mut App, a: &mut AiState, open: &mut boo
                 ui.horizontal(|ui| {
                     ui.label("Key");
                     ui.add_space(8.0);
-                    ui.add(egui::TextEdit::singleline(&mut a.key).password(true).desired_width(300.0));
+                    ui.add(egui::TextEdit::singleline(&mut a.key).password(true).desired_width((ui.available_width() - 84.0).min(300.0)));
                     if ui.button("Paste").clicked()
                         && let Some(t) = crate::platform::clipboard_text()
                     {
@@ -884,8 +1032,8 @@ fn print_window(ctx: &egui::Context, app: &mut App, p: &mut PrintState, open: &m
             });
             ui.add_space(8.0);
         }
-        egui::Panel::right("print-options").exact_size(360.0).resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
-          egui::ScrollArea::vertical().id_salt("print-options-scroll").auto_shrink([false, false]).show(ui, |ui| {
+        crate::phone::options(ui, "print-options", 360.0, 0.55, |ui| {
+          ui.scope(|ui| {
             ui.label(RichText::new(app.doc.kind.label()).size(20.0).bold());
             ui.label(RichText::new(format!("{} sheet{} of paper", sheets.len(), if sheets.len() == 1 { "" } else { "s" })).color(muted));
             ui.add_space(14.0);
@@ -1227,7 +1375,7 @@ fn component_sheet(ctx: &egui::Context, app: &mut App, st: &mut ComponentDemo, o
 
             let ui = &mut cols[1];
             heading(ui, "TYPING");
-            ui.add(egui::TextEdit::singleline(&mut st.text).desired_width(260.0));
+            ui.add(egui::TextEdit::singleline(&mut st.text).desired_width(ui.available_width().min(260.0)));
             w::search(ui, &mut st.search, "Search tools, settings, help", 260.0);
             heading(ui, "LISTS");
             egui::ComboBox::from_id_salt("demo-combo").width(200.0).selected_text(["Letter", "A4", "Legal"][st.combo]).show_ui(ui, |ui| {
@@ -1301,6 +1449,16 @@ fn shortcuts(ctx: &egui::Context, app: &mut App, open: &mut bool, close: &mut bo
         (crate::icons::Icon::Letter, "Double-click words to change them. The bar above the page sets the font, size and style."),
         (crate::icons::Icon::Elements, "Right-click anything for more choices."),
     ];
+    let tips = if app.phone {
+        [
+            (crate::icons::Icon::Menu, "Tap something to pick it, and the buttons change to its tools. Tap an empty spot to get Add, Text, Photos, Design and More back."),
+            (crate::icons::Icon::Arrow, "Drag something to move it. Drag its small circles to resize it, and the round handle above it to turn it."),
+            (crate::icons::Icon::Letter, "Tap words twice to change them."),
+            (crate::icons::Icon::Elements, "Hold a finger on anything for a ring of tools. Use two fingers to zoom and move the page, and swipe menus away."),
+        ]
+    } else {
+        tips
+    };
     let keys: Vec<(Vec<String>, &str)> = vec![
         (vec![cmd.into(), "Z".into()], "Undo"),
         (vec![cmd.into(), "Y".into()], "Redo"),
@@ -1344,6 +1502,9 @@ fn shortcuts(ctx: &egui::Context, app: &mut App, open: &mut bool, close: &mut bo
                     ui.add(egui::Label::new(tip).wrap());
                 });
                 ui.add_space(8.0);
+            }
+            if app.phone {
+                return;
             }
             ui.add_space(8.0);
             crate::widgets::heading(ui, "Keyboard shortcuts");
