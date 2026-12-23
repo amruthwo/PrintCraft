@@ -414,6 +414,159 @@ fn sweep_online_fonts() {
     crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Fingers on the phone layout: tap, drag, pinch, long press and typing.
+#[test]
+#[ignore]
+fn sweep_touch() {
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    h.screen = vec2(390.0, 844.0);
+    h.reset(None);
+    // What a browser sends: every finger as a touch, the first as a mouse too.
+    fn touch(h: &mut Harness, phase: egui::TouchPhase, fingers: &[(u64, Pos2)]) {
+        let mut ev = Vec::new();
+        if let Some((_, p)) = fingers.iter().find(|f| f.0 == 0) {
+            ev.push(match phase {
+                egui::TouchPhase::Move => Event::PointerMoved(*p),
+                _ => Event::PointerButton { pos: *p, button: PointerButton::Primary, pressed: phase == egui::TouchPhase::Start, modifiers: Modifiers::NONE },
+            });
+            if phase == egui::TouchPhase::End {
+                ev.push(Event::PointerGone);
+            }
+        }
+        ev.extend(fingers.iter().map(|(id, pos)| Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(*id), phase, pos: *pos, force: None }));
+        h.frame(ev);
+    }
+    use egui::TouchPhase::{End, Move, Start};
+    let tap = |h: &mut Harness, p: Pos2| {
+        touch(h, Start, &[(0, p)]);
+        touch(h, End, &[(0, p)]);
+        h.frames(2);
+        h.time += 1.0;
+    };
+    let view = |h: &Harness| h.ctx.data(|d| d.get_temp::<(f32, Pos2, usize, usize)>(egui::Id::new("canvas-memo"))).map(|v| (v.0, v.1)).unwrap();
+    let on = |h: &Harness, x: f32, y: f32| view(h).1 + vec2(x, y) * view(h).0;
+    let items = h.shell.app.page().items.clone();
+    let text = items.iter().find(|i| matches!(i.content, crate::model::Content::Text { shape: None, .. })).unwrap().clone();
+    let (cx, cy) = text.frame.center();
+    let drag = |h: &mut Harness, from: &[(u64, Pos2)], by: egui::Vec2| {
+        for (k, f) in from.iter().enumerate() {
+            if k > 0 {
+                // browsers report the first finger as pressing again
+                h.frame(vec![Event::PointerButton { pos: from[0].1 + by * 0.1, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+            }
+            touch(h, Start, &[*f]);
+            if k == 0 {
+                touch(h, Move, &[(f.0, f.1 + by * 0.1)]);
+            }
+        }
+        let at = |t: f32| from.iter().map(|f| (f.0, f.1 + by * t)).collect::<Vec<_>>();
+        for k in 1..=5 {
+            touch(h, Move, &at(k as f32 / 5.0));
+        }
+        touch(h, End, &at(1.0));
+        h.frames(2);
+        h.time += 1.0;
+    };
+    // One finger across an empty spot draws a box around things, then Group
+    // keeps them together.
+    let bare = |x: f32, y: f32| {
+        !items.iter().any(|i| {
+            let f = i.frame;
+            // a border only counts along its edge
+            let edge = if matches!(i.content, crate::model::Content::Border { .. }) { 0.4 } else { 0.0 };
+            let inside = |m: f32| x > f.x + m && x < f.x + f.w - m && y > f.y + m && y < f.y + f.h - m;
+            inside(-0.1) && (edge == 0.0 || !inside(edge))
+        })
+    };
+    let spot = (0..400).map(|k| (0.5 + (k % 20) as f32 * 0.375, 0.5 + (k / 20) as f32 * 0.5)).filter(|p| bare(p.0, p.1)).min_by(|a, b| (a.0 - cx).hypot(a.1 - cy).total_cmp(&(b.0 - cx).hypot(b.1 - cy))).expect("an empty spot");
+    let bare_spot = spot;
+    let empty = on(&h, spot.0, spot.1);
+    let to = on(&h, cx, cy) - empty;
+    drag(&mut h, &[(0, empty)], to);
+    assert!(h.shell.app.selected.contains(&text.id), "{:?}", h.shell.app.selected);
+    assert_eq!(h.shell.app.page().items, items, "nothing moved");
+    // Two fingers move the page, and change nothing on it or in the selection.
+    let (start, p) = (view(&h).1, on(&h, cx, cy));
+    h.shell.app.selected.clear();
+    drag(&mut h, &[(0, p), (1, p + vec2(80.0, 0.0))], vec2(0.0, -60.0));
+    let went = view(&h).1.y - start.y;
+    assert!((-75.0..-40.0).contains(&went), "the page moved {went}");
+    assert!(h.shell.app.page().items == items && h.shell.app.selected.is_empty());
+    // A tap selects it; then a drag moves it.
+    let p = on(&h, cx, cy);
+    tap(&mut h, p);
+    assert_eq!(h.shell.app.selected, [text.id]);
+    touch(&mut h, Start, &[(0, p)]);
+    for k in 1..=4 {
+        touch(&mut h, Move, &[(0, p + vec2(0.0, 12.0 * k as f32))]);
+    }
+    touch(&mut h, End, &[(0, p + vec2(0.0, 48.0))]);
+    h.frames(2);
+    assert!(h.shell.app.item(text.id).unwrap().frame.y > text.frame.y + 0.5);
+    let ctx = h.ctx.clone();
+    h.shell.app.run(Act::Undo, &ctx);
+    h.time += 1.0;
+    // Pinch: twice the size, the spot between the fingers stays put, and the
+    // selected thing the first finger landed on doesn't move.
+    let p = on(&h, cx, cy);
+    let (scale, spot) = (view(&h).0, ((p - view(&h).1) / view(&h).0));
+    let apart = |d: f32| [(0, p - vec2(d, 0.0)), (1, p + vec2(d, 0.0))];
+    touch(&mut h, Start, &[apart(40.0)[0]]);
+    touch(&mut h, Move, &[(0, p - vec2(48.0, 0.0))]);
+    touch(&mut h, Start, &[(1, p + vec2(48.0, 0.0))]);
+    let mut slowest = 0.0f32;
+    for d in [50.0, 60.0, 70.0, 80.0, 90.0, 96.0, 96.0] {
+        let t = std::time::Instant::now();
+        touch(&mut h, Move, &apart(d));
+        slowest = slowest.max(t.elapsed().as_secs_f32() * 1000.0);
+        assert_eq!(h.shell.app.redrawn, 0, "nothing is drawn afresh while pinching");
+    }
+    println!("slowest pinch frame: {slowest:.1} ms");
+    touch(&mut h, End, &apart(96.0));
+    h.frames(3);
+    assert!((view(&h).0 / scale - 2.0).abs() < 0.25, "{} times", view(&h).0 / scale);
+    let moved = on(&h, spot.x, spot.y).distance(p);
+    assert!(moved < 12.0, "the spot moved {moved}");
+    assert_eq!(h.shell.app.item(text.id).unwrap().frame, text.frame);
+    assert!(!h.shell.app.pinching);
+    // Two-finger moves from an empty spot keep what's selected, too.
+    h.reset(Some(text.id));
+    let empty = on(&h, bare_spot.0, bare_spot.1);
+    drag(&mut h, &[(0, empty), (1, empty + vec2(60.0, 0.0))], vec2(0.0, -30.0));
+    assert_eq!(h.shell.app.selected, [text.id]);
+    // A long press opens the menu for what's under it.
+    h.reset(None);
+    let p = on(&h, cx, cy);
+    touch(&mut h, Start, &[(0, p)]);
+    h.frames(20);
+    assert_eq!(h.shell.app.selected, [text.id]);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the menu");
+    touch(&mut h, End, &[(0, p)]);
+    h.frames(3);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the menu stays when the finger lifts");
+    // Typing: readable, above the keyboard, and back to how it was after.
+    h.reset(Some(text.id));
+    let before = view(&h);
+    let edit = h.targets.iter().find(|t| t.label == "Edit text").expect("Edit text").rect.center();
+    tap(&mut h, edit);
+    assert!(h.shell.app.editing.is_some());
+    h.screen.y = 430.0; // the keyboard comes up
+    h.frames(6);
+    let f = h.shell.app.item(text.id).unwrap().frame;
+    let (top, bottom) = (on(&h, f.x, f.y).y, on(&h, f.x, f.y + f.h).y);
+    assert!(view(&h).0 * 20.0 / 72.0 >= 16.0, "the letters are {} tall", view(&h).0 * 20.0 / 72.0);
+    assert!(top > 50.0 && bottom < 430.0, "{top} to {bottom}");
+    h.screen.y = 844.0;
+    let done = h.targets.iter().find(|t| t.label == "Done").expect("Done").rect.center();
+    h.frames(2);
+    let done = h.targets.iter().find(|t| t.label == "Done").map_or(done, |t| t.rect.center());
+    tap(&mut h, done);
+    h.frames(2);
+    assert!(h.shell.app.editing.is_none());
+    assert!((view(&h).0 - before.0).abs() < 0.01 && view(&h).1.distance(before.1) < 2.0, "{:?} {:?}", view(&h), before);
+}
+
 /// Phone-sized windows get the phone layout: every sheet opens from its
 /// button and closes with a tap outside, and nothing overlaps or hangs off.
 #[test]

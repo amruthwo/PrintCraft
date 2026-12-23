@@ -500,7 +500,8 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
     let mut close = false;
     match d {
         Dialog::Welcome => {
-            window("Welcome to PrintCraft").open(&mut open).resizable(false).fixed_size([460.0, 330.0]).show(ctx, |ui| {
+            let w = (ctx.content_rect().width() - 40.0).min(460.0); // phones are narrower
+            window("Welcome to PrintCraft").open(&mut open).resizable(false).fixed_size([w, 330.0]).show(ctx, |ui| {
                 ui.label(RichText::new("What would you like to do?").size(18.0));
                 ui.add_space(8.0);
                 if big_choice(ui, "Start a New Project", "Cards, signs, banners, labels and more", Color32::from_rgb(235, 106, 92)) {

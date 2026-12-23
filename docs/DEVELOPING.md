@@ -152,6 +152,9 @@ app without a window (`src/sweep.rs`, a few minutes):
   in both layouts.
 - **the phone layout**: at three phone sizes, every sheet opens and closes,
   nothing overlaps, and adding and typing work.
+- **touch**: on the phone layout, tap, drag, lasso, pinch, two-finger move,
+  long press, and typing
+  with the on-screen keyboard up.
 - **Online Fonts** (`sweep_online_fonts`, needs the internet): the whole
   list scrolls, and previews load at its end and in a search.
 - **the Gradient window**: changes show on the page and undo in one step.

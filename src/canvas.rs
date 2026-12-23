@@ -16,6 +16,8 @@ const SCREEN_PPI: f32 = 96.0;
 const HANDLE: f32 = 10.0;
 /// How close the pointer must be to grab a handle (points).
 const GRAB: f32 = 13.0;
+/// The same for a fingertip.
+const GRAB_TOUCH: f32 = 24.0;
 
 struct View {
     origin: Pos2,
@@ -86,14 +88,14 @@ fn from_table(it: &Item, (x, y): (f32, f32)) -> (f32, f32) {
 }
 
 /// The line between two columns or rows of a table under the pointer.
-fn table_line(view: &View, it: &Item, p: Pos2) -> Option<(bool, usize)> {
+fn table_line(view: &View, it: &Item, p: Pos2, touch: bool) -> Option<(bool, usize)> {
     let t = it.table().filter(|_| !it.locked)?;
     let at = view.to_page(p);
     if !hit(it, at) {
         return None;
     }
     let (x, y) = in_table(it, at);
-    t.line_at(x, y, it.frame.w, it.frame.h, 4.0 / view.scale)
+    t.line_at(x, y, it.frame.w, it.frame.h, if touch { 9.0 } else { 4.0 } / view.scale)
 }
 
 fn handles(f: Frame) -> [(f32, f32); 8] {
@@ -116,6 +118,18 @@ fn content_key(item: &Item, ppi: f32) -> u64 {
     h.finish()
 }
 
+/// May something already on screen be drawn afresh now, to be sharp at a new
+/// zoom? On a phone not while two fingers are zooming (it's stretched
+/// instead, which is instant), and after that one thing a frame.
+fn may_redraw(app: &mut App, ctx: &egui::Context) -> bool {
+    if app.phone && (app.pinching || app.redrawn > 0) {
+        ctx.request_repaint();
+        return false;
+    }
+    app.redrawn += 1;
+    true
+}
+
 fn texture_for(app: &mut App, ctx: &egui::Context, page: usize, item: &Item, want_ppi: f32) -> Option<(egui::TextureId, f32, f32)> {
     // Render resolution in steps so zooming doesn't redraw every frame.
     let mut ppi = (want_ppi / 24.0).ceil().max(1.0) * 24.0;
@@ -124,7 +138,8 @@ fn texture_for(app: &mut App, ctx: &egui::Context, page: usize, item: &Item, wan
     let key = content_key(item, ppi);
     let at = slot(page, item.id);
     if let Some(t) = app.textures.get(&at)
-        && t.key == key
+        && (t.key == key || !may_redraw(app, ctx))
+        && let Some(t) = app.textures.get(&at)
     {
         return Some((t.tex.id(), t.pad, t.ppi));
     }
@@ -196,7 +211,9 @@ fn paint_page(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, pg: u
             h.finish()
         };
         let bslot = u64::MAX - 7 - pg as u64;
-        if app.textures.get(&bslot).is_none_or(|t| t.key != key)
+        let have = app.textures.get(&bslot).map(|t| t.key);
+        if have != Some(key)
+            && (have.is_none() || may_redraw(app, ctx))
             && let Some(pm) = crate::raster::background_image(&app.doc.panels[pg], pw, ph, ppi)
         {
             let rgba = crate::raster::pixmap_to_rgba(&pm);
@@ -208,7 +225,8 @@ fn paint_page(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, pg: u
         }
     }
 
-    let ppp = ctx.pixels_per_point();
+    // Phone screens are finer than anyone can see; drawing for all of it is slow.
+    let ppp = if app.phone { ctx.pixels_per_point().min(2.0) } else { ctx.pixels_per_point() };
     let typing = if pg == app.panel { app.editing.as_ref().map(|(id, _)| *id) } else { None };
     let mut items = app.doc.panels[pg].items.clone();
     for item in &mut items {
@@ -346,6 +364,35 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             app.scroll_to = Some(app.panel);
         }
     }
+    let memo = egui::Id::new("canvas-memo");
+    // Two fingers: pinch to zoom, move both to move the page.
+    let mut pinch: Option<(Pos2, Pos2)> = None;
+    if let Some(t) = ctx.multi_touch()
+        && (app.pinching || (area.contains(t.start_pos) && ctx.layer_id_at(t.start_pos).is_none_or(|l| l == ui.layer_id())))
+    {
+        // Whatever the first finger had begun to do goes back.
+        if !app.pinching {
+            app.selected = std::mem::take(&mut app.before_touch);
+        }
+        app.drag = None;
+        if let Some(before) = app.drag_snapshot.take() {
+            app.doc = before;
+        }
+        app.pinching = true;
+        app.type_view = None;
+        app.zoom = (app.zoom * t.zoom_delta).clamp(0.05, 6.0);
+        pinch = Some((t.center_pos - t.translation_delta, t.center_pos));
+    } else if app.pinching && !ctx.input(|i| i.any_touches() || i.pointer.any_down() || i.pointer.any_released()) {
+        app.pinching = false;
+    }
+    // Done typing on a phone: the page goes back to how it was.
+    if app.editing.is_none()
+        && let Some((zoom, pan)) = app.type_view.take()
+    {
+        (app.zoom, app.pan) = (zoom, pan);
+        ctx.data_mut(|d| d.remove::<(f32, Pos2, usize, usize)>(memo));
+    }
+    app.redrawn = 0;
     let scale = SCREEN_PPI * app.zoom;
 
     // Lay the pages out. Every-page view: pages hang from the top of the
@@ -372,7 +419,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let mut shift = base_of(app.pan).to_vec2();
     let active_rect = |placed: &[(usize, Rect)], panel: usize| placed.iter().find(|p| p.0 == panel).or(placed.first()).map(|p| p.1).unwrap_or(Rect::NOTHING);
     // Bring a page into view, or keep the spot under the pointer still while zooming.
-    let memo = egui::Id::new("canvas-memo");
     let prev: Option<(f32, Pos2, usize, usize)> = ctx.data(|d| d.get_temp(memo));
     let mut extra = Vec2::ZERO;
     if let Some(i) = app.scroll_to.take() {
@@ -393,14 +439,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             extra = want - r.min;
         }
     } else if let Some((ps, po, pp, pt)) = prev
-        && (ps - scale).abs() > 0.001
+        && ((ps - scale).abs() > 0.001 || pinch.is_some())
         && pp == app.panel
         && pt == app.active
     {
         let anchor = ctx.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p)).unwrap_or(area.center());
         let r = active_rect(&placed, app.panel).translate(shift);
-        let u = (anchor - po) / ps;
-        extra = (anchor - u * scale) - r.min;
+        // the spot that was between two fingers stays between them
+        let (from, to) = pinch.unwrap_or((anchor, anchor));
+        let u = (from - po) / ps;
+        extra = (to - u * scale) - r.min;
     }
     app.pan += extra;
     shift += extra;
@@ -527,12 +575,12 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             for (x, y) in handles(it.frame) {
                 let (x, y) = rot((x, y), c, it.rotation);
                 let p = view.to_screen(x, y);
-                painter.circle(p, HANDLE / 2.0 + 0.5, Color32::WHITE, Stroke::new(2.0, pal.selection));
+                painter.circle(p, HANDLE / 2.0 + if app.phone { 2.5 } else { 0.5 }, Color32::WHITE, Stroke::new(2.0, pal.selection));
             }
             let top = rot((c.0, it.frame.y), c, it.rotation);
             let knob = rotate_knob(&view, it);
             painter.line_segment([view.to_screen(top.0, top.1), knob], Stroke::new(1.0, pal.selection));
-            painter.circle(knob, 7.0, pal.selection, Stroke::new(2.0, Color32::WHITE));
+            painter.circle(knob, if app.phone { 11.0 } else { 7.0 }, pal.selection, Stroke::new(2.0, Color32::WHITE));
             crate::icons::paint(&painter, Rect::from_center_size(knob, vec2(11.0, 11.0)), crate::icons::Icon::TurnRight, Color32::WHITE);
             if let Some(b) = bulge_handle(&view, it) {
                 painter.circle(b, 7.0, Color32::from_rgb(76, 182, 140), Stroke::new(2.0, Color32::WHITE));
@@ -579,7 +627,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let (pressed, sec_pressed, released, down, origin, now) = ctx.input(|i| {
         (i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.pointer.primary_released(), i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos())
     });
-    let over_canvas = |p: Pos2| area.contains(p) && resp.hovered();
+    let pinching = app.pinching;
+    let over_canvas = |p: Pos2| area.contains(p) && resp.hovered() && !pinching;
     if pressed
         && let Some(p) = origin
         && over_canvas(p)
@@ -598,6 +647,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         && let Some(p) = now
         && over_canvas(p)
     {
+        press(app, &view, p, &items, true, &ctx);
+    }
+    // A long press is a right-click: choose what's under it, then its menu.
+    if resp.long_touched()
+        && !pinching
+        && let Some(p) = now
+    {
+        app.end_drag();
         press(app, &view, p, &items, true, &ctx);
     }
     if down
@@ -657,7 +714,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         Some(Drag::Bulge { .. }) => Some(egui::CursorIcon::ResizeHorizontal),
         None => hover.and_then(|p| {
             if sel.len() == 1
-                && let Some(h) = grab_handle(&view, &sel[0], p)
+                && let Some(h) = grab_handle(&view, &sel[0], p, app.phone)
             {
                 if h == 8 {
                     app.hint = "Drag to turn it. Hold Alt for any angle.".into();
@@ -667,7 +724,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 return Some(resize_cursor(h, sel[0].rotation));
             }
             if sel.len() == 1
-                && let Some((vertical, _)) = table_line(&view, &sel[0], p)
+                && let Some((vertical, _)) = table_line(&view, &sel[0], p, app.phone)
             {
                 app.hint = if vertical { "Drag to make the columns wider or narrower." } else { "Drag to make the rows taller or shorter." }.into();
                 return Some(resize_cursor(if vertical { 3 } else { 1 }, sel[0].rotation));
@@ -704,6 +761,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         ctx.set_cursor_icon(c);
     }
     if resp.clicked()
+        && !pinching
         && ctx.data(|d| d.get_temp::<bool>(egui::Id::new("table-ready"))).unwrap_or(false)
         && let Some(p) = resp.interact_pointer_pos()
         && let Some(it) = items.iter().rev().find(|i| hit(i, view.to_page(p)))
@@ -714,6 +772,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         app.edit_table_cell(it.id, t.cell_at(x, y, it.frame.w, it.frame.h));
     }
     if resp.double_clicked()
+        && !pinching
         && let Some(p) = resp.interact_pointer_pos()
         && let Some(it) = items.iter().rev().find(|i| hit(i, view.to_page(p)))
     {
@@ -762,6 +821,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                     VAlign::Middle => spare / 2.0,
                     VAlign::Bottom => spare,
                 };
+            }
+            if app.phone && !app.pinching {
+                keep_typing_in_sight(&ctx, app, (id, cell), r, area, look.size / 72.0 * scale);
             }
             // Tab goes to the next cell, Shift+Tab to the one before.
             let tab = cell.and_then(|_| {
@@ -823,11 +885,18 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 .frame(egui::Frame::NONE)
                 .background_color(Color32::TRANSPARENT)
                 .desired_width(r.width());
-            if let Some(c) = cell {
-                edit = edit.id(egui::Id::new(("table-cell", id, c))).margin(egui::Margin::ZERO).desired_rows(1).vertical_align(egui::Align::Min).lock_focus(true);
+            if cell.is_some() {
+                edit = edit.margin(egui::Margin::ZERO).desired_rows(1).vertical_align(egui::Align::Min).lock_focus(true);
             }
             // a cursor as tall as the letters
             edit = edit.font(egui::FontId::new((look.size * to_pts).max(4.0), app.fonts.ensure(&ctx, &look.family, false, false)));
+            // Take the keyboard in this very frame: phones only bring theirs
+            // up in answer to a tap.
+            let edit_id = egui::Id::new(("table-cell", id, cell));
+            edit = edit.id(edit_id);
+            if ctx.memory(|m| m.focused().is_none()) {
+                ctx.memory_mut(|m| m.request_focus(edit_id));
+            }
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
             let out_edit = edit.show(&mut child);
             let er = out_edit.response.response.clone();
@@ -886,6 +955,31 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
     pin_overlays(ui.ctx());
     out
+}
+
+/// Phone layout: zoom in until the words being typed can be read, and keep
+/// them on screen when the keyboard comes up or they grow. Only when one of
+/// those things changes, so the page can still be moved by hand.
+fn keep_typing_in_sight(ctx: &egui::Context, app: &mut App, what: (u64, Option<usize>), r: Rect, area: Rect, letters: f32) {
+    let key = egui::Id::new("typing-in-sight");
+    let now = (what, area.height().round() as i32, r.height().round() as i32, (app.zoom * 1000.0) as i32);
+    if ctx.data(|d| d.get_temp(key)) == Some(now) && app.type_view.is_some() {
+        return;
+    }
+    if app.type_view.is_none() {
+        app.type_view = Some((app.zoom, app.pan));
+        if letters < 17.0 {
+            app.zoom = (app.zoom * 17.0 / letters.max(1.0)).min(3.0);
+            ctx.request_repaint();
+            return; // placed on the next frame, at its new size
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(key, now));
+    // room for the row of tools along the bottom
+    let see = Rect::from_min_max(area.min + vec2(12.0, 12.0), area.max - vec2(12.0, 72.0));
+    let place = |lo: f32, hi: f32, from: f32, to: f32| if hi - lo > to - from || lo < from { from - lo } else if hi > to { to - hi } else { 0.0 };
+    app.pan += vec2(place(r.left(), r.right(), see.left(), see.right()), place(r.top(), r.bottom(), see.top(), see.bottom()));
+    ctx.request_repaint();
 }
 
 /// A card floating over the page. It sits on the page's own layer level,
@@ -1236,6 +1330,7 @@ fn phone_tools(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> {
     let t = theme::tones(app.settings.look);
     let mut out = None;
     let mut done = false;
+    let tall = |ui: &mut egui::Ui, words: &str| ui.add(egui::Button::new(words).corner_radius(18).min_size(vec2(0.0, 36.0))).clicked();
     overlay("selection-bar").pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(area.center_bottom() - vec2(0.0, 8.0)).show(&ctx, |ui| {
         egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
             egui::ScrollArea::horizontal().max_width(area.width() - 36.0).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
@@ -1243,16 +1338,32 @@ fn phone_tools(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> {
                     if typing.is_some() {
                         done = crate::widgets::primary(ui, "Done").clicked();
                     } else if let (Content::Text { text, .. }, 1) = (&first.content, app.selected.len()) {
-                        if ui.button("Edit text").clicked() {
+                        if tall(ui, "Edit text") {
                             app.checkpoint();
                             app.editing = Some((first.id, text.clone()));
                             app.edit_sel = None;
                         }
                     }
+                    // several things: keep them together, or line them up
+                    if app.selected.len() > 1 && tall(ui, "Group") {
+                        out = Some(Act::Group);
+                    }
+                    if app.enabled(&Act::Ungroup) && tall(ui, "Ungroup") {
+                        out = Some(Act::Ungroup);
+                    }
                     bar_controls(ui, app, &first, &mut out);
+                    if app.enabled(&Act::Align(crate::model::Align::Left)) {
+                        use crate::{icons::Icon, model::Align};
+                        let now = app.shown_look().map(|l| l.align);
+                        for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
+                            if crate::widgets::icon_toggle(ui, icon, now == Some(a), tip).clicked() {
+                                out = Some(Act::Align(a));
+                            }
+                        }
+                    }
                     if typing.is_none() {
                         for (words, act) in [("Copy", Act::Duplicate), ("Delete", Act::Delete)] {
-                            if ui.button(words).clicked() {
+                            if tall(ui, words) {
                                 out = Some(act);
                             }
                         }
@@ -1280,24 +1391,32 @@ fn resize_cursor(handle: usize, rotation: f32) -> egui::CursorIcon {
 
 fn rotate_knob(view: &View, it: &Item) -> Pos2 {
     let c = it.frame.center();
-    let above = 30.0 / view.scale;
+    let above = 34.0 / view.scale;
     let (x, y) = rot((c.0, it.frame.y - above), c, it.rotation);
     view.to_screen(x, y)
 }
 
 /// Which handle (0..8, or 8 for the turn knob) is under the pointer.
-fn grab_handle(view: &View, it: &Item, p: Pos2) -> Option<usize> {
+fn grab_handle(view: &View, it: &Item, p: Pos2, touch: bool) -> Option<usize> {
     if it.locked {
         return None;
     }
-    if rotate_knob(view, it).distance(p) < GRAB + 2.0 {
+    // A fingertip needs more room, but inside a small item it must still be
+    // possible to take hold of the item itself.
+    let mut grab = if touch { GRAB_TOUCH } else { GRAB };
+    if rotate_knob(view, it).distance(p) < grab + 2.0 {
         return Some(8);
     }
+    if touch && hit(it, view.to_page(p)) {
+        grab = grab.min((it.frame.w.min(it.frame.h) * view.scale * 0.3).max(9.0));
+    }
     let c = it.frame.center();
-    handles(it.frame).iter().position(|h| {
-        let (x, y) = rot(*h, c, it.rotation);
-        view.to_screen(x, y).distance(p) < GRAB
-    })
+    // the nearest one, as neighbors can both be in reach
+    let near = handles(it.frame).map(|h| {
+        let (x, y) = rot(h, c, it.rotation);
+        view.to_screen(x, y).distance(p)
+    });
+    (0..8).filter(|k| near[*k] < grab).min_by(|a, b| near[*a].total_cmp(&near[*b]))
 }
 
 /// The round handle on a headline's right side that sets its bulge.
@@ -1327,6 +1446,11 @@ fn warp_handle(view: &View, it: &Item) -> Option<Pos2> {
 }
 
 fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, ctx: &egui::Context) {
+    // When a second finger lands, browsers say the first pressed again.
+    if app.phone && app.drag.is_some() {
+        return;
+    }
+    app.before_touch = app.selected.clone();
     app.guide_sel = None;
     if app.editing.is_some() {
         app.commit_edit();
@@ -1356,7 +1480,7 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
         let id = app.selected[0];
         if let Some(it) = items.iter().find(|i| i.id == id)
             && let Some(b) = bulge_handle(view, it)
-            && b.distance(p) < GRAB
+            && b.distance(p) < if app.phone { 18.0 } else { GRAB }
             && let Content::Headline { bulge, .. } = &it.content
         {
             app.drag_snapshot = Some(app.doc.clone());
@@ -1365,7 +1489,7 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
         }
         if let Some(it) = items.iter().find(|i| i.id == id)
             && let Some(w) = warp_handle(view, it)
-            && w.distance(p) < GRAB
+            && w.distance(p) < if app.phone { 18.0 } else { GRAB }
             && let Content::Headline { bend, .. } = &it.content
         {
             app.drag_snapshot = Some(app.doc.clone());
@@ -1377,7 +1501,7 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
     if !secondary && app.selected.len() == 1 {
         let id = app.selected[0];
         if let Some(it) = items.iter().find(|i| i.id == id)
-            && let Some(h) = grab_handle(view, it, p)
+            && let Some(h) = grab_handle(view, it, p, app.phone)
         {
             app.drag_snapshot = Some(app.doc.clone());
             app.drag = Some(if h == 8 { Drag::Rotate { id, start: it.rotation } } else { Drag::Resize { id, handle: h, start: it.frame } });
@@ -1386,7 +1510,7 @@ fn press(app: &mut App, view: &View, p: Pos2, items: &[Item], secondary: bool, c
         if let Some(it) = items.iter().find(|i| i.id == id)
             && let Some(t) = it.table()
         {
-            if let Some((vertical, line)) = table_line(view, it, p).filter(|_| !additive) {
+            if let Some((vertical, line)) = table_line(view, it, p, app.phone).filter(|_| !additive) {
                 app.drag_snapshot = Some(app.doc.clone());
                 app.drag = Some(Drag::TableLine { id, vertical, line, start: Box::new(t.clone()), origin: in_table(it, at) });
                 return;

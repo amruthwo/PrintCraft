@@ -668,6 +668,7 @@ impl Shell {
         let icon = if self.app.settings.look == theme::Look::Dark { self.icon_dark.clone().or(self.icon.clone()) } else { self.icon.clone() };
         let app = &mut self.app;
         app.hint.clear();
+        let was_typing = app.editing.is_some();
         let mut acts = Vec::new();
         let pal = theme::palette(app.settings.look);
         let bar = |m: (i8, i8)| egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(m.0, m.1));
@@ -678,6 +679,8 @@ impl Shell {
             app.phone = phone;
             app.fit_pending = true;
             app.modern_drawer = None;
+            // a long press shouldn't take as long as the usual 0.8 seconds
+            ctx.options_mut(|o| o.input_options.max_click_duration = if phone { 0.5 } else { 0.8 });
             if !phone {
                 app.sheet = None;
             }
@@ -687,7 +690,10 @@ impl Shell {
             egui::Panel::top("titlebar").frame(bar((8, 4))).show(ui, |ui| {
                 acts.extend(phone::top_bar(ui, app));
             });
-            foot = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| phone::bottom_bar(ui, app)).response.rect.top();
+            // The keyboard needs the room while typing.
+            if app.editing.is_none() {
+                foot = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| phone::bottom_bar(ui, app)).response.rect.top();
+            }
         } else if app.settings.modern {
             // One bar across the top; formatting floats over the selection.
             egui::Panel::top("titlebar").frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin { left: 12, right: 0, top: 4, bottom: 4 })).show(ui, |ui| {
@@ -790,6 +796,11 @@ impl Shell {
         }
         for a in acts {
             self.app.run(a, &ctx);
+        }
+        // Typing just began on a phone: draw again right now, so the keyboard
+        // is asked for within the tap (browsers ignore it later).
+        if self.app.phone && self.app.editing.is_some() && !was_typing {
+            ctx.request_discard("typing began");
         }
         self.dropped(&ctx);
         self.app.poll_picked(&ctx);

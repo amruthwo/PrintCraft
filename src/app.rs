@@ -246,6 +246,15 @@ pub struct App {
     pub modern_drawer: Option<usize>,
     /// The window is phone-sized: the phone layout shows (phone.rs).
     pub phone: bool,
+    /// Two fingers are (or just were) on the page: no taps or drags until
+    /// both are up.
+    pub pinching: bool,
+    /// What was selected before the finger that's down landed.
+    pub before_touch: Vec<u64>,
+    /// Things drawn afresh in this frame (see canvas::may_redraw).
+    pub redrawn: u32,
+    /// Phone layout: zoom and place of the page before typing zoomed in.
+    pub type_view: Option<(f32, egui::Vec2)>,
     /// The phone layout's open sheet.
     pub sheet: Option<crate::phone::Sheet>,
     /// Selected letters (start, end) in the text being edited.
@@ -356,6 +365,10 @@ impl App {
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             phone: false,
+            pinching: false,
+            before_touch: Vec::new(),
+            redrawn: 0,
+            type_view: None,
             sheet: std::env::var("PRINTCRAFT_SHEET").ok().and_then(|v| crate::phone::BUTTONS.iter().find(|b| b.1.eq_ignore_ascii_case(&v)).map(|b| b.0)),
             edit_sel: None,
             edit_cell: None,

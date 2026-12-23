@@ -16,7 +16,8 @@
   <link data-trunk rel="copy-file" href="manifest.webmanifest" />
   <link data-trunk rel="copy-file" href="sw.js" />
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #F5F4ED; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #F5F4ED; overscroll-behavior: none;
+                 -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     canvas { width: 100%; height: 100%; display: block; touch-action: none; }
     #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                font: 16px system-ui, sans-serif; color: #5D5D5B; gap: 12px; }
@@ -28,6 +29,14 @@
   <canvas id="printcraft"></canvas>
   <div id="loading"><img src="icons/icon-192.png" alt=""><p>Loading PrintCraft…</p></div>
   <script>
+    // The on-screen keyboard covers part of the page: PrintCraft gets only
+    // the part that shows, so what's being typed stays in sight.
+    const view = window.visualViewport;
+    if (view) {
+      const fit = () => { document.body.style.height = view.height + "px"; window.scrollTo(0, 0); };
+      view.addEventListener("resize", fit);
+      view.addEventListener("scroll", fit);
+    }
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }
   </script>
 </body>
