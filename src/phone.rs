@@ -561,6 +561,7 @@ pub fn settings_tools() -> Vec<(&'static str, Act, &'static str)> {
         ("Settings", Act::Settings, "Saving, snapping, margins and more"),
         ("Dark or light", Act::ToggleLook, "Change how PrintCraft looks"),
         ("Show the whole page", Act::Fit, "Fit the page to the screen"),
+        ("Rulers", Act::ToggleRulers, "Show or hide inch marks; tap one to add a guideline"),
         ("Guidelines", Act::ToggleGuides, "Show or hide the lines things snap to"),
         ("Remove guidelines", Act::ClearGuides, "Take every line off this page"),
         ("Help", Act::HelpTopics, "How to do things"),

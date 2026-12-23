@@ -515,7 +515,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                             });
                         }
                         card(ui, "Rulers", "Inch marks along the top and left of the page.", |ui| {
-                            changed |= crate::widgets::switch(ui, &mut s.show_rulers, "Show rulers").changed();
+                            changed |= crate::widgets::switch(ui, if app.phone { &mut s.touch_rulers } else { &mut s.show_rulers }, "Show rulers").changed();
                         });
                     }
                     "Pages" => {
@@ -550,7 +550,7 @@ fn settings(ctx: &egui::Context, app: &mut App, open: &mut bool) {
                                 hint(ui, "Hold Alt while dragging to move freely.");
                             }
                         });
-                        card(ui, "Guidelines", "Click a ruler to add a line you can line things up against. Guidelines never print.", |ui| {
+                        card(ui, "Guidelines", if app.phone { "Show the rulers, then tap one to add a line you can line things up against. Guidelines never print." } else { "Click a ruler to add a line you can line things up against. Guidelines never print." }, |ui| {
                             changed |= crate::widgets::switch(ui, &mut s.show_guides, "Show guidelines").changed();
                         });
                     }

@@ -122,6 +122,7 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
 | `PRINTCRAFT_ACCENT` | `teal` (the default), `berry`, `blue` or `plum` |
+| `PRINTCRAFT_RULERS` | `1`: the touch layout's rulers, with two guidelines |
 | `PRINTCRAFT_PROJECTS` | how many projects are open |
 | `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
 | `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `table` and `table-typing` (with the `blends` sample: a table with cells chosen, or being typed in), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
@@ -160,6 +161,8 @@ app without a window (`src/sweep.rs`, a few minutes):
 - **the phone's windows**: every window, as a panel, at four phone and four tablet sizes:
   nothing hangs off or overlaps, and it swipes away. `SWEEP_ONLY=0` to `7`
   checks one size, to run them side by side.
+- **rulers for fingers**: a tap adds a guideline, a finger slides it, its ×
+  removes it.
 - **many projects**: 2 to 12 tabs never cover each other or the saved
   note, and a phone's list of projects switches and closes them.
 - **the phone's Photo Editor**: one finger touches up, two zoom.

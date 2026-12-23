@@ -1194,6 +1194,7 @@ pub fn tool_icon(label: &str) -> Icon {
     else if has("new project") || has("new design") { Icon::New }
     else if has("add a page") { Icon::AddPage }
     else if has("this device") { Icon::Device }
+    else if has("rulers") { Icon::Ruler }
     else if has("remove guideline") { Icon::Trash }
     else if has("guideline") { Icon::Guides }
     else if has("whole page") { Icon::Fit }

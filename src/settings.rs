@@ -50,6 +50,10 @@ pub struct Settings {
     pub contacts: Vec<Contact>,
     #[serde(default = "yes")]
     pub show_rulers: bool,
+    /// The same for the touch layout, where they start out hidden: a phone
+    /// has little room.
+    #[serde(default)]
+    pub touch_rulers: bool,
     /// How strongly items pull toward guides, in screen points (0 = off).
     #[serde(default = "snap_default")]
     pub snap_strength: f32,
@@ -130,6 +134,7 @@ impl Default for Settings {
             recent: Vec::new(),
             contacts: Vec::new(),
             show_rulers: true,
+            touch_rulers: false,
             snap_strength: snap_default(),
             snap_grid: false,
             show_printable: true,
@@ -153,6 +158,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Are the rulers shown, in this layout?
+    pub fn rulers(&self, touch: bool) -> bool {
+        if touch { self.touch_rulers } else { self.show_rulers }
+    }
+
     /// Settings are a small JSON file on the desktop (the browser version
     /// keeps them in the browser's storage for the site).
     pub fn load() -> Settings {

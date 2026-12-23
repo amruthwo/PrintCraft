@@ -327,7 +327,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     let ctx = ui.ctx().clone();
     let pal = theme::palette(app.settings.look);
     let full = ui.available_rect_before_wrap();
-    let ruler = if app.settings.show_rulers && !app.phone { RULER } else { 0.0 };
+    // With a phone's keyboard up there's no height to spare for them.
+    let rulers_on = app.settings.rulers(app.phone) && (!app.phone || full.height() > 240.0);
+    let ruler = if rulers_on { ruler_width(app) } else { 0.0 };
     let area = Rect::from_min_max(full.min + vec2(ruler, ruler), full.max);
     ui.painter().rect_filled(full, 0.0, pal.workspace);
     app.panel = app.panel.min(app.doc.panels.len() - 1);
@@ -639,7 +641,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
 
     // Rulers, measured from the page being worked on, and their guidelines.
-    if app.settings.show_rulers && !app.phone {
+    if rulers_on {
         let at = resp.hover_pos();
         rulers(ui, full, &view, app, &pal, page_rect, at);
         if let Some(a) = guide_rulers(ui, app, full, &view, &pal) {
@@ -1727,10 +1729,15 @@ fn ruler_divisions(scale: f32) -> f32 {
     [16.0, 8.0, 4.0, 2.0, 1.0].into_iter().find(|d| scale / d >= 5.0).unwrap_or(1.0)
 }
 
+/// The rulers' thickness: wide enough for a finger in the touch layout.
+fn ruler_width(app: &App) -> f32 {
+    if app.phone { 32.0 } else { RULER }
+}
+
 /// Mark length for a position given in 1/16 inch steps.
-fn mark_len(sixteenths: i64) -> f32 {
+fn mark_len(sixteenths: i64, wide: f32) -> f32 {
     let r = sixteenths.rem_euclid(16);
-    RULER
+    wide
         * if r == 0 {
             0.62
         } else if r % 8 == 0 {
@@ -1746,16 +1753,16 @@ fn mark_len(sixteenths: i64) -> f32 {
 
 fn rulers(ui: &egui::Ui, full: Rect, view: &View, app: &App, pal: &theme::Palette, page: Rect, pointer: Option<Pos2>) {
     let painter = ui.painter_at(full);
-    let top = Rect::from_min_max(full.min + vec2(RULER, 0.0), pos2(full.max.x, full.min.y + RULER));
-    let left = Rect::from_min_max(full.min + vec2(0.0, RULER), pos2(full.min.x + RULER, full.max.y));
+    let wide = ruler_width(app);
+    let top = Rect::from_min_max(full.min + vec2(wide, 0.0), pos2(full.max.x, full.min.y + wide));
+    let left = Rect::from_min_max(full.min + vec2(0.0, wide), pos2(full.min.x + wide, full.max.y));
     painter.rect_filled(top, 0.0, pal.ruler);
     painter.rect_filled(left, 0.0, pal.ruler);
-    painter.rect_filled(Rect::from_min_size(full.min, vec2(RULER, RULER)), 0.0, pal.ruler);
+    painter.rect_filled(Rect::from_min_size(full.min, vec2(wide, wide)), 0.0, pal.ruler);
     // The page's own stretch of each ruler is lighter, as on paper.
     let band = pal.ruler_text.gamma_multiply(0.07);
     painter.rect_filled(Rect::from_min_max(pos2(page.left().max(top.left()), top.top()), pos2(page.right().min(top.right()), top.bottom())), 0.0, band);
     painter.rect_filled(Rect::from_min_max(pos2(left.left(), page.top().max(left.top())), pos2(left.right(), page.bottom().min(left.bottom()))), 0.0, band);
-    let _ = app;
     let ink = Stroke::new(1.0, pal.ruler_text.gamma_multiply(0.7));
     let scale = view.scale;
     let div = ruler_divisions(scale);
@@ -1775,7 +1782,7 @@ fn rulers(ui: &egui::Ui, full: Rect, view: &View, app: &App, pal: &theme::Palett
             // Far out, only the numbered inches get marks.
             let show = div > 1.0 || scale >= 5.0 || (whole && inch % every == 0);
             if v >= lo && show {
-                let len = mark_len(k);
+                let len = mark_len(k, wide);
                 if vertical {
                     painter.line_segment([pos2(left.right(), v), pos2(left.right() - len, v)], ink);
                 } else {
@@ -1828,8 +1835,10 @@ fn rulers(ui: &egui::Ui, full: Rect, view: &View, app: &App, pal: &theme::Palett
 fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: &theme::Palette) -> Option<Act> {
     let mut out = None;
     let ctx = ui.ctx().clone();
-    let top = Rect::from_min_max(full.min + vec2(RULER, 0.0), pos2(full.max.x, full.min.y + RULER));
-    let left = Rect::from_min_max(full.min + vec2(0.0, RULER), pos2(full.min.x + RULER, full.max.y));
+    let touch = app.phone;
+    let wide = ruler_width(app);
+    let top = Rect::from_min_max(full.min + vec2(wide, 0.0), pos2(full.max.x, full.min.y + wide));
+    let left = Rect::from_min_max(full.min + vec2(0.0, wide), pos2(full.min.x + wide, full.max.y));
     let pg = app.panel;
     let (pw, ph) = (app.doc.width, app.doc.height);
     let painter = ui.painter_at(full);
@@ -1874,6 +1883,10 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
                 app.settings.save();
             }
         }
+        // (More has these in the touch layout)
+        if touch {
+            continue;
+        }
         r.context_menu(|ui| {
             if ui.add_enabled(!app.page().guides.is_empty(), egui::Button::new("Remove Guidelines on This Page")).clicked() {
                 out = Some(Act::ClearGuides);
@@ -1901,14 +1914,19 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
             if pos < lo - 6.0 || pos > hi + 6.0 {
                 continue;
             }
+            // How far a marker reaches each way along the ruler, how far off
+            // its × is, and how big that is. Fingers need more of each.
+            let (reach, off, size) = if touch { (22.0, 38.0, 32.0) } else { (6.0, 15.0, 15.0) };
+            // the × goes on the other side where it would be off the end
+            let off = if touch && pos + off + size / 2.0 > hi { -off } else { off };
             let (handle, xbtn) = if g.vertical {
-                (Rect::from_center_size(pos2(pos, strip.center().y), vec2(12.0, RULER)), Rect::from_center_size(pos2(pos + 15.0, strip.center().y), vec2(15.0, 15.0)))
+                (Rect::from_center_size(pos2(pos, strip.center().y), vec2(reach * 2.0, wide)), Rect::from_center_size(pos2(pos + off, strip.center().y), vec2(size, size)))
             } else {
-                (Rect::from_center_size(pos2(strip.center().x, pos), vec2(RULER, 12.0)), Rect::from_center_size(pos2(strip.center().x, pos + 15.0), vec2(15.0, 15.0)))
+                (Rect::from_center_size(pos2(strip.center().x, pos), vec2(wide, reach * 2.0)), Rect::from_center_size(pos2(strip.center().x, pos + off), vec2(size, size)))
             };
             let selected = app.guide_sel == Some((pg, i));
             let dragging = app.guide_drag.is_some_and(|d| d.page == pg && d.index == i);
-            let near = hover.is_some_and(|p| handle.union(xbtn).expand(3.0).contains(p));
+            let near = !touch && hover.is_some_and(|p| handle.union(xbtn).expand(3.0).contains(p));
             let hr = ui.interact(handle, ui.scope_id().with(("guide", pg, i)), Sense::click_and_drag());
             if hr.hovered() && !dragging {
                 app.hint = format!("Guideline at {}. Drag along the ruler to move it; drag it off the ruler or click × to remove it.", inches_label(g.at));
@@ -1926,6 +1944,7 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
                 app.guide_sel = Some((pg, i));
                 app.selected.clear();
             }
+            if !touch {
             hr.context_menu(|ui| {
                 if ui.button("Remove This Guideline").clicked() {
                     remove = Some(i);
@@ -1936,20 +1955,23 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
                     ui.close();
                 }
             });
+            }
             // The marker: a small tab pointing at the page.
             let fill = if selected || dragging { GUIDE } else { GUIDE.gamma_multiply(0.8) };
+            let (m, tip) = if touch { (9.0, 12.0) } else { (5.0, 7.0) };
             let pts = if g.vertical {
-                vec![pos2(pos - 5.0, strip.top() + 3.0), pos2(pos + 5.0, strip.top() + 3.0), pos2(pos + 5.0, strip.bottom() - 7.0), pos2(pos, strip.bottom() - 1.0), pos2(pos - 5.0, strip.bottom() - 7.0)]
+                vec![pos2(pos - m, strip.top() + 3.0), pos2(pos + m, strip.top() + 3.0), pos2(pos + m, strip.bottom() - tip), pos2(pos, strip.bottom() - 1.0), pos2(pos - m, strip.bottom() - tip)]
             } else {
-                vec![pos2(strip.left() + 3.0, pos - 5.0), pos2(strip.right() - 7.0, pos - 5.0), pos2(strip.right() - 1.0, pos), pos2(strip.right() - 7.0, pos + 5.0), pos2(strip.left() + 3.0, pos + 5.0)]
+                vec![pos2(strip.left() + 3.0, pos - m), pos2(strip.right() - tip, pos - m), pos2(strip.right() - 1.0, pos), pos2(strip.right() - tip, pos + m), pos2(strip.left() + 3.0, pos + m)]
             };
             painter.add(egui::Shape::convex_polygon(pts, fill, Stroke::new(if selected { 1.6 } else { 1.0 }, Color32::WHITE)));
             if (selected || near) && !dragging {
                 let xr = ui.interact(xbtn, ui.scope_id().with(("guide-x", pg, i)), Sense::click());
                 let hot = xr.hovered();
                 let c = xbtn.center();
-                painter.circle(c, 7.0, if hot { Color32::from_rgb(214, 64, 80) } else { pal.ruler_text.gamma_multiply(0.75) }, Stroke::new(1.0, Color32::WHITE));
-                let d = 2.8;
+                crate::widgets::named(&xr, egui::WidgetType::Button, None, "Remove this guideline");
+                painter.circle(c, if touch { 12.0 } else { 7.0 }, if hot { Color32::from_rgb(214, 64, 80) } else { pal.ruler_text.gamma_multiply(0.75) }, Stroke::new(1.0, Color32::WHITE));
+                let d = if touch { 4.5 } else { 2.8 };
                 let x = Stroke::new(1.6, Color32::WHITE);
                 painter.line_segment([c + vec2(-d, -d), c + vec2(d, d)], x);
                 painter.line_segment([c + vec2(-d, d), c + vec2(d, -d)], x);
@@ -1980,7 +2002,9 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
         let vertical = app.doc.panels[gd.page].guides[gd.index].vertical;
         if let Some(p) = pos {
             let away = if vertical { p.y - top.bottom() } else { p.x - left.right() };
-            gd.removing = away > 40.0;
+            // A finger covers the marker, so it's pulled onto the page to see
+            // the line; there the × removes it instead.
+            gd.removing = !touch && away > 40.0;
             if !gd.removing {
                 app.doc.panels[gd.page].guides[gd.index].at = along(vertical, p);
             }
@@ -1988,7 +2012,9 @@ fn guide_rulers(ui: &mut egui::Ui, app: &mut App, full: Rect, view: &View, pal: 
             let text = if gd.removing { "Let go to remove".to_string() } else { inches_label(at) };
             let tip = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("guide-tip")));
             let galley = tip.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
-            let r = Rect::from_min_size(p + vec2(14.0, 14.0), galley.size() + vec2(12.0, 6.0));
+            let size = galley.size() + vec2(12.0, 6.0);
+            // beside the finger, not under it
+            let r = if touch { Rect::from_min_size(pos2(if p.x + 44.0 + size.x > full.right() { p.x - 44.0 - size.x } else { p.x + 44.0 }, (p.y - size.y / 2.0).max(full.top() + 4.0)), size) } else { Rect::from_min_size(p + vec2(14.0, 14.0), size) };
             tip.rect_filled(r, 5.0, if gd.removing { Color32::from_rgb(196, 56, 72) } else { Color32::from_rgb(30, 110, 150) });
             tip.galley(r.min + vec2(6.0, 3.0), galley, Color32::WHITE);
             ctx.set_cursor_icon(if gd.removing {

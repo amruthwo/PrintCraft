@@ -324,6 +324,7 @@ impl App {
             settings.show_guides = true;
             settings.modern = std::env::var("PRINTCRAFT_LAYOUT").is_ok_and(|v| v == "modern");
             settings.touch = std::env::var("PRINTCRAFT_LAYOUT").is_ok_and(|v| v == "touch");
+            settings.touch_rulers = std::env::var("PRINTCRAFT_RULERS").is_ok();
         }
         theme::set_accent(settings.accent);
         theme::apply(ctx, settings.look);
@@ -426,6 +427,11 @@ impl App {
                 let name = ["Family Reunion Invitation 2027.printcraft", "Card.printcraft", "Bake Sale.printcraft"][k % 3];
                 let doc = app.doc.clone();
                 app.open_tab(doc, Some(name.into()), false);
+            }
+            // PRINTCRAFT_RULERS=1: rulers in the touch layout, with guidelines.
+            if app.settings.touch_rulers {
+                app.page_mut().guides = vec![crate::model::Guide { vertical: true, at: 2.0 }, crate::model::Guide { vertical: false, at: 8.0 }];
+                app.guide_sel = Some((0, 0));
             }
             // For checking a window's look: PRINTCRAFT_OPEN=google.
             if std::env::var("PRINTCRAFT_OPEN").is_ok_and(|v| v == "google") {
@@ -1351,7 +1357,15 @@ impl App {
             Act::Fit => self.fit_pending = true,
             Act::Zoom(z) => self.zoom = z,
             Act::ToggleRulers => {
-                self.settings.show_rulers = !self.settings.show_rulers;
+                if self.phone {
+                    self.settings.touch_rulers = !self.settings.touch_rulers;
+                    self.fit_pending = true;
+                    if self.settings.touch_rulers {
+                        self.notify("Tap a ruler to add a guideline, then slide it where you want it.", ctx);
+                    }
+                } else {
+                    self.settings.show_rulers = !self.settings.show_rulers;
+                }
                 self.settings.save();
             }
             Act::Panel(i) => {

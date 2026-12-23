@@ -1068,6 +1068,58 @@ fn sweep_touch_on_a_computer() {
     assert!(!h.shell.app.phone && !h.shell.app.settings.touch);
 }
 
+/// Rulers in the touch layout: off at first; then a tap on one adds a
+/// guideline, a finger slides it (onto the page too), and its × removes it.
+#[test]
+#[ignore]
+fn sweep_touch_rulers() {
+    use egui::TouchPhase::{End, Move, Start};
+    let _lock = sandbox();
+    for screen in [vec2(390.0, 844.0), vec2(844.0, 390.0), vec2(1280.0, 800.0)] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        crate::phone::TOUCH.store(true, std::sync::atomic::Ordering::Relaxed);
+        h.shell.app.settings.touch_rulers = false;
+        h.screen = screen;
+        h.reset(None);
+        let ctx = h.ctx.clone();
+        let zoom = h.shell.app.zoom;
+        h.shell.app.run(Act::ToggleRulers, &ctx);
+        h.shell.app.page_mut().guides.clear(); // the sample has two
+        h.shell.app.toast = None;
+        h.frames(4);
+        assert!(h.shell.app.zoom < zoom, "{screen}: the page makes room for them");
+        h.shell.app.undo.clear();
+        let guides = |h: &Harness| h.shell.app.page().guides.iter().map(|g| (g.vertical, g.at)).collect::<Vec<_>>();
+        // The rulers are just below the top bar.
+        let (_, page, _, _): (f32, Pos2, usize, usize) = h.ctx.data(|d| d.get_temp(egui::Id::new("canvas-memo"))).unwrap();
+        let bar = if screen.x > screen.y { 46.0 } else { 52.0 };
+        let on = pos2(page.x + 90.0, bar + 18.0);
+        let tap = |h: &mut Harness, p: Pos2| {
+            touch(h, Start, &[(0, p)]);
+            touch(h, End, &[(0, p)]);
+            h.frames(3);
+        };
+        tap(&mut h, on);
+        assert_eq!(guides(&h).len(), 1, "{screen}: a tap adds one");
+        let (vertical, at) = guides(&h)[0];
+        assert!(vertical);
+        // A finger lands near it, slides, and strays onto the page.
+        touch(&mut h, Start, &[(0, on + vec2(14.0, 0.0))]);
+        for k in 1..=10 {
+            touch(&mut h, Move, &[(0, on + vec2(14.0 + 6.0 * k as f32, 12.0 * k as f32))]);
+        }
+        touch(&mut h, End, &[(0, on + vec2(74.0, 120.0))]);
+        h.frames(3);
+        assert_eq!(guides(&h).len(), 1, "{screen}: pulled onto the page it stays");
+        assert!(guides(&h)[0].1 > at + 0.3, "{screen}: it moved");
+        assert_eq!(h.shell.app.undo.len(), 2, "{screen}: adding and moving are a step each");
+        let x = h.targets.iter().find(|t| t.label == "Remove this guideline").unwrap_or_else(|| panic!("{screen}: no x")).rect;
+        assert!(x.width() >= 32.0 && Rect::from_min_size(Pos2::ZERO, screen).contains_rect(x));
+        tap(&mut h, x.center());
+        assert!(guides(&h).is_empty(), "{screen}: the x removes it");
+    }
+}
+
 /// On a phone the border goes on the page as it's chosen: one border, changed
 /// by each tap, with an undo step for each.
 #[test]
