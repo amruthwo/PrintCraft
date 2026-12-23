@@ -207,7 +207,7 @@ pub fn drawer_body(ui: &mut egui::Ui, app: &mut App, k: usize) -> Option<Act> {
             out = Some(a);
         }
     };
-    egui::ScrollArea::vertical().show(ui, |ui| match k {
+    let list = egui::ScrollArea::vertical().show(ui, |ui| match k {
         0 => {
             t(ui, "New design", "Card, sign, banner, label and more", Act::NewProject);
             t(ui, "New tab", "Another project side by side", Act::NewTab);
@@ -291,6 +291,7 @@ pub fn drawer_body(ui: &mut egui::Ui, app: &mut App, k: usize) -> Option<Act> {
             t(ui, "Save as picture", "PNG or JPEG", Act::ExportPicture);
         }
     });
+    crate::phone::scrolled(ui, &list);
     if shape_pick.is_some() {
         out = shape_pick;
     }

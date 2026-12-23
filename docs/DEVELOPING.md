@@ -156,7 +156,7 @@ app without a window (`src/sweep.rs`, a few minutes):
 - **the phone's tools** (`phone_tools.rs`), upright and sideways: every tool for every kind of item
   fits, overlaps nothing and closes.
 - **touch**: on the phone layout, tap, drag, lasso, pinch, two-finger move,
-  the ring (`ring.rs`), and typing
+  the ring (`ring.rs`), swiping menus away, and typing
   with the on-screen keyboard up.
 - **Online Fonts** (`sweep_online_fonts`, needs the internet): the whole
   list scrolls, and previews load at its end and in a search.

@@ -313,6 +313,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                 });
             });
             if let Some((o, is_text)) = pick {
+                // one is all most people came for
+                open = false;
                 if is_text {
                     app.checkpoint();
                     let ids = app.selected.clone();

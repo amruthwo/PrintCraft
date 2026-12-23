@@ -158,6 +158,89 @@ pub fn bottom_bar(ui: &mut egui::Ui, app: &mut App) {
     });
 }
 
+/// Swiping a menu away: down, or to the left when it's beside the page.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swipe {
+    /// Where the finger landed, until it's clear what it's doing.
+    from: Option<egui::Pos2>,
+    on: bool,
+    /// How far the menu has been pushed, and how fast it's going.
+    by: f32,
+    speed: f32,
+    leaving: bool,
+}
+
+/// Remember how a menu's list is scrolled, for `swipe`.
+pub fn scrolled<R>(ui: &egui::Ui, list: &egui::scroll_area::ScrollAreaOutput<R>) {
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("phone-list"), (list.id.with("area"), list.state.offset().y)));
+}
+
+/// Lets a menu be swiped away. `place` is where it rests. Returns how far to
+/// draw it from there, and whether it's gone. A swipe down that starts on a
+/// list scrolls it first, and only moves the menu once it's at the top;
+/// sliders and the color square keep their drags to themselves.
+pub fn swipe(ctx: &egui::Context, name: &str, layer: egui::LayerId, place: egui::Rect) -> (f32, bool) {
+    let key = egui::Id::new("phone-swipe");
+    let side = sideways(ctx);
+    let me = egui::Id::new((name, side));
+    let mut s = ctx.data(|d| d.get_temp::<(egui::Id, Swipe)>(key)).filter(|x| x.0 == me).map(|x| x.1).unwrap_or_default();
+    let (pressed, down, now, speed, fingers, dt) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.latest_pos(), i.pointer.velocity(), i.multi_touch().is_some(), i.stable_dt.min(0.05)));
+    let along = |v: egui::Vec2| if side { (-v.x, v.y.abs()) } else { (v.y, v.x.abs()) };
+    let whole = if side { place.width() } else { place.height() };
+    if pressed && !s.on && !s.leaving {
+        s.from = now.filter(|p| place.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l == layer));
+    }
+    if !down || fingers {
+        if s.on {
+            s.leaving = !fingers && (s.by > (whole * 0.3).min(90.0) || (s.by > 24.0 && s.speed > 300.0));
+        }
+        (s.from, s.on) = (None, false);
+    } else if let (Some(from), Some(p)) = (s.from, now) {
+        let (far, across) = along(p - from);
+        if s.on {
+            s.by = (far - 10.0).clamp(0.0, whole);
+            s.speed = along(speed).0;
+        } else if (p - from).length() > 10.0 {
+            // Decided once: this swipe, or something else.
+            let list: Option<(egui::Id, f32)> = ctx.data(|d| d.get_temp(egui::Id::new("phone-list")));
+            let free = match ctx.dragged_id() {
+                None => true,
+                Some(d) => list.is_some_and(|(id, at)| id == d && (side || at <= 0.5)),
+            };
+            if free && far > 0.0 && far > across * 1.3 {
+                s.on = true;
+                ctx.stop_dragging();
+            } else {
+                s.from = None;
+            }
+        }
+    }
+    if s.leaving {
+        s.by += dt * 2600.0;
+    } else if !s.on && s.by > 0.0 {
+        // not far enough: back it goes
+        s.by = if s.by < 1.0 { 0.0 } else { s.by * (-dt * 18.0).exp() };
+    }
+    let gone = s.leaving && s.by >= whole;
+    if s.by > 0.0 {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| {
+        if gone {
+            d.remove::<(egui::Id, Swipe)>(key);
+        } else {
+            d.insert_temp(key, (me, s));
+        }
+    });
+    (s.by, gone)
+}
+
+/// The small bar on a menu's edge that says it can be swiped away.
+pub fn grip(ui: &egui::Ui, place: egui::Rect) {
+    let (at, size) = if sideways(ui.ctx()) { (place.right_center() - vec2(7.0, 0.0), vec2(4.0, 36.0)) } else { (place.center_top() + vec2(0.0, 7.0), vec2(36.0, 4.0)) };
+    ui.painter().rect_filled(egui::Rect::from_center_size(at, size), 2.0, ui.visuals().weak_text_color().gamma_multiply(0.5));
+}
+
 /// The open sheet, over the page and next to the buttons (`bar` is where
 /// they are). A tap outside puts it away.
 pub fn sheet(ctx: &egui::Context, app: &mut App, bar: egui::Rect) -> Option<Act> {
@@ -179,13 +262,20 @@ pub fn sheet(ctx: &egui::Context, app: &mut App, bar: egui::Rect) -> Option<Act>
     } else {
         above.with_min_y(above.bottom() - (above.height() * 0.62).max(above.height().min(260.0)))
     };
-    let area = egui::Area::new(egui::Id::new("phone-sheet")).order(egui::Order::Middle).fixed_pos(place.min).show(ctx, |ui| {
+    let id = egui::Id::new("phone-sheet");
+    let name = BUTTONS.iter().find(|b| b.0 == sheet).map_or("", |b| b.1);
+    let (by, gone) = swipe(ctx, name, egui::LayerId::new(egui::Order::Middle, id), place);
+    close |= gone;
+    let place = place.translate(if side { vec2(-by, 0.0) } else { vec2(0.0, by) });
+    let area = egui::Area::new(id).order(egui::Order::Middle).fixed_pos(place.min).constrain(false).show(ctx, |ui| {
+        // it goes behind the buttons, not over them
+        ui.set_clip_rect(above);
         let corner = if side { egui::CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 } } else { egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 } };
         egui::Frame::new().fill(pal.panel).corner_radius(corner).stroke(Stroke::new(1.0, theme::tones(app.settings.look).line)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_width(place.width() - 30.0);
             ui.set_height(place.height() - 22.0);
+            grip(ui, place);
             ui.horizontal(|ui| {
-                let name = BUTTONS.iter().find(|b| b.0 == sheet).map_or("", |b| b.1);
                 ui.label(RichText::new(name).size(20.0).bold());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| close |= big_button(ui, Icon::Close, "Close", true));
             });
@@ -247,7 +337,7 @@ fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     };
     let find = words.trim().to_lowercase();
     if !find.is_empty() {
-        egui::ScrollArea::vertical().id_salt("phone-find").auto_shrink([false, false]).show(ui, |ui| {
+        let list = egui::ScrollArea::vertical().id_salt("phone-find").auto_shrink([false, false]).show(ui, |ui| {
             let mut any = false;
             for (k, s) in subjects.iter().enumerate() {
                 for (label, act, tip) in &s.tools {
@@ -264,17 +354,19 @@ fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 crate::widgets::hint(ui, "No tool has those words. Try another, like \u{201c}shadow\u{201d} or \u{201c}envelope\u{201d}.");
             }
         });
+        scrolled(ui, &list);
         return out;
     }
     let open: Option<usize> = ui.ctx().data(|d| d.get_temp(key));
     let Some((k, s)) = open.and_then(|k| Some((k, subjects.get(k)?))) else {
-        egui::ScrollArea::vertical().id_salt("phone-subjects").auto_shrink([false, false]).show(ui, |ui| {
+        let list = egui::ScrollArea::vertical().id_salt("phone-subjects").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             let list: Vec<_> = subjects.iter().map(|s| (Some(s.icon), s.title, true, false)).collect();
             if let Some(k) = crate::phone_tools::cells(ui, app, 3, &list) {
                 ui.ctx().data_mut(|d| d.insert_temp(key, k));
             }
         });
+        scrolled(ui, &list);
         return None;
     };
     ui.horizontal(|ui| {
@@ -283,19 +375,20 @@ fn more(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         }
         ui.label(RichText::new(s.title).size(17.0).bold());
     });
-    egui::ScrollArea::vertical().id_salt(("phone-subject", k)).auto_shrink([false, false]).show(ui, |ui| {
+    let list = egui::ScrollArea::vertical().id_salt(("phone-subject", k)).auto_shrink([false, false]).show(ui, |ui| {
         for (label, act, tip) in &s.tools {
             if line(ui, app, k, label, tip, act) {
                 out = Some(act.clone());
             }
         }
     });
+    scrolled(ui, &list);
     out
 }
 
 fn add_things(ui: &mut egui::Ui) -> Option<Act> {
     let mut out = None;
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    let list = egui::ScrollArea::vertical().show(ui, |ui| {
         for (icon, label, sub, act) in [
             (Icon::TextBox, "Text box", "Words you can type", Act::TextBox),
             (Icon::Letter, "Headline", "Big decorative title", Act::Headline),
@@ -314,5 +407,6 @@ fn add_things(ui: &mut egui::Ui) -> Option<Act> {
             }
         }
     });
+    scrolled(ui, &list);
     out
 }

@@ -48,7 +48,7 @@ impl Tool {
         match self {
             Tool::Font => 330.0,
             Tool::Size => 214.0,
-            Tool::Color => 440.0,
+            Tool::Color => 456.0,
             Tool::Align => 196.0,
             Tool::Line => 380.0,
             Tool::Fade => 170.0,
@@ -210,7 +210,11 @@ pub fn inks(app: &App) -> Vec<Ink> {
 /// How tall the open panel is: what it wants, but never more than leaves
 /// the page half of `room`.
 pub fn panel_height(tool: Tool, room: f32) -> f32 {
-    let most = if matches!(tool, Tool::More | Tool::Color) { 0.58 } else { 0.52 };
+    let most = match tool {
+        Tool::Color => 0.62,
+        Tool::More => 0.58,
+        _ => 0.52,
+    };
     tool.height().min(room * most).max(120.0)
 }
 
@@ -226,7 +230,7 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App, tool: Tool) -> Option<Act> {
     if tool == Tool::Font {
         fonts(ui, app, &mut out);
     } else {
-        egui::ScrollArea::vertical().id_salt(("phone-tool", tool.name())).auto_shrink([false, false]).show(ui, |ui| {
+        let list = egui::ScrollArea::vertical().id_salt(("phone-tool", tool.name())).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             match tool {
                 Tool::Size => size(ui, app),
@@ -241,6 +245,7 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App, tool: Tool) -> Option<Act> {
                 Tool::Font => {}
             }
         });
+        crate::phone::scrolled(ui, &list);
     }
     // Moving, turning and lining up are often done a few times over; the
     // rest is done once, or opens a window.
@@ -327,7 +332,7 @@ fn fonts(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     }
     ui.ctx().data_mut(|d| d.insert_temp(opened, frame));
     let mut budget = 4;
-    area.show_rows(ui, row_h, families.len(), |ui, rows| {
+    let list = area.show_rows(ui, row_h, families.len(), |ui, rows| {
         for k in rows {
             let f = &families[k];
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
@@ -346,6 +351,7 @@ fn fonts(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
             }
         }
     });
+    crate::phone::scrolled(ui, &list);
     if budget == 0 || app.fonts.scanning() {
         ui.ctx().request_repaint();
     }
@@ -434,7 +440,7 @@ fn color(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) -> bool {
         None => {}
     }
     let blend = app.enabled(&Act::Gradient) && app.editing.is_none();
-    let last = [(None, "Pick from the page", true, false), (None, "Gradient...", true, false)];
+    let last = [(Some(Icon::Eyedropper), "Pick from the page", true, false), (Some(Icon::Gradient), "Gradient...", true, false)];
     match cells(ui, app, 2, &last[..if blend { 2 } else { 1 }]) {
         Some(0) => {
             app.eyedropper = Some(ink as u8);

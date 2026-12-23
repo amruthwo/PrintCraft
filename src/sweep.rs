@@ -636,6 +636,64 @@ fn sweep_touch() {
     h.frames(3);
     assert!(h.shell.app.ring.is_none() && h.shell.app.doc == before);
     h.time += 1.0;
+    // Swiping menus away: down, or left when held sideways.
+    for (screen, away, other) in [(vec2(390.0, 844.0), vec2(0.0, 1.0), vec2(0.0, -1.0)), (vec2(844.0, 390.0), vec2(-1.0, 0.0), vec2(1.0, 0.0))] {
+        h.screen = screen;
+        // Slides a finger from `p` by `d` in steps, and lets go.
+        let slide = |h: &mut Harness, p: Pos2, d: egui::Vec2| {
+            touch(h, Start, &[(0, p)]);
+            for k in 1..=8 {
+                touch(h, Move, &[(0, p + d * k as f32 / 8.0)]);
+            }
+            touch(h, End, &[(0, p + d)]);
+            h.frames(60);
+            h.time += 1.0;
+        };
+        // A sheet, by its title and from a tile in its list.
+        for from in [vec2(60.0, 25.0), vec2(120.0, 110.0)] {
+            h.reset(None);
+            h.shell.app.sheet = Some(crate::phone::Sheet::Add);
+            h.frames(3);
+            let corner = h.ctx.memory(|m| m.area_rect(egui::Id::new("phone-sheet"))).unwrap().min;
+            let start = corner + if away.x < 0.0 { from + vec2(150.0, 0.0) } else { from };
+            slide(&mut h, start, other * 60.0);
+            slide(&mut h, start, away * 30.0);
+            assert!(h.shell.app.sheet.is_some(), "{screen}: a small slide leaves it");
+            assert_eq!(h.ctx.memory(|m| m.area_rect(egui::Id::new("phone-sheet"))).unwrap().min, corner, "{screen}: back in place");
+            if away.y > 0.0 {
+                // scroll down, and a swipe back only scrolls up
+                slide(&mut h, start + vec2(0.0, 250.0), vec2(0.0, -200.0));
+                slide(&mut h, start + vec2(0.0, 120.0), vec2(0.0, 220.0));
+                assert!(h.shell.app.sheet.is_some(), "a scrolled list scrolls");
+            }
+            slide(&mut h, start, away * 110.0);
+            assert!(h.shell.app.sheet.is_none() && h.shell.app.dialogs.is_empty(), "{screen}: swiped away");
+        }
+        // A tool's panel; mixing a color in the square doesn't move it.
+        h.reset(Some(text.id));
+        h.shell.app.tool = Some(crate::phone_tools::Tool::Color);
+        h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("color-chooser-tab"), 1usize));
+        h.frames(4);
+        let title = h.texts.iter().filter(|t| t.0 == "Color").map(|t| t.1).min_by(|a, b| b.height().total_cmp(&a.height())).unwrap().center();
+        let tab = h.targets.iter().find(|t| t.label == "Custom").expect("Custom").rect;
+        let was = h.shell.app.shown_look().unwrap().color;
+        slide(&mut h, tab.center() + vec2(60.0, 60.0), away * 130.0);
+        assert!(h.shell.app.tool.is_some() && h.shell.app.shown_look().unwrap().color != was, "{screen}: the color square");
+        slide(&mut h, title + vec2(150.0, 0.0), away * 260.0);
+        assert!(h.shell.app.tool.is_none(), "{screen}: the panel, swiped away");
+        h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("color-chooser-tab"), 0usize));
+    }
+    h.screen = vec2(390.0, 844.0);
+    h.reset(None);
+    // Picking a shape puts its window away.
+    let ctx = h.ctx.clone();
+    h.shell.app.run(Act::MoreShapes, &ctx);
+    h.frames(4);
+    let count = h.shell.app.page().items.len();
+    let first = crate::model::Outline::ALL[0].label();
+    let star = h.texts.iter().find(|t| t.0 == first).unwrap_or_else(|| panic!("no {first} in {:?}", h.texts)).1.center();
+    tap(&mut h, star - vec2(0.0, 30.0));
+    assert!(h.shell.app.dialogs.is_empty() && h.shell.app.page().items.len() == count + 1, "one shape, window gone");
     // Typing: readable, above the keyboard, and back to how it was after.
     h.reset(Some(text.id));
     let before = view(&h);

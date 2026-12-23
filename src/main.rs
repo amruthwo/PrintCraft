@@ -727,9 +727,23 @@ impl Shell {
                 buttons_at = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| acts.extend(buttons(ui, app))).response.rect;
             }
             if let Some(tool) = app.tool {
-                let panel = if side { egui::Panel::left("phone-tool-side").exact_size(phone::side_width(&ctx)) } else { egui::Panel::bottom("phone-tool").exact_size(phone_tools::panel_height(tool, room)) };
-                panel.resizable(false).frame(bar((14, 8))).show(ui, |ui| {
-                    acts.extend(phone_tools::panel(ui, app, tool));
+                let free = ui.available_rect_before_wrap();
+                let place = if side { free.with_max_x(free.left() + phone::side_width(&ctx)) } else { free.with_min_y(free.bottom() - phone_tools::panel_height(tool, room)) };
+                let (by, gone) = phone::swipe(&ctx, tool.name(), ui.layer_id(), place);
+                if gone {
+                    app.tool = None;
+                }
+                // Swiped, it gets smaller while what's in it slides along whole.
+                let left = |whole: f32| (whole - by).max(1.0);
+                let panel = if side { egui::Panel::left("phone-tool-side").exact_size(left(place.width())) } else { egui::Panel::bottom("phone-tool").exact_size(left(place.height())) };
+                panel.resizable(false).frame(bar((0, 0))).show(ui, |ui| {
+                    let seen = ui.max_rect();
+                    let whole = place.translate(if side { egui::vec2(-by, 0.0) } else { egui::vec2(0.0, by) });
+                    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(whole.shrink2(egui::vec2(14.0, 8.0))));
+                    inside.set_clip_rect(seen);
+                    phone::grip(&inside, whole);
+                    acts.extend(phone_tools::panel(&mut inside, app, tool));
+                    ui.allocate_rect(seen, egui::Sense::hover());
                 });
             }
         } else if app.settings.modern {
