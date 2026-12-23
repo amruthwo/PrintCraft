@@ -6,7 +6,8 @@
 
 A friendly home-publishing app: make greeting cards, signs, banners, labels, certificates, envelopes and more,
 then print them at home. It has a classic, easy-to-learn layout, with a tool panel on the left, rulers, and the page
-in the middle. It runs on Windows, macOS and Linux, and in the browser.
+in the middle, and a Touch layout made for fingers. It runs on Windows, macOS and Linux, and in the browser on
+computers, tablets and phones.
 
 ![PrintCraft's main window: menus and toolbars at the top, the tool panel on the left, and a bake-sale poster on the page](docs/screenshot.png)
 
@@ -65,7 +66,9 @@ never come. If PrintCraft is close to what you need, fork it and make it your ow
 * **Opens older projects**: reads older `.sig`-style project files (`.sig`, `.car`, `.hcr`, `.ban`, `.lbl` and
   more). The paper size, words, pictures and fonts come across; see [Opening older projects](#opening-older-projects).
 * **Saves** as a PrintCraft design (`.pcraft`), PDF, PNG, JPEG or BMP.
-* Classic and Modern layouts, light and dark looks (or follow the computer), project tabs, an address book with
+* **Works by touch**: on phones, tablets and touchscreen computers, big buttons change to suit what you tap, menus
+  slide up and swipe away, two fingers zoom and move the page, and holding a finger down opens a ring of quick tools.
+* Classic, Modern and Touch layouts, light and dark looks (or follow the computer), project tabs, an address book with
   birthday reminders, searchable help, and autosave with crash recovery.
 * **Keeps itself up to date**: once a day (or from Help > Check for Updates) PrintCraft looks for a new version
   and offers to download and install the same kind of package you have.
@@ -76,6 +79,15 @@ never come. If PrintCraft is close to what you need, fork it and make it your ow
 <summary>The dark look, with a three-panel greeting card</summary>
 
 ![PrintCraft in its dark look, showing the Front and Inside pages of a birthday card](docs/screenshot-dark.png)
+
+</details>
+
+<details>
+<summary>The Touch layout, on a phone and a bigger touchscreen</summary>
+
+![PrintCraft on a phone: the page with a headline selected and its tools along the bottom, the Add menu, and the ring of quick tools](docs/screenshot-phone.png)
+
+![PrintCraft's Touch layout on a wide screen, with the tools and the color choices down the left side](docs/screenshot-tablet.png)
 
 </details>
 
@@ -91,8 +103,10 @@ Get the latest version from [Releases](https://github.com/amruthwo/PrintCraft/re
 | Web | wasm32 | | runs in the browser, can be installed as an app |
 
 **Try it in your browser:** <https://amruthwo.github.io/PrintCraft/>. You can design, open projects and pictures
-(or drop them on the page), and saving or printing downloads the file. Settings are kept in the browser. Content
-packs, My Art, the Google Images window, online fonts and AI pictures need the desktop app.
+(or drop them on the page), and saving or printing downloads the file. Settings are kept in the browser. On a
+phone or tablet it opens in the Touch layout; use your browser's *Install* or *Add to Home screen* to keep it like an
+app. Google Images opens in another browser tab. Content packs, My Art, online fonts and AI pictures need the
+desktop app.
 
 The installers aren't code-signed. On **Windows**, SmartScreen may say "Windows protected your PC": choose
 *More info → Run anyway*. On **macOS**, right-click the app and choose *Open* the first time.
@@ -110,7 +124,7 @@ the search opens in your web browser instead, and PrintCraft picks up pictures y
    banner, label…), then the size and direction. *Just Start Designing* gives you a blank sign.
 2. **Add things to the page.** Open a group in the tool panel on the left (Pictures, Text Tools, Decorations…)
    and click a tool. New items appear in the middle of the page.
-3. **Arrange them.** Click an item to select it, drag it to move, drag the small squares to resize (hold Shift to
+3. **Arrange them.** Click an item to select it, drag it to move, drag the small circles to resize (hold Shift to
    keep its shape) and drag the round handle to turn it. Right-click anything for more choices. Double-click text to
    change the words; the bar above the page sets font, size, style and alignment.
 4. **Work on the other panels.** A card has Front, Inside and Back pages, shown one under another (or side by
@@ -123,6 +137,18 @@ the search opens in your web browser instead, and PrintCraft picks up pictures y
 
 Press **F1** (or use the search box at the top, Ctrl+K) to find any tool, setting or help topic. Sliders follow
 the mouse wheel or trackpad, and the arrow keys once you've clicked them.
+
+### On a phone or tablet
+
+* **Tap** something to select it, and the buttons change to its tools. Tap an empty spot to get *Add*, *Text*,
+  *Photos*, *Design* and *More* back.
+* **Tap words twice** (or tap *Edit*) to change them.
+* **Hold a finger down** for a ring of quick tools.
+* **Two fingers** zoom and move the page. One finger across an empty spot selects several things.
+* **Tap the project's name** to save, open or switch projects. *More* has every tool, with a search box.
+* **Rulers** are under *More > Settings & Help*. Tap one to add a guideline.
+
+On a touchscreen computer, choose *Touch* under *Settings > Look > Layout*.
 
 ### Keyboard shortcuts
 
@@ -201,8 +227,7 @@ printcraft --screenshot out.png                # picture of the window with a sa
 
 ## Roadmap
 
-A phone layout, more ready-made designs, and exact placement when opening older
-projects. See [docs/ROADMAP.md](docs/ROADMAP.md).
+An Android app, more ready-made designs, and exact placement when opening older projects. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

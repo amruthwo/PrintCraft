@@ -498,6 +498,11 @@ pub enum Face<'a> {
     IconWords(crate::icons::Icon, &'a str),
 }
 
+/// How wide `toggle` is with these words on it.
+pub fn words_width(ui: &egui::Ui, words: &str) -> f32 {
+    ui.fonts_mut(|f| f.layout_no_wrap(words.to_string(), egui::FontId::proportional(15.0), Color32::WHITE).size().x) + 32.0
+}
+
 /// A toggle inside a gray pill group (Bold, alignment...): filled with the
 /// text color and drawn in the panel color when on, as in Gestalt.
 pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Response {
@@ -506,7 +511,7 @@ pub fn toggle(ui: &mut egui::Ui, face: Face<'_>, on: bool, tip: &str) -> Respons
     let enabled = ui.is_enabled();
     let width = match &face {
         Face::Icon(_) | Face::Text(_) => 36.0,
-        Face::Words(w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 32.0,
+        Face::Words(w) => words_width(ui, w),
         Face::IconWords(_, w) => ui.fonts_mut(|f| f.layout_no_wrap(w.to_string(), egui::FontId::proportional(15.0), pal.text).size().x) + 56.0,
     };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());

@@ -2,9 +2,11 @@
 
 ## Done so far
 
-- Classic and Modern layouts, light and dark themes, combined title bar.
+- Classic, Modern and Touch layouts, light and dark themes, combined title bar.
 - Project tabs (rename, duplicate, drag to reorder, close with save
   reminder) and page tabs (Front / Inside / Back or Page 1, 2, ...).
+- A Touch layout for phones, tablets and touchscreens: tools that suit what's
+  selected, a ring of quick tools, menus that swipe away, rulers.
 - 18 project kinds with drawn pictures in the New Project window.
 - Text boxes, text in 28 shapes (lines wrap to the shape, alignment works
   inside it, Fit grows or shrinks words to fill), headlines with 17 effects,
@@ -37,17 +39,17 @@
 
 ## Still to come
 
-- Ready-made designs (templates) and exact placement when opening older
+- More ready-made designs (templates) and exact placement when opening older
   projects (see "Opening older projects" below).
 - Mixed styles inside one text box (one font/size/color per box today),
   bullets and numbering, drop caps, text wrap around pictures, spell check.
 - Freehand drawing, picture frames.
-- A phone layout for the browser version, then an Android app.
+- An Android app, made from the browser version.
 - A mesh gradient with more points than the four corners.
 
 ## Ideas worth adding
 
-- Ready-made designs to start from, searchable (PrintCraft's own templates, still to be made).
+- Searching the ready-made designs.
 - Resize a design to another kind (for example, a sign into a card).
 - Layers list to pick hidden or stacked items.
 - Text effects presets (curve, outline, shadow) in one click — partly done

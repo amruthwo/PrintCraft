@@ -197,7 +197,7 @@ pub fn search_index() -> Vec<(String, Act, &'static str)> {
         ("Table make columns even", Act::Table(Op::EvenColumns), "Table"),
     ];
     v.extend(more.into_iter().map(|(a, b, c)| (a.to_string(), b, c)));
-    for (title, _) in crate::help::TOPICS {
+    for (title, _) in crate::help::topics(false) {
         v.push((title.to_string(), Act::HelpTopics, "Help topic"));
     }
     v
@@ -1094,6 +1094,43 @@ pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
     });
 }
 
+const FIT_WORDS: &str = "Fit text to box";
+/// How wide the first two of `paragraph_group` are.
+const PARAGRAPH: [f32; 2] = [154.0, 116.0];
+
+/// The last buttons of the text bar: 0 lines the words up left to right, 1
+/// top to bottom, 2 makes them fit their box.
+fn paragraph_group(ui: &mut egui::Ui, app: &App, look: &crate::model::TextLook, which: usize) -> Option<Act> {
+    use crate::widgets::{self as w, Face};
+    let mut out = None;
+    w::pill_group(ui, |ui| match which {
+        0 => {
+            for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
+                if w::icon_toggle(ui, icon, look.align == a, tip).clicked() {
+                    out = Some(Act::Align(a));
+                }
+            }
+        }
+        1 => {
+            for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
+                if w::icon_toggle(ui, icon, look.valign == a, tip).clicked() {
+                    out = Some(Act::VAlign(a));
+                }
+            }
+        }
+        _ => {
+            let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
+            if !app.enabled(&Act::FitText) {
+                ui.disable();
+            }
+            if w::toggle(ui, Face::Words(FIT_WORDS), fitting, "Make the words fill the box or shape").clicked() {
+                out = Some(Act::FitText);
+            }
+        }
+    });
+    out
+}
+
 /// Row 2: text style, font, size, bold/italic/underline, alignment.
 pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     use crate::widgets::{self as w, Face};
@@ -1146,30 +1183,24 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                     out = Some(Act::Underline);
                 }
             });
-            w::pill_group(ui, |ui| {
-                for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
-                    if w::icon_toggle(ui, icon, look.align == a, tip).clicked() {
-                        out = Some(Act::Align(a));
+            // What there's no room for goes under a "..." button, last first.
+            let gap = ui.spacing().item_spacing.x;
+            let widths = [PARAGRAPH[0], PARAGRAPH[1], w::words_width(ui, FIT_WORDS) + 4.0];
+            let room = ui.available_width() - 6.0;
+            let fits = |n: usize, more: f32| widths[..n].iter().sum::<f32>() + gap * (n as f32 - 1.0).max(0.0) + more <= room;
+            let shown = if fits(3, 0.0) { 3 } else { (0..3).rev().find(|n| fits(*n, 40.0 + gap)).unwrap_or(0) };
+            for n in 0..shown {
+                out = paragraph_group(ui, app, &look, n).or(out.take());
+            }
+            if shown < 3 {
+                let resp = w::pill_group(ui, |ui| w::icon_toggle(ui, Icon::More, false, "More for text"));
+                egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    for n in shown..3 {
+                        out = paragraph_group(ui, app, &look, n).or(out.take());
                     }
-                }
-            });
-            w::pill_group(ui, |ui| {
-                for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
-                    if w::icon_toggle(ui, icon, look.valign == a, tip).clicked() {
-                        out = Some(Act::VAlign(a));
-                    }
-                }
-            });
-            let fitting = matches!(app.first_selected().map(|i| &i.content), Some(Content::Text { fit: true, .. }));
-            let can_fit = app.enabled(&Act::FitText);
-            w::pill_group(ui, |ui| {
-                if !can_fit {
-                    ui.disable();
-                }
-                if w::toggle(ui, Face::Words("Fit text to box"), fitting, "Make the words fill the box or shape").clicked() {
-                    out = Some(Act::FitText);
-                }
-            });
+                });
+            }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(6.0);

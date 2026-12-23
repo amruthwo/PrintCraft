@@ -94,7 +94,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<A
                 let words: Vec<&str> = q.split_whitespace().collect();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let mut any = false;
-                    for (title, body) in crate::help::TOPICS {
+                    for (title, body) in crate::help::topics(app.phone) {
                         let text = format!("{title} {body}").to_lowercase();
                         if words.iter().all(|w| text.contains(w)) {
                             any = true;

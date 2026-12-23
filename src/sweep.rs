@@ -970,6 +970,40 @@ fn sweep_phone_photo() {
     assert_eq!(photo(&h).0, 1, "one finger paints one touch-up");
 }
 
+/// In a narrow window the text bar's last buttons move under "...", and
+/// every one of them can still be reached.
+#[test]
+#[ignore]
+fn sweep_narrow_text_bar() {
+    let _lock = sandbox();
+    let names = ["Bold (Ctrl+B)", "Align left", "Center", "Align right", "Full justify", "Top", "Middle", "Bottom", "Make the words fill the box or shape"];
+    let mut folded = Vec::new();
+    for width in [720.0, 800.0, 900.0, 960.0, 1024.0, 1100.0, 1280.0, 1500.0] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, false);
+        h.screen = vec2(width, 700.0);
+        let words = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Text").expect("a text box").1;
+        h.reset(Some(words));
+        h.frames(4);
+        let more = h.targets.iter().find(|t| t.label == "More for text").map(|t| t.rect);
+        if let Some(r) = more {
+            assert!(r.right() <= width, "{width}: the button itself runs off at {}", r.right());
+            folded.push(width);
+            h.click(r.center());
+            h.frames(4);
+        }
+        for name in names {
+            let t = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("{width}: no \"{name}\""));
+            assert!(t.rect.left() >= 0.0 && t.rect.right() <= width, "{width}: \"{name}\" runs off: {:?}", t.rect);
+        }
+        let at = h.targets.iter().find(|t| t.label == "Align right").unwrap().rect.center();
+        h.click(at);
+        h.frames(3);
+        assert_eq!(h.shell.app.shown_look().map(|l| l.align), Some(crate::model::Align::Right), "{width}: Align right works");
+    }
+    println!("folded at {folded:?}");
+    assert!(folded.contains(&720.0) && !folded.contains(&1500.0));
+}
+
 /// However many projects are open, the tabs and the saved note keep clear of
 /// each other; a phone lists the projects under the name.
 #[test]
