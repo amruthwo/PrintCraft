@@ -6,8 +6,8 @@
 
 A friendly home-publishing app: make greeting cards, signs, banners, labels, certificates, envelopes and more,
 then print them at home. It has a classic, easy-to-learn layout, with a tool panel on the left, rulers, and the page
-in the middle, and a Touch layout made for fingers. It runs on Windows, macOS and Linux, and in the browser on
-computers, tablets and phones.
+in the middle, and a Touch layout made for fingers. It runs on Windows, macOS, Linux and Android, and in
+the browser on computers, tablets and phones.
 
 ![PrintCraft's main window: menus and toolbars at the top, the tool panel on the left, and a bake-sale poster on the page](docs/screenshot.png)
 
@@ -100,6 +100,7 @@ Get the latest version from [Releases](https://github.com/amruthwo/PrintCraft/re
 | Windows | ✓ | ✓ | .msi installer (x86_64), setup .exe, portable .zip |
 | macOS | ✓ | ✓ | one universal .dmg and zipped .app (Apple Silicon and Intel) |
 | Linux | ✓ | ✓ | .deb, .rpm, .flatpak, .AppImage, portable .tar.gz |
+| Android | ✓ | ✓ | one .apk for phones and tablets (Android 8 or newer) |
 | Web | wasm32 | | runs in the browser, can be installed as an app |
 
 **Try it in your browser:** <https://amruthwo.github.io/PrintCraft/>. You can design, open projects and pictures
@@ -107,6 +108,16 @@ Get the latest version from [Releases](https://github.com/amruthwo/PrintCraft/re
 phone or tablet it opens in the Touch layout; use your browser's *Install* or *Add to Home screen* to keep it like an
 app. Google Images opens in another browser tab. Online fonts you add are remembered in
 that browser and work offline. Content packs, My Art and AI pictures need the desktop app.
+
+**On Android**, download the `.apk` on your phone or tablet and open it. Android asks once to allow installing apps
+from your browser or file app. It has everything the browser version has, works offline, and also:
+
+* saves and opens files wherever you choose, and *Save* writes to the same file again
+* prints with Android's own print window
+* takes pictures shared from other apps: choose *Share*, then *PrintCraft*
+* keeps a copy of unsaved work, and offers it back next time
+
+To update it, install a newer `.apk` over it.
 
 The installers aren't code-signed. On **Windows**, SmartScreen may say "Windows protected your PC": choose
 *More info → Run anyway*. On **macOS**, right-click the app and choose *Open* the first time.
@@ -194,7 +205,7 @@ very welcome.
 * Settings, downloaded fonts and safety copies live in PrintCraft's own data folder
   (`%APPDATA%\PrintCraft\PrintCraft` on Windows, `~/Library/Application Support/org.PrintCraft.PrintCraft` on
   macOS, `~/.config/printcraft` and `~/.local/share/printcraft` on Linux; in the browser version, the browser's
-  storage for the site).
+  storage for the site; on Android, the app's own storage).
 * PrintCraft only goes online when you use an online feature (Google Images, online fonts, AI pictures); when a
   design needs a font you don't have, it asks before looking for it online. An AI key you enter stays on your computer and is only sent to the service you chose.
 
@@ -210,7 +221,8 @@ Linux needs the window and web-engine development packages first (Fedora:
 `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev`).
 
 The browser version: `rustup target add wasm32-unknown-unknown`, `cargo install trunk`, then
-`trunk serve web/index.html`.
+`trunk serve web/index.html`. The Android app is the browser version in a small app of its own: `android/build.sh`
+(needs the Android SDK and Java 17 or newer).
 
 Every platform is built by `.github/workflows/release.yml` when a `v*` tag is pushed, and the web version is
 published to GitHub Pages by `.github/workflows/pages.yml`. See [docs/DEVELOPING.md](docs/DEVELOPING.md) for how
@@ -227,7 +239,7 @@ printcraft --screenshot out.png                # picture of the window with a sa
 
 ## Roadmap
 
-An Android app, more ready-made designs, and exact placement when opening older projects. See [docs/ROADMAP.md](docs/ROADMAP.md).
+More ready-made designs, and exact placement when opening older projects. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

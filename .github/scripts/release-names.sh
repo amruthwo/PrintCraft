@@ -2,7 +2,8 @@
 # Gives every release file one naming scheme, whatever tool built it:
 #   printcraft-<version>-<os>-<processor>[-<kind>].<ext>
 # e.g. printcraft-0.1.0-linux-x86_64.rpm, printcraft-0.1.0-windows-arm64-setup.exe,
-#      printcraft-0.1.0-macos-universal.dmg, printcraft-0.1.0-web.zip
+#      printcraft-0.1.0-macos-universal.dmg, printcraft-0.1.0-web.zip,
+#      printcraft-0.3.1-android.apk
 # Processors are spelled x86_64 and arm64.
 #
 # Usage: release-names.sh <folder> <version>   (renames the files in <folder> and its subfolders, in place)
@@ -37,6 +38,7 @@ while IFS= read -r -d '' f; do
     *.dmg) new="macos-universal.dmg"; needs_arch=0 ;;
     *.app.zip) new="macos-universal.app.zip"; needs_arch=0 ;;
     *web*.zip) new="web.zip"; needs_arch=0 ;;
+    *android*.apk) new="android.apk"; needs_arch=0 ;;
     *) echo "left as is (not a known release file): $b" >&2; continue ;;
   esac
   if [ "$needs_arch" = 1 ] && [ -z "$a" ]; then

@@ -7,6 +7,8 @@
   reminder) and page tabs (Front / Inside / Back or Page 1, 2, ...).
 - A Touch layout for phones, tablets and touchscreens: tools that suit what's
   selected, a ring of quick tools, menus that swipe away, rulers.
+- An Android app made from the browser version, with Android's own file,
+  print and share windows.
 - 18 project kinds with drawn pictures in the New Project window.
 - Text boxes, text in 28 shapes (lines wrap to the shape, alignment works
   inside it, Fit grows or shrinks words to fill), headlines with 17 effects,
@@ -44,7 +46,6 @@
 - Mixed styles inside one text box (one font/size/color per box today),
   bullets and numbering, drop caps, text wrap around pictures, spell check.
 - Freehand drawing, picture frames.
-- An Android app, made from the browser version.
 - A mesh gradient with more points than the four corners.
 
 ## Ideas worth adding

@@ -212,9 +212,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: web, path: dist/printcraft-web.zip }
 
+  # The Android app (android/), signed with PrintCraft's own key. The key is in
+  # the repository's secrets; android/build.sh leaves the app unsigned without it.
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - run: cargo install trunk --locked
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.PRINTCRAFT_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.PRINTCRAFT_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/printcraft-release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=printcraft\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/printcraft-release.jks" "$PASSWORD" "$PASSWORD" > android/keystore.properties
+      - run: android/build.sh release
+      # Android refuses updates signed with another key, so never ship one.
+      - name: Signed with the right key
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$SIGNER" verify --print-certs "$APK" | tee certs.txt
+          grep -q d66dd304289eda6a595e8a26e0fb804d2d452075f345fda64fe2b7bfca417661 certs.txt
+          mkdir -p dist && cp "$APK" dist/printcraft-android.apk
+      - name: Remove the key
+        if: always()
+        run: rm -f android/keystore.properties "$RUNNER_TEMP/printcraft-release.jks"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: dist/printcraft-android.apk }
+
   # Publishes whatever was built, even if some jobs failed (missing files can be uploaded by hand).
   release:
-    needs: [linux, flatpak, windows, macos, web]
+    needs: [linux, flatpak, windows, macos, web, android]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     steps:

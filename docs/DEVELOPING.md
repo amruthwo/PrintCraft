@@ -58,8 +58,29 @@ trunk build web/index.html --release  # static site in web/dist
 In the browser, opening a file uses an upload button and saving downloads
 the file. Settings are kept in the browser. Printing downloads a PDF to
 print from. These need the desktop app: content packs, My Art, the Google
-Images window, online fonts, AI pictures and choosing a printer.
+Images window, AI pictures and choosing a printer.
 `src/platform.rs` holds both versions of each of these.
+
+### Android app
+
+`android/` is a small app with one screen: a web view showing the browser
+version, which is packed inside. `MainActivity.java` serves it its files and
+does what a web page can't (saving, printing, files from other apps, the Back
+button). The page's side is `PrintCraftApp` in `web/index.html`, and the
+app's side is `in_app()` in `src/platform.rs`.
+
+```sh
+android/build.sh            # a test app; installs beside the real one
+android/build.sh release    # the real one
+```
+
+It needs the Android SDK (`ANDROID_HOME`) and Java 17 or newer. A release is
+signed when `android/keystore.properties` is there (`storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`; git ignores it) and comes out
+unsigned otherwise. The release workflow makes that file from the secrets
+`PRINTCRAFT_KEYSTORE_BASE64` and `PRINTCRAFT_KEYSTORE_PASSWORD`, and stops if
+the app isn't signed with PrintCraft's key. The version comes from
+`Cargo.toml`.
 
 ### Windows from Linux or macOS
 
@@ -74,8 +95,8 @@ builds on GitHub have one.
 Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which builds
 Linux (x86_64, arm64: `.deb`, `.rpm`, `.flatpak`, `.AppImage`, `.tar.gz`), Windows
 (x86_64: `.msi`, setup `.exe`, portable `.zip`; arm64: setup `.exe`, portable
-`.zip`), macOS (one universal `.dmg` and `.app.zip`) and the web version, and
-attaches them to a GitHub release. `.github/workflows/pages.yml` publishes the
+`.zip`), macOS (one universal `.dmg` and `.app.zip`), Android (`.apk`) and the
+web version, and attaches them to a GitHub release. `.github/workflows/pages.yml` publishes the
 web version to GitHub Pages on the same tag. Keep `version` in `Cargo.toml`
 in step with the tag.
 
