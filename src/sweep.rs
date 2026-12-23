@@ -414,6 +414,50 @@ fn sweep_online_fonts() {
     crate::platform::OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The phone's tools: every panel for every kind of thing on the page fits,
+/// overlaps nothing, and closes from its own button.
+#[test]
+#[ignore]
+fn sweep_phone_tools() {
+    use crate::phone_tools::{Button, buttons};
+    let _lock = sandbox();
+    for (screen, look) in [(vec2(390.0, 844.0), Look::Light), (vec2(360.0, 640.0), Look::Dark), (vec2(844.0, 390.0), Look::Light)] {
+        let mut h = Harness::new(look, Accent::Teal, false);
+        h.screen = screen;
+        h.reset(None);
+        let mut picks: Vec<Vec<u64>> = h.shell.app.page().items.iter().map(|i| vec![i.id]).collect();
+        let all: Vec<u64> = picks.iter().flatten().copied().collect();
+        picks.push(all[..2].to_vec());
+        let none = (Vec::new(), Vec::new());
+        for pick in picks {
+            h.reset(None);
+            h.shell.app.selected = pick.clone();
+            h.frames(2);
+            let list = buttons(&h.shell.app).expect("tools");
+            for b in list {
+                let Button::Open(tool) = b else { continue };
+                let place = |h: &Harness| h.targets.iter().filter(|t| t.label == tool.name()).map(|t| t.rect.center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_else(|| panic!("{screen}: no {}", tool.name()));
+                let at = place(&h);
+                h.click(at);
+                h.frames(4);
+                assert_eq!(h.shell.app.tool, Some(tool), "{screen} {pick:?}");
+                // Rows scrolled partly behind the buttons end where they do.
+                let foot = at.y - 30.0;
+                for t in h.targets.iter_mut().filter(|t| t.rect.top() < foot) {
+                    t.rect.max.y = t.rect.max.y.min(foot);
+                }
+                assert_eq!(overlaps(&h, &none), Vec::<String>::new(), "{screen} {}", tool.name());
+                for t in &h.targets {
+                    assert!((t.rect.left() >= -1.0 && t.rect.right() <= screen.x + 1.0) || t.label.is_empty(), "{screen} {}: {} hangs off at {:?}", tool.name(), t.name(), t.rect);
+                }
+                let at = place(&h);
+                h.click(at);
+                assert_eq!(h.shell.app.tool, None, "{screen}: {} closes", tool.name());
+            }
+        }
+    }
+}
+
 /// Fingers on the phone layout: tap, drag, pinch, long press and typing.
 #[test]
 #[ignore]
@@ -541,14 +585,47 @@ fn sweep_touch() {
     touch(&mut h, Start, &[(0, p)]);
     h.frames(20);
     assert_eq!(h.shell.app.selected, [text.id]);
-    assert!(egui::Popup::is_any_open(&h.ctx), "the menu");
+    // Let go without sliding: the ring stays, to tap.
+    let mid = h.shell.app.ring.as_ref().expect("the ring").center;
     touch(&mut h, End, &[(0, p)]);
     h.frames(3);
-    assert!(egui::Popup::is_any_open(&h.ctx), "the menu stays when the finger lifts");
+    assert!(h.shell.app.ring.is_some(), "it stays when the finger lifts");
+    // Tapping Duplicate (straight up) makes a copy and puts the ring away.
+    let count = h.shell.app.page().items.len();
+    tap(&mut h, mid - vec2(0.0, 72.0));
+    assert!(h.shell.app.ring.is_none() && h.shell.app.page().items.len() == count + 1);
+    // Hold, slide out through Align (down to the right), let go on an outer one.
+    h.reset(None);
+    h.time += 1.0;
+    let p = on(&h, cx, cy);
+    touch(&mut h, Start, &[(0, p)]);
+    h.frames(20);
+    let mid = h.shell.app.ring.as_ref().expect("the ring").center;
+    let dir = |t: f32| vec2((t * std::f32::consts::TAU).sin(), -(t * std::f32::consts::TAU).cos());
+    for (t, r) in [(1.0 / 3.0, 50.0), (1.0 / 3.0, 90.0), (1.0 / 3.0 + 0.05, 140.0), (1.0 / 3.0 + 0.05, 140.0)] {
+        touch(&mut h, Move, &[(0, mid + dir(t) * r)]);
+    }
+    touch(&mut h, End, &[(0, mid + dir(1.0 / 3.0 + 0.05) * 140.0)]);
+    h.frames(3);
+    assert!(h.shell.app.ring.is_none());
+    assert_eq!(h.shell.app.shown_look().unwrap().align, crate::model::Align::Right);
+    assert_eq!(h.shell.app.item(text.id).unwrap().frame, text.frame, "nothing moved");
+    // Sliding away and back to the middle changes nothing.
+    h.time += 1.0;
+    let before = h.shell.app.doc.clone();
+    touch(&mut h, Start, &[(0, p)]);
+    h.frames(20);
+    let mid = h.shell.app.ring.as_ref().expect("the ring").center;
+    touch(&mut h, Move, &[(0, mid + vec2(0.0, 80.0))]);
+    touch(&mut h, Move, &[(0, mid)]);
+    touch(&mut h, End, &[(0, mid)]);
+    h.frames(3);
+    assert!(h.shell.app.ring.is_none() && h.shell.app.doc == before);
+    h.time += 1.0;
     // Typing: readable, above the keyboard, and back to how it was after.
     h.reset(Some(text.id));
     let before = view(&h);
-    let edit = h.targets.iter().find(|t| t.label == "Edit text").expect("Edit text").rect.center();
+    let edit = h.targets.iter().find(|t| t.label == "Edit").expect("Edit").rect.center();
     tap(&mut h, edit);
     assert!(h.shell.app.editing.is_some());
     h.screen.y = 430.0; // the keyboard comes up

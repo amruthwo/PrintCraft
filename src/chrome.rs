@@ -625,7 +625,7 @@ pub enum Ink {
 }
 
 impl Ink {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Ink::Fill => "Fill color",
             Ink::Line => "Line color",
@@ -643,7 +643,7 @@ impl Ink {
 
 /// The color the button shows: the selected item's own color when there is
 /// one, otherwise the color new things get.
-fn shown_color(app: &App, ink: Ink) -> Rgba {
+pub fn shown_color(app: &App, ink: Ink) -> Rgba {
     let it = app.first_selected();
     match ink {
         Ink::Fill => match it.map(|i| (&i.content, i.fill)) {
@@ -726,7 +726,7 @@ pub fn color_button(ui: &mut egui::Ui, app: &mut App, ink: Ink) {
 }
 
 /// Things a line thickness and style apply to.
-fn has_line(it: &Item) -> bool {
+pub fn has_line(it: &Item) -> bool {
     !matches!(it.content, Content::Headline { .. } | Content::Border { .. } | Content::Group { .. })
 }
 
@@ -745,8 +745,6 @@ fn line_style_texture(app: &mut App, ctx: &egui::Context, style: u8) -> Option<e
 /// Line thickness and style for the selected shapes and lines (or for new
 /// ones when nothing is selected).
 pub fn line_button(ui: &mut egui::Ui, app: &mut App) {
-    let sel: Vec<(f32, u8)> = app.page().items.iter().filter(|i| app.selected.contains(&i.id) && has_line(i)).map(|i| (i.stroke_pt, i.line_style)).collect();
-    let (pt, style) = sel.first().copied().unwrap_or((app.line_pt, app.line_style));
     let (rect, resp) = ui.allocate_exact_size(vec2(40.0, 30.0), Sense::click());
     let v = ui.visuals().clone();
     if resp.hovered() {
@@ -757,70 +755,75 @@ pub fn line_button(ui: &mut egui::Ui, app: &mut App) {
         ui.painter().line_segment([egui::pos2(rect.left() + 7.0, y), egui::pos2(rect.right() - 7.0, y)], Stroke::new(*wdt, v.text_color()));
     }
     let resp = resp.on_hover_text("Line: thickness and style of outlines and lines (solid, dashed, dotted, double, wavy…)");
-    egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(300.0);
-        ui.label(RichText::new(if sel.is_empty() { "Line for new shapes and lines" } else { "Line" }).size(15.0));
-        let mut new_pt = pt;
-        let mut new_style = style;
-        let mut step = false;
-        ui.horizontal_wrapped(|ui| {
-            for (name, p) in [("None", 0.0), ("Hairline", 0.25), ("Thin", 1.0), ("Medium", 2.0), ("Thick", 4.0), ("Heavy", 8.0)] {
-                if ui.selectable_label((pt - p).abs() < 0.01, name).clicked() {
-                    new_pt = p;
-                    step = true;
-                }
-            }
-        });
-        let r = crate::widgets::slider(ui, &mut new_pt, 0.0..=24.0, |s| s.text("Thickness").suffix(" pt").fixed_decimals(2));
-        if r.drag_started() || (r.changed() && !r.dragged()) {
-            step = true;
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new("Style").bold());
-        egui::Grid::new("line-styles").spacing([6.0, 4.0]).show(ui, |ui| {
-            for (i, name) in crate::raster::LINE_STYLES.iter().enumerate() {
-                let tex = line_style_texture(app, ui.ctx(), i as u8);
-                let (r, resp) = ui.allocate_exact_size(vec2(140.0, 44.0), Sense::click());
-                let on = style == i as u8;
-                ui.painter().rect_filled(r, 6.0, if on { v.selection.bg_fill.gamma_multiply(0.35) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
-                if let Some(t) = tex {
-                    ui.painter().image(t.id(), egui::Rect::from_min_size(r.min + vec2(4.0, 3.0), vec2(132.0, 26.0)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), v.text_color());
-                }
-                ui.painter().text(r.center_bottom() - vec2(0.0, 3.0), egui::Align2::CENTER_BOTTOM, *name, egui::FontId::proportional(11.5), v.text_color());
-                if resp.clicked() {
-                    new_style = i as u8;
-                    step = true;
-                }
-                if i % 2 == 1 {
-                    ui.end_row();
-                }
-            }
-        });
-        if (new_pt - pt).abs() > 1e-4 || new_style != style {
-            if sel.is_empty() {
-                (app.line_pt, app.line_style) = (new_pt, new_style);
-            } else {
-                if step {
-                    app.checkpoint();
-                }
-                let ids = app.selected.clone();
-                let stroke = app.line_color;
-                for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id) && has_line(i)) {
-                    it.stroke_pt = new_pt;
-                    it.line_style = new_style;
-                    // A thickness on something with no line color yet makes it show.
-                    if new_pt > 0.0 && it.stroke.is_clear() {
-                        it.stroke = stroke;
-                    }
-                }
+    egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| line_body(ui, app));
+}
+
+/// Thickness and style of lines.
+pub fn line_body(ui: &mut egui::Ui, app: &mut App) {
+    let sel: Vec<(f32, u8)> = app.page().items.iter().filter(|i| app.selected.contains(&i.id) && has_line(i)).map(|i| (i.stroke_pt, i.line_style)).collect();
+    let (pt, style) = sel.first().copied().unwrap_or((app.line_pt, app.line_style));
+    let v = ui.visuals().clone();
+    ui.set_min_width(300.0);
+    ui.label(RichText::new(if sel.is_empty() { "Line for new shapes and lines" } else { "Line" }).size(15.0));
+    let mut new_pt = pt;
+    let mut new_style = style;
+    let mut step = false;
+    ui.horizontal_wrapped(|ui| {
+        for (name, p) in [("None", 0.0), ("Hairline", 0.25), ("Thin", 1.0), ("Medium", 2.0), ("Thick", 4.0), ("Heavy", 8.0)] {
+            if ui.selectable_label((pt - p).abs() < 0.01, name).clicked() {
+                new_pt = p;
+                step = true;
             }
         }
     });
+    let r = crate::widgets::slider(ui, &mut new_pt, 0.0..=24.0, |s| s.text("Thickness").suffix(" pt").fixed_decimals(2));
+    if r.drag_started() || (r.changed() && !r.dragged()) {
+        step = true;
+    }
+    ui.add_space(4.0);
+    ui.label(RichText::new("Style").bold());
+    egui::Grid::new("line-styles").spacing([6.0, 4.0]).show(ui, |ui| {
+        for (i, name) in crate::raster::LINE_STYLES.iter().enumerate() {
+            let tex = line_style_texture(app, ui.ctx(), i as u8);
+            let (r, resp) = ui.allocate_exact_size(vec2(140.0, 44.0), Sense::click());
+            let on = style == i as u8;
+            ui.painter().rect_filled(r, 6.0, if on { v.selection.bg_fill.gamma_multiply(0.35) } else if resp.hovered() { v.widgets.hovered.weak_bg_fill } else { v.widgets.inactive.weak_bg_fill });
+            if let Some(t) = tex {
+                ui.painter().image(t.id(), egui::Rect::from_min_size(r.min + vec2(4.0, 3.0), vec2(132.0, 26.0)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), v.text_color());
+            }
+            ui.painter().text(r.center_bottom() - vec2(0.0, 3.0), egui::Align2::CENTER_BOTTOM, *name, egui::FontId::proportional(11.5), v.text_color());
+            if resp.clicked() {
+                new_style = i as u8;
+                step = true;
+            }
+            if i % 2 == 1 {
+                ui.end_row();
+            }
+        }
+    });
+    if (new_pt - pt).abs() > 1e-4 || new_style != style {
+        if sel.is_empty() {
+            (app.line_pt, app.line_style) = (new_pt, new_style);
+        } else {
+            if step {
+                app.checkpoint();
+            }
+            let ids = app.selected.clone();
+            let stroke = app.line_color;
+            for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id) && has_line(i)) {
+                it.stroke_pt = new_pt;
+                it.line_style = new_style;
+                // A thickness on something with no line color yet makes it show.
+                if new_pt > 0.0 && it.stroke.is_clear() {
+                    it.stroke = stroke;
+                }
+            }
+        }
+    }
 }
 
 /// Tint (fade toward white) and see-through, as one toolbar button.
 pub fn tint_button(ui: &mut egui::Ui, app: &mut App) {
-    let (tint, opacity) = app.first_selected().map(|i| (i.tint, i.opacity)).unwrap_or((1.0, 1.0));
     let (rect, resp) = ui.allocate_exact_size(vec2(68.0, 30.0), Sense::click());
     let v = ui.visuals().clone();
     if resp.hovered() {
@@ -841,29 +844,33 @@ pub fn tint_button(ui: &mut egui::Ui, app: &mut App) {
     ui.painter().rect_stroke(sw, 3.0, Stroke::new(1.0, v.weak_text_color()), egui::StrokeKind::Outside);
     ui.painter().text(sw.right_center() + vec2(7.0, 0.0), egui::Align2::LEFT_CENTER, "Fade", egui::FontId::proportional(14.0), v.text_color());
     let resp = resp.on_hover_text("Fade and see-through: lighten the selected item's colors, or let what's behind it show through");
-    egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(260.0);
-        if app.selected.is_empty() {
-            ui.label("Select something on the page first.");
-            return;
+    egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| tint_body(ui, app));
+}
+
+/// Fade and see-through.
+pub fn tint_body(ui: &mut egui::Ui, app: &mut App) {
+    let (tint, opacity) = app.first_selected().map(|i| (i.tint, i.opacity)).unwrap_or((1.0, 1.0));
+    ui.set_min_width(260.0);
+    if app.selected.is_empty() {
+        ui.label("Select something on the page first.");
+        return;
+    }
+    let mut t = tint * 100.0;
+    let mut o = opacity * 100.0;
+    ui.label("Fade (lightens the colors toward white)");
+    let rt = crate::widgets::slider(ui, &mut t, 10.0..=100.0, |s| s.suffix("%").step_by(5.0));
+    ui.label("Solid ↔ see-through");
+    let ro = crate::widgets::slider(ui, &mut o, 5.0..=100.0, |s| s.suffix("% solid").step_by(5.0));
+    if rt.drag_started() || ro.drag_started() || ((rt.changed() || ro.changed()) && !rt.dragged() && !ro.dragged()) {
+        app.checkpoint();
+    }
+    if rt.changed() || ro.changed() {
+        let ids = app.selected.clone();
+        for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
+            it.tint = t / 100.0;
+            it.opacity = o / 100.0;
         }
-        let mut t = tint * 100.0;
-        let mut o = opacity * 100.0;
-        ui.label("Fade (lightens the colors toward white)");
-        let rt = crate::widgets::slider(ui, &mut t, 10.0..=100.0, |s| s.suffix("%").step_by(5.0));
-        ui.label("Solid ↔ see-through");
-        let ro = crate::widgets::slider(ui, &mut o, 5.0..=100.0, |s| s.suffix("% solid").step_by(5.0));
-        if rt.drag_started() || ro.drag_started() || ((rt.changed() || ro.changed()) && !rt.dragged() && !ro.dragged()) {
-            app.checkpoint();
-        }
-        if rt.changed() || ro.changed() {
-            let ids = app.selected.clone();
-            for it in app.page_mut().items.iter_mut().filter(|i| ids.contains(&i.id)) {
-                it.tint = t / 100.0;
-                it.opacity = o / 100.0;
-            }
-        }
-    });
+    }
 }
 
 pub fn apply_color(app: &mut App, ink: Ink, c: Rgba) {
@@ -916,7 +923,7 @@ pub fn apply_color(app: &mut App, ink: Ink, c: Rgba) {
 }
 
 /// Change the look of the text being edited or the selected text items.
-fn change_look(app: &mut App, checkpoint: bool, f: &dyn Fn(&mut TextLook)) {
+pub fn change_look(app: &mut App, checkpoint: bool, f: &dyn Fn(&mut TextLook)) {
     if checkpoint {
         app.checkpoint();
     }
@@ -931,7 +938,7 @@ fn change_look(app: &mut App, checkpoint: bool, f: &dyn Fn(&mut TextLook)) {
 }
 
 /// "Preview" written in a font, for the font list.
-fn font_sample(app: &mut App, ctx: &egui::Context, family: &str, budget: &mut usize) -> Option<egui::TextureHandle> {
+pub fn font_sample(app: &mut App, ctx: &egui::Context, family: &str, budget: &mut usize) -> Option<egui::TextureHandle> {
     if let Some(t) = app.font_previews.get(family) {
         return t.clone();
     }
@@ -1019,6 +1026,15 @@ pub(crate) fn font_picker(ui: &mut egui::Ui, app: &mut App, current: &str, width
     }
 }
 
+/// Change the size of the chosen words, or all of them.
+pub fn set_size(app: &mut App, v: f32) -> f32 {
+    let v = v.clamp(4.0, 400.0);
+    if !app.style_selection(&|s, _| s.size = Some(v)) {
+        change_look(app, true, &|l| l.size = v);
+    }
+    v
+}
+
 /// One box for font size: type a number, scroll on it, or pick from ▾.
 pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
     let id = egui::Id::new("size-box");
@@ -1057,11 +1073,7 @@ pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
             }
         });
         if let Some(v) = pick {
-            let v = v.clamp(4.0, 400.0);
-            if !app.style_selection(&|s, _| s.size = Some(v)) {
-                change_look(app, true, &|l| l.size = v);
-            }
-            text = format!("{v}");
+            text = format!("{}", set_size(app, v));
         }
         ui.ctx().data_mut(|d| d.insert_temp(id, (text, size)));
         });

@@ -123,6 +123,7 @@ pub enum Icon {
     Gradient,
     Arrow,
     Lightning,
+    Trash,
 }
 
 /// Every icon, for the component sheet and tests.
@@ -232,6 +233,7 @@ pub const ALL: &[Icon] = &[
     Icon::Gradient,
     Icon::Arrow,
     Icon::Lightning,
+    Icon::Trash,
 ];
 
 /// One piece of a drawing, in grid units (0–24).
@@ -365,6 +367,7 @@ fn drawing(icon: Icon) -> (Vec<Part>, bool) {
         Icon::Gradient => vec![Box(3.5, 3.5, 17.0, 17.0, 2.5), Dot(7.8, 8.0, 1.8), Dot(7.8, 12.0, 1.8), Dot(7.8, 16.0, 1.8), Dot(12.2, 8.0, 1.2), Dot(12.2, 12.0, 1.2), Dot(12.2, 16.0, 1.2), Dot(16.3, 8.0, 0.7), Dot(16.3, 12.0, 0.7), Dot(16.3, 16.0, 0.7)],
         Icon::Grid => vec![Box(3.5, 3.5, 7.0, 7.0, 1.5), Box(13.5, 3.5, 7.0, 7.0, 1.5), Box(3.5, 13.5, 7.0, 7.0, 1.5), Box(13.5, 13.5, 7.0, 7.0, 1.5)],
         Icon::Arrow => vec![Line("M3.5 9 H13 V4.5 L20.5 12 L13 19.5 V15 H3.5 Z")],
+        Icon::Trash => vec![Line("M4 6.5 H20 M9 6.5 V4 H15 V6.5"), Line("M6 6.5 L7 20.5 H17 L18 6.5"), Line("M10 10.5 V16.5 M14 10.5 V16.5")],
         Icon::Lightning => vec![Line("M13.5 2.5 L5 13.5 H11.5 L10.5 21.5 L19 10.5 H12.5 Z")],
         Icon::Settings => vec![Line("M4 7 H6.6 M11.4 7 H20"), Ring(9.0, 7.0, 2.4), Line("M4 17 H12.6 M17.4 17 H20"), Ring(15.0, 17.0, 2.4)],
     };

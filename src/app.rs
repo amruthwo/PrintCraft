@@ -257,6 +257,12 @@ pub struct App {
     pub type_view: Option<(f32, egui::Vec2)>,
     /// The phone layout's open sheet.
     pub sheet: Option<crate::phone::Sheet>,
+    /// The phone layout's open tool panel, for what's selected.
+    pub tool: Option<crate::phone_tools::Tool>,
+    /// Where the page was before a tool panel moved it, and to where.
+    pub tool_view: Option<(egui::Vec2, egui::Vec2)>,
+    /// The ring that opens when something is held (phone layout).
+    pub ring: Option<crate::ring::Ring>,
     /// Selected letters (start, end) in the text being edited.
     pub edit_sel: Option<(usize, usize)>,
     /// The table cell being typed in (`editing` holds the table's id).
@@ -365,6 +371,9 @@ impl App {
             font_previews: HashMap::new(),
             modern_drawer: std::env::var("PRINTCRAFT_DRAWER").ok().and_then(|v| v.parse().ok()),
             phone: false,
+            tool: std::env::var("PRINTCRAFT_TOOL").ok().and_then(|v| crate::phone_tools::Tool::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(&v))),
+            tool_view: None,
+            ring: None,
             pinching: false,
             before_touch: Vec::new(),
             redrawn: 0,

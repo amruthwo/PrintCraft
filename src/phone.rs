@@ -74,7 +74,7 @@ pub fn top_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
 }
 
 /// An icon with room for a fingertip.
-fn big_button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> bool {
+pub fn big_button(ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), if enabled { Sense::click() } else { Sense::hover() });
     let v = ui.visuals();
     if enabled && resp.is_pointer_button_down_on() {

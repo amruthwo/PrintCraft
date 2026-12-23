@@ -22,6 +22,8 @@ mod windows;
 mod widgets;
 mod modern;
 mod phone;
+mod phone_tools;
+mod ring;
 mod cli;
 mod chrome;
 mod dialogs;
@@ -683,6 +685,8 @@ impl Shell {
             ctx.options_mut(|o| o.input_options.max_click_duration = if phone { 0.5 } else { 0.8 });
             if !phone {
                 app.sheet = None;
+                app.tool = None;
+                app.ring = None;
             }
         }
         let mut foot = 0.0;
@@ -690,9 +694,25 @@ impl Shell {
             egui::Panel::top("titlebar").frame(bar((8, 4))).show(ui, |ui| {
                 acts.extend(phone::top_bar(ui, app));
             });
-            // The keyboard needs the room while typing.
-            if app.editing.is_none() {
-                foot = egui::Panel::bottom("phone-buttons").frame(bar((6, 6))).show(ui, |ui| phone::bottom_bar(ui, app)).response.rect.top();
+            // Tools for what's selected, or the five main buttons.
+            let tools = if app.sheet.is_none() { phone_tools::buttons(app) } else { None };
+            if !tools.as_ref().is_some_and(|l| app.tool.is_some_and(|t| l.contains(&phone_tools::Button::Open(t)))) {
+                app.tool = None;
+            }
+            let room = ui.available_height();
+            foot = egui::Panel::bottom("phone-buttons")
+                .frame(bar((6, 6)))
+                .show(ui, |ui| match &tools {
+                    Some(list) => acts.extend(phone_tools::bar(ui, app, list)),
+                    None => phone::bottom_bar(ui, app),
+                })
+                .response
+                .rect
+                .top();
+            if let Some(tool) = app.tool {
+                egui::Panel::bottom("phone-tool").resizable(false).exact_size(phone_tools::panel_height(tool, room)).frame(bar((14, 8))).show(ui, |ui| {
+                    acts.extend(phone_tools::panel(ui, app, tool));
+                });
             }
         } else if app.settings.modern {
             // One bar across the top; formatting floats over the selection.
@@ -748,6 +768,10 @@ impl Shell {
         });
         if phone {
             acts.extend(phone::sheet(&ctx, app, foot));
+            if app.screenshot.is_some() && app.ring.is_none() && std::env::var("PRINTCRAFT_OPEN").is_ok_and(|v| v == "ring") {
+                ring::pose(app, ctx.content_rect().center(), ctx.content_rect(), "Align");
+            }
+            acts.extend(ring::show(&ctx, app));
         }
         acts.extend(dialogs::show_all(&ctx, app));
 

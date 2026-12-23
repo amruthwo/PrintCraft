@@ -116,6 +116,7 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_FRAMES` | frames to draw before the picture is taken, when something has to download first |
 | `PRINTCRAFT_SIZE` | the window's size, such as `390x844` (phone-sized windows get the phone layout, `phone.rs`) |
 | `PRINTCRAFT_SHEET` | phone layout: opens the `add`, `text`, `photos`, `design` or `more` sheet |
+| `PRINTCRAFT_TOOL` | phone layout: opens a tool's panel (`font`, `color`, `more`...) for what's selected; `PRINTCRAFT_OPEN=ring` shows the ring |
 | `PRINTCRAFT_PAGES` | `legacy` (one page at a time) or `tiled` (side by side) |
 | `PRINTCRAFT_LOOK` | `dark` |
 | `PRINTCRAFT_DRAWER` | Modern layout: opens rail drawer N (0 Design … 8 All Tools) |
@@ -152,8 +153,10 @@ app without a window (`src/sweep.rs`, a few minutes):
   in both layouts.
 - **the phone layout**: at three phone sizes, every sheet opens and closes,
   nothing overlaps, and adding and typing work.
+- **the phone's tools** (`phone_tools.rs`): every tool for every kind of item
+  fits, overlaps nothing and closes.
 - **touch**: on the phone layout, tap, drag, lasso, pinch, two-finger move,
-  long press, and typing
+  the ring (`ring.rs`), and typing
   with the on-screen keyboard up.
 - **Online Fonts** (`sweep_online_fonts`, needs the internet): the whole
   list scrolls, and previews load at its end and in a search.

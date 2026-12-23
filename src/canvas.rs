@@ -397,6 +397,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         crate::platform::keyboard_stop();
     }
     let scale = SCREEN_PPI * app.zoom;
+    // Phone layout: once a tool panel closes, the page goes back to where it
+    // was (unless it has been moved since).
+    if app.tool.is_none()
+        && let Some((before, moved)) = app.tool_view.take()
+        && app.pan == moved
+    {
+        app.pan = before;
+    }
 
     // Lay the pages out. Every-page view: pages hang from the top of the
     // workspace and scroll; Legacy Pages: the one page sits in the middle.
@@ -460,6 +468,22 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
     if let Some(r) = add_rect.as_mut() {
         *r = r.translate(shift);
+    }
+
+    // Phone layout: keep what's being changed in sight above its tool panel.
+    if app.tool.is_some()
+        && app.tool_view.is_none()
+        && app.editing.is_none()
+        && let Some(f) = app.first_selected().map(|i| i.frame)
+    {
+        let page = active_rect(&placed, app.panel).min;
+        let (top, bottom) = (page.y + f.y * scale, page.y + (f.y + f.h) * scale);
+        let by = if bottom > area.bottom() - 16.0 { (area.bottom() - 16.0 - bottom).max(area.top() + 34.0 - top) } else { 0.0 };
+        app.tool_view = Some((app.pan, app.pan + vec2(0.0, by.min(0.0))));
+        if by < 0.0 {
+            app.pan.y += by;
+            ctx.request_repaint();
+        }
     }
 
     let resp = ui.interact(area, ui.scope_id().with("canvas"), Sense::click_and_drag());
@@ -631,7 +655,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         (i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.pointer.primary_released(), i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos())
     });
     let pinching = app.pinching;
-    let over_canvas = |p: Pos2| area.contains(p) && resp.hovered() && !pinching;
+    let app_ring_shut = app.ring.is_none();
+    let over_canvas = |p: Pos2| area.contains(p) && resp.hovered() && !pinching && app_ring_shut;
     if pressed
         && let Some(p) = origin
         && over_canvas(p)
@@ -659,6 +684,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     {
         app.end_drag();
         press(app, &view, p, &items, true, &ctx);
+        if app.phone {
+            app.tool = None;
+            crate::ring::open(app, p, area);
+        }
     }
     if down
         && let Some(p) = now
@@ -800,7 +829,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
     }
 
     // Right-click menu for the item under the pointer.
-    resp.context_menu(|ui| item_menu(ui, app, &mut out));
+    if !app.phone {
+        resp.context_menu(|ui| item_menu(ui, app, &mut out));
+    }
 
     // Inline text editor: shows the same fonts, sizes, colors and spans
     // the page will print, and remembers the selection so the toolbar can
@@ -965,7 +996,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
         out = Some(a);
     }
     // last, so it sits above the floating cards
-    let tools = if app.phone { phone_tools(ui, app, area) } else { selection_bar(ui, app, &view, area) };
+    let tools = if app.phone { None } else { selection_bar(ui, app, &view, area) };
     if let Some(a) = tools {
         out = Some(a);
     }
@@ -991,8 +1022,7 @@ fn keep_typing_in_sight(ctx: &egui::Context, app: &mut App, what: (u64, Option<u
         }
     }
     ctx.data_mut(|d| d.insert_temp(key, now));
-    // room for the row of tools along the bottom
-    let see = Rect::from_min_max(area.min + vec2(12.0, 12.0), area.max - vec2(12.0, 72.0));
+    let see = Rect::from_min_max(area.min + vec2(12.0, 12.0), area.max - vec2(12.0, 12.0));
     let place = |lo: f32, hi: f32, from: f32, to: f32| if hi - lo > to - from || lo < from { from - lo } else if hi > to { to - hi } else { 0.0 };
     app.pan += vec2(place(r.left(), r.right(), see.left(), see.right()), place(r.top(), r.bottom(), see.top(), see.bottom()));
     ctx.request_repaint();
@@ -1331,67 +1361,6 @@ fn bar_controls(ui: &mut egui::Ui, app: &mut App, first: &Item, out: &mut Option
     });
     let more = w::round_text_button(ui, "•••").on_hover_text("More: copy, duplicate, arrange, flip, layers, lock…");
     egui::Popup::from_toggle_button_response(&more).show(|ui| item_menu(ui, app, out));
-}
-
-/// The phone layout's tools for what's selected: one row just above the
-/// bottom buttons that slides sideways. While typing, it starts with Done.
-fn phone_tools(ui: &mut egui::Ui, app: &mut App, area: Rect) -> Option<Act> {
-    let ctx = ui.ctx().clone();
-    if app.drag.is_some() || app.sheet.is_some() {
-        return None;
-    }
-    let typing = app.editing.as_ref().and_then(|(id, _)| app.item(*id)).cloned();
-    let first = typing.clone().or(app.first_selected().cloned())?;
-    let pal = theme::palette(app.settings.look);
-    let t = theme::tones(app.settings.look);
-    let mut out = None;
-    let mut done = false;
-    let tall = |ui: &mut egui::Ui, words: &str| ui.add(egui::Button::new(words).corner_radius(18).min_size(vec2(0.0, 36.0))).clicked();
-    overlay("selection-bar").pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(area.center_bottom() - vec2(0.0, 8.0)).show(&ctx, |ui| {
-        egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(24).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-            egui::ScrollArea::horizontal().max_width(area.width() - 36.0).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if typing.is_some() {
-                        done = crate::widgets::primary(ui, "Done").clicked();
-                    } else if let (Content::Text { text, .. }, 1) = (&first.content, app.selected.len()) {
-                        if tall(ui, "Edit text") {
-                            app.checkpoint();
-                            app.editing = Some((first.id, text.clone()));
-                            app.edit_sel = None;
-                        }
-                    }
-                    // several things: keep them together, or line them up
-                    if app.selected.len() > 1 && tall(ui, "Group") {
-                        out = Some(Act::Group);
-                    }
-                    if app.enabled(&Act::Ungroup) && tall(ui, "Ungroup") {
-                        out = Some(Act::Ungroup);
-                    }
-                    bar_controls(ui, app, &first, &mut out);
-                    if app.enabled(&Act::Align(crate::model::Align::Left)) {
-                        use crate::{icons::Icon, model::Align};
-                        let now = app.shown_look().map(|l| l.align);
-                        for (a, icon, tip) in [(Align::Left, Icon::AlignLeft, "Align left"), (Align::Center, Icon::AlignCenter, "Center"), (Align::Right, Icon::AlignRight, "Align right"), (Align::Justify, Icon::AlignJustify, "Full justify")] {
-                            if crate::widgets::icon_toggle(ui, icon, now == Some(a), tip).clicked() {
-                                out = Some(Act::Align(a));
-                            }
-                        }
-                    }
-                    if typing.is_none() {
-                        for (words, act) in [("Copy", Act::Duplicate), ("Delete", Act::Delete)] {
-                            if tall(ui, words) {
-                                out = Some(act);
-                            }
-                        }
-                    }
-                });
-            });
-        });
-    });
-    if done {
-        app.commit_edit();
-    }
-    out
 }
 
 /// Resize cursor for a handle (0 = top-left, clockwise), allowing for turn.
