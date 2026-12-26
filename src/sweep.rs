@@ -1893,3 +1893,45 @@ fn search_box_keeps_its_room() {
     out.textures_delta.clear();
     assert!(gap >= 0.0, "the next control overlaps the search box by {} points", -gap);
 }
+
+/// Shortcuts pressed while typing do what the menus say and nothing else:
+/// the text editor has its own Ctrl+U, K, W and H, which delete words.
+#[test]
+#[ignore]
+fn sweep_shortcuts_while_typing() {
+    let _lock = sandbox();
+    for modern in [false, true] {
+        for (key, highlighted) in [(Key::U, true), (Key::U, false), (Key::B, true), (Key::I, true), (Key::K, true), (Key::K, false), (Key::H, false), (Key::W, true), (Key::W, false)] {
+            let mut h = Harness::new(Look::Light, Accent::Teal, modern);
+            let id = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Text").unwrap().1;
+            h.reset(Some(id));
+            let ctx = h.ctx.clone();
+            let text = h.shell.app.item(id).unwrap().words(None).unwrap().0.clone();
+            h.shell.app.editing = Some((id, text.clone()));
+            h.frames(3);
+            let edit = egui::Id::new(("table-cell", id, None::<usize>));
+            let from = if highlighted { 2 } else { 6 };
+            let mut st = egui::text_edit::TextEditState::load(&ctx, edit).unwrap();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(from), egui::text::CCursor::new(6))));
+            st.store(&ctx, edit);
+            h.frames(3);
+            assert!(ctx.memory(|m| m.has_focus(edit)));
+            // what Windows and Linux send for Ctrl
+            let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
+            h.frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: ctrl }]);
+            let what = format!("Ctrl+{key:?}, highlighted: {highlighted}, modern: {modern}");
+            if let Some(it) = h.shell.app.item(id) {
+                assert_eq!(it.words(None).unwrap().0, &text, "{what} changed the words");
+            }
+            if key == Key::U {
+                h.frames(2);
+                let look = h.shell.app.item(id).unwrap().look().unwrap().clone();
+                assert_eq!(look.underline, !highlighted, "{what}: the whole box");
+                if highlighted {
+                    assert_eq!(h.shell.app.edit_sel, Some((2, 6)), "still highlighted");
+                    assert!(h.shell.app.undo.last().is_some_and(|d| *d != h.shell.app.doc), "{what}: the highlighted words");
+                }
+            }
+        }
+    }
+}

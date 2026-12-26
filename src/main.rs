@@ -273,6 +273,23 @@ struct Shell {
     frames: u32,
 }
 
+/// egui's text editor has terminal-style keys of its own: Ctrl+U, K, W and H
+/// delete words, before `shortcuts` gets to see them. It only knows them by
+/// `ctrl`, and shortcuts go by `command`, so these arrive without `ctrl`.
+/// (On a Mac, Control+K and the like are normal typing keys and stay.)
+fn keep_shortcuts_from_deleting(ctx: &egui::Context) {
+    use egui::Key;
+    ctx.input_mut(|i| {
+        for e in &mut i.events {
+            if let egui::Event::Key { key: Key::U | Key::K | Key::W | Key::H, modifiers, .. } = e
+                && modifiers.command
+            {
+                modifiers.ctrl = false;
+            }
+        }
+    });
+}
+
 impl Shell {
     fn shortcuts(&mut self, ctx: &egui::Context) -> Vec<Act> {
         let typing = self.app.editing.is_some() || ctx.egui_wants_keyboard_input();
@@ -684,6 +701,7 @@ impl Shell {
     /// without a window.
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        keep_shortcuts_from_deleting(&ctx);
         self.focus_into_front_window(&ctx);
         // Files opened from Finder (double-click, Open With, the Dock icon)
         #[cfg(target_os = "macos")]
