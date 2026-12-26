@@ -109,6 +109,10 @@ pub enum Act {
     Underline,
     Align(Align),
     VAlign(VAlign),
+    /// Line spacing, in lines.
+    LineSpacing(f32),
+    /// Open the Paragraph window.
+    Paragraph,
     TextShape,
     StretchText,
     SpeechBubble,
@@ -427,6 +431,7 @@ impl App {
                 Ok("card") => crate::sample::card(),
                 Ok("lines") => crate::sample::lines(),
                 Ok("blends") => crate::sample::blends(),
+                Ok("paragraphs") => crate::sample::paragraphs(),
                 Ok("calendar") => {
                     let mut p = Project::new(Kind::Calendar, true);
                     let o = crate::calendar::CalendarOptions { year: 2027, month: 12, months: 1, ..Default::default() };
@@ -487,6 +492,13 @@ impl App {
                     app.dialogs.push(Dialog::Update(Box::new(st)));
                 }
                 Ok("welcome") => app.dialogs.push(Dialog::Welcome),
+                // a text box being typed in
+                Ok("typing") => {
+                    if let Some((id, t)) = app.page().items.iter().find_map(|i| if let Content::Text { text, .. } = &i.content { Some((i.id, text.clone())) } else { None }) {
+                        app.selected = vec![id];
+                        app.editing = Some((id, t));
+                    }
+                }
                 // table or table-typing, with PRINTCRAFT_SAMPLE=blends
                 Ok(v @ ("table" | "table-typing")) => {
                     if let Some(id) = app.page().items.iter().find(|i| i.table().is_some()).map(|i| i.id) {
@@ -1349,6 +1361,7 @@ impl App {
             Act::Photo(_) | Act::ReplacePicture => matches!(sel.map(|i| &i.content), Some(Content::Picture { .. })),
             Act::CalendarMaker => self.doc.kind == Kind::Calendar,
             Act::Gradient => sel.is_some_and(crate::gradient::takes),
+            Act::LineSpacing(_) | Act::Paragraph => crate::paragraph::works(self),
             Act::TableLook => self.chosen_table().is_some(),
             Act::Table(op) => self.table_op_works(*op),
             Act::TextShape | Act::SpeechBubble | Act::StretchText => matches!(sel.map(|i| &i.content), Some(Content::Text { .. })),
@@ -1376,7 +1389,7 @@ impl App {
             Act::TableLook => "Click a table on the page first",
             Act::Table(op) => self.why_no_table_op(*op),
             Act::Photo(_) | Act::SaveToMyArt | Act::ReplacePicture => "Click a picture on the page first",
-            Act::TextShape | Act::SpeechBubble | Act::StretchText | Act::FitText => "Click a text box on the page first",
+            Act::TextShape | Act::SpeechBubble | Act::StretchText | Act::FitText | Act::LineSpacing(_) | Act::Paragraph => "Click a text box on the page first",
             Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) => "Click some text on the page first",
             Act::Group | Act::Distribute(_) => "Select two or more things first: drag across them, or hold Shift and click each one",
             Act::Ungroup => "Click a group first (things that were grouped together)",
@@ -1645,6 +1658,14 @@ impl App {
             }
             Act::Align(a) => self.each_text(|l| l.align = a),
             Act::VAlign(a) => self.each_text(|l| l.valign = a),
+            Act::LineSpacing(v) => {
+                self.checkpoint();
+                crate::paragraph::change(self, &|p| p.line = v);
+            }
+            Act::Paragraph => {
+                self.dialogs.retain(|d| !matches!(d, Dialog::Paragraph));
+                self.dialogs.push(Dialog::Paragraph);
+            }
             Act::TextShape => self.dialogs.push(Dialog::Shapes),
             Act::SpeechBubble => self.each_selected(|i, _, _| {
                 if let Content::Text { shape, .. } = &mut i.content {

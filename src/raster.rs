@@ -519,7 +519,7 @@ pub fn cell_inset(stroke_pt: f32) -> f32 {
 pub fn cell_height(c: &crate::table::Cell, w: f32, stroke_pt: f32, fonts: &FontBook) -> f32 {
     const PPI: f32 = 100.0;
     let inset = cell_inset(stroke_pt) * PPI;
-    let words = with_block(fonts, &c.text, &c.look, &c.runs, (w * PPI, 1e6, inset), None, |b| b.layout(c.look.size / 72.0 * PPI, 0.0).0.iter().map(|l| l.height).sum::<f32>());
+    let words = with_block(fonts, &c.text, &c.look, &c.runs, (w * PPI, 1e6, inset), None, |b| used(&b.layout(c.look.size / 72.0 * PPI, 0.0).0));
     (words.unwrap_or(0.0) + 2.0 * inset) / PPI
 }
 
@@ -784,6 +784,13 @@ struct Placed {
     last: bool,
     top: f32,
     height: f32,
+    /// Extra room above it: line spacing, and space around paragraphs.
+    gap: f32,
+}
+
+/// How tall some lines are together.
+fn used(lines: &[Placed]) -> f32 {
+    lines.iter().map(|l| l.gap + l.height).sum()
 }
 
 fn face_of(s: &CharStyle) -> usize {
@@ -852,7 +859,14 @@ impl TextBlock<'_> {
                 _ => paras.last_mut().unwrap().last_mut().unwrap().push(i),
             }
         }
-        for words in paras {
+        // Space and indents grow and shrink with the letters.
+        let pt = base_px / base_size;
+        let mut gap = 0.0;
+        for (k, words) in paras.into_iter().enumerate() {
+            let para = self.look.para(k);
+            let (first, rest) = para.starts();
+            gap += para.before * pt;
+            let mut start_of_para = true;
             // Measure every word.
             let measured: Vec<(Vec<Glyph>, f32, f32)> = words
                 .iter()
@@ -884,6 +898,9 @@ impl TextBlock<'_> {
             let space = |px: f32| self.faces[0].h_advance_unscaled(self.faces[0].glyph_id(' ')) * px * unit(self.faces[0]);
             let mut i = 0;
             loop {
+                top += gap;
+                let indent = if start_of_para { first } else { rest } * 72.0 * pt;
+                start_of_para = false;
                 let mut tries = 0;
                 let (left, room) = loop {
                     if let Some(r) = self.room(top, lh_base) {
@@ -896,7 +913,10 @@ impl TextBlock<'_> {
                         break (self.inset, self.w - 2.0 * self.inset);
                     }
                 };
-                let mut line = Placed { glyphs: Vec::new(), left, room, width: 0.0, words: 0, last: false, top, height: lh_base };
+                // Indents never squeeze a line to nothing.
+                let squeezed = (room - indent - para.right * 72.0 * pt).max(lh_base.min(room));
+                let (left, room) = (left + indent.min(room - squeezed), squeezed);
+                let mut line = Placed { glyphs: Vec::new(), left, room, width: 0.0, words: 0, last: false, top, height: lh_base, gap };
                 let mut tallest = base_px;
                 while i < measured.len() {
                     let (gl, ww, tall) = &measured[i];
@@ -922,11 +942,13 @@ impl TextBlock<'_> {
                 if top > bottom + 0.5 {
                     fits = false;
                 }
+                gap = line.height * (para.line - 1.0);
                 out.push(line);
                 if i >= measured.len() {
                     break;
                 }
             }
+            gap += para.after * pt;
         }
         (out, fits)
     }
@@ -935,8 +957,7 @@ impl TextBlock<'_> {
     fn arrange(&self, base_px: f32) -> (Vec<Placed>, bool) {
         let (top, bottom) = self.vertical_room();
         let (lines, fits) = self.layout(base_px, top);
-        let used: f32 = lines.iter().map(|l| l.height).sum();
-        let spare = bottom - top - used;
+        let spare = bottom - top - used(&lines);
         if spare <= 0.0 || self.look.valign == VAlign::Top {
             return (lines, fits);
         }
@@ -2178,6 +2199,51 @@ mod blend_and_table_tests {
                 near(&r.pixmap, x + r.pad as u32, y + r.pad as u32, want);
             }
         }
+    }
+
+    /// Each line's (top, left, height), drawn at 100 pixels an inch.
+    fn lines_of(text: &str, look: &TextLook, h: f32) -> Vec<(f32, f32, f32)> {
+        let fonts = FontBook::new();
+        with_block(&fonts, text, look, &[], (400.0, h, 0.0), None, |b| b.arrange(look.size / 72.0 * 100.0).0.iter().map(|l| (l.top, l.left, l.height)).collect()).unwrap()
+    }
+
+    #[test]
+    fn paragraphs_are_spaced_and_indented() {
+        use crate::paragraph::Para;
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} is not {b}");
+        let mut look = TextLook::default();
+        let plain = lines_of("a\nb\nc", &look, 900.0);
+        let one = plain[1].0 - plain[0].0;
+        for times in [1.15, 1.35, 2.0, 0.8] {
+            look.set_paras(vec![Para { line: times, ..Default::default() }]);
+            let l = lines_of("a\nb\nc", &look, 900.0);
+            near(l[0].0, 0.0); // the first line stays where it was
+            near(l[1].0 - l[0].0, one * times);
+            near(l[2].0 - l[1].0, one * times);
+        }
+        // space before and after, in points, on one paragraph only
+        look.set_paras(vec![Para::default(), Para { before: 36.0, after: 72.0, ..Default::default() }, Para::default()]);
+        let l = lines_of("a\nb\nc", &look, 900.0);
+        near(l[1].0 - l[0].0, one + 50.0);
+        near(l[2].0 - l[1].0, one + 100.0);
+        // indents: first line, hanging, and both sides narrower
+        let long = "words and more words ".repeat(8);
+        let narrow = |first: f32| {
+            let mut look = TextLook::default();
+            look.set_paras(vec![Para { left: 0.5, right: 0.5, first, ..Default::default() }]);
+            lines_of(&long, &look, 900.0)
+        };
+        let (a, b) = (narrow(0.25), narrow(-0.25));
+        near(a[0].1, 75.0);
+        near(a[1].1, 50.0);
+        near(b[0].1, 50.0);
+        near(b[1].1, 75.0);
+        assert!(a.len() > lines_of(&long, &TextLook::default(), 900.0).len());
+        // at the bottom of the box, the last line's extra spacing doesn't count
+        look = TextLook { valign: VAlign::Bottom, ..Default::default() };
+        look.set_paras(vec![Para { line: 3.0, after: 72.0, ..Default::default() }]);
+        let l = lines_of("a\nb", &look, 900.0);
+        near(l[1].0 + l[1].2, 900.0);
     }
 
     #[test]

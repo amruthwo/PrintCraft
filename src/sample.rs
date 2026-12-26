@@ -52,6 +52,32 @@ pub fn poster() -> Project {
     p
 }
 
+/// Text boxes with each kind of paragraph setting, for checking by eye.
+pub fn paragraphs() -> Project {
+    use crate::paragraph::Para;
+    let mut p = Project::new(Kind::Sign, false);
+    let words = "Bring your favorite cookies, pies or bread to share, and stay for the music.";
+    let mut add = |x: f32, y: f32, h: f32, align: Align, text: String, paras: Vec<Para>| {
+        let id = p.fresh_id();
+        let mut look = TextLook { size: 13.0, align, ..Default::default() };
+        look.set_paras(paras);
+        let mut it = Item::new(id, Frame::new(x, y, 3.6, h), Content::Text { text, look, shape: None, fit: false, runs: Vec::new() });
+        it.stroke = Rgba::hex("#2a9d8f");
+        it.stroke_pt = 1.0;
+        p.panels[0].items.push(it);
+    };
+    let plain = Para::default();
+    let mixed = vec![plain, Para { line: 1.5, before: 12.0, after: 12.0, left: 0.3, right: 0.3, ..plain }, Para { first: 0.3, ..plain }, Para { first: -0.3, line: 1.15, before: 8.0, ..plain }];
+    add(0.5, 0.5, 5.0, Align::Left, format!("PLAIN. {words}\nSPACED AND INDENTED. {words}\nFIRST LINE. {words}\nHANGING. {words}"), mixed);
+    for (k, line) in [1.0, 1.15, 1.35, 2.0].into_iter().enumerate() {
+        add(4.4, 0.5 + 1.25 * k as f32, 1.2, Align::Left, format!("{line:.2}: {words}"), vec![Para { line, ..plain }]);
+    }
+    for (k, align) in [Align::Center, Align::Right, Align::Justify].into_iter().enumerate() {
+        add([0.5, 4.4, 0.5][k], [6.0, 6.0, 8.2][k], 2.0, align, format!("{words}\n{words}"), vec![Para { line: 1.35, after: 10.0, left: 0.4, right: 0.2, first: 0.4, ..plain }]);
+    }
+    p
+}
+
 /// A folded card with words on several pages, for trying the every-page view.
 pub fn card() -> Project {
     let mut p = Project::new(Kind::CardQuarter, false);

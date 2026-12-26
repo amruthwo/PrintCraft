@@ -14,6 +14,8 @@
   inside it, Fit grows or shrinks words to fill), headlines with 17 effects,
   5 bends and an on-page bend handle, signatures in a bundled handwriting
   font, seals, initial capitals, numbers.
+- Line spacing, space around paragraphs and indents, for a whole box or for
+  each paragraph.
 - 16 adjustable borders, page color, shadows, glows, frames, tint and
   see-through, groups, align and space evenly, snapping with adjustable pull,
   printable-area guide.

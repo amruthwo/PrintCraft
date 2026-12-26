@@ -54,6 +54,7 @@ pub fn sections() -> Vec<Section> {
                 ("Insert Table...", Act::InsertTable, "Rows and columns to type in, for price lists, schedules and more"),
                 ("Insert Address Merge Field", Act::AddressMerge, "Put an address from your address book"),
                 ("Apply Text Shape", Act::TextShape, "Give the selected text box a shape; the words follow it"),
+                ("Paragraph Settings", Act::Paragraph, "Line spacing, space between paragraphs, and indents"),
                 ("Fit Text to Its Shape", Act::FitText, "Make the words grow or shrink to fill the box or shape"),
                 ("Apply Speech Bubble", Act::SpeechBubble, "Turn the selected text into a speech bubble"),
             ],
@@ -390,6 +391,12 @@ pub(crate) fn menus(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
             item(ui, app, "Middle", Act::VAlign(VAlign::Middle), out);
             item(ui, app, "Bottom", Act::VAlign(VAlign::Bottom), out);
         });
+        ui.menu_button("Line Spacing", |ui| {
+            for v in crate::paragraph::READY {
+                item(ui, app, &crate::paragraph::label(v), Act::LineSpacing(v), out);
+            }
+        });
+        item(ui, app, "Paragraph Settings...", Act::Paragraph, out);
         item(ui, app, "Text Box Shape...", Act::TextShape, out);
         item(ui, app, "Fit Text to Its Shape", Act::FitText, out);
         item(ui, app, "Apply Speech Bubble", Act::SpeechBubble, out);
@@ -1096,11 +1103,12 @@ pub(crate) fn size_box(ui: &mut egui::Ui, app: &mut App, size: f32) {
 
 const FIT_WORDS: &str = "Fit text to box";
 /// How wide the first two of `paragraph_group` are.
-const PARAGRAPH: [f32; 2] = [154.0, 116.0];
+const PARAGRAPH: [f32; 2] = [192.0, 116.0];
 
 /// The last buttons of the text bar: 0 lines the words up left to right, 1
-/// top to bottom, 2 makes them fit their box.
-fn paragraph_group(ui: &mut egui::Ui, app: &App, look: &crate::model::TextLook, which: usize) -> Option<Act> {
+/// top to bottom, 2 makes them fit their box. `menus`: whether a button may
+/// open a menu of its own.
+fn paragraph_group(ui: &mut egui::Ui, app: &App, look: &crate::model::TextLook, which: usize, menus: bool) -> Option<Act> {
     use crate::widgets::{self as w, Face};
     let mut out = None;
     w::pill_group(ui, |ui| match which {
@@ -1110,6 +1118,10 @@ fn paragraph_group(ui: &mut egui::Ui, app: &App, look: &crate::model::TextLook, 
                     out = Some(Act::Align(a));
                 }
             }
+            if !app.enabled(&Act::Paragraph) {
+                ui.disable();
+            }
+            crate::paragraph::button(ui, app, menus, &mut out);
         }
         1 => {
             for (a, icon, tip) in [(VAlign::Top, Icon::AlignTop, "Top"), (VAlign::Middle, Icon::AlignMiddle, "Middle"), (VAlign::Bottom, Icon::AlignBottom, "Bottom")] {
@@ -1190,14 +1202,14 @@ pub fn text_bar(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             let fits = |n: usize, more: f32| widths[..n].iter().sum::<f32>() + gap * (n as f32 - 1.0).max(0.0) + more <= room;
             let shown = if fits(3, 0.0) { 3 } else { (0..3).rev().find(|n| fits(*n, 40.0 + gap)).unwrap_or(0) };
             for n in 0..shown {
-                out = paragraph_group(ui, app, &look, n).or(out.take());
+                out = paragraph_group(ui, app, &look, n, true).or(out.take());
             }
             if shown < 3 {
                 let resp = w::pill_group(ui, |ui| w::icon_toggle(ui, Icon::More, false, "More for text"));
                 egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     for n in shown..3 {
-                        out = paragraph_group(ui, app, &look, n).or(out.take());
+                        out = paragraph_group(ui, app, &look, n, false).or(out.take());
                     }
                 });
             }
@@ -1220,6 +1232,7 @@ pub fn tool_icon(label: &str) -> Icon {
     let l = label.to_lowercase();
     let has = |w: &str| l.contains(w);
     if has("new tab") { Icon::NewTab }
+    else if has("paragraph") || has("line spacing") { Icon::LineSpacing }
     else if has("gradient") { Icon::Gradient }
     else if has("table") { Icon::Table }
     else if has("new project") || has("new design") { Icon::New }

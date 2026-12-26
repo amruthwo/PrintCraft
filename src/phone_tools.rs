@@ -49,7 +49,7 @@ impl Tool {
             Tool::Font => 330.0,
             Tool::Size => 214.0,
             Tool::Color => 456.0,
-            Tool::Align => 196.0,
+            Tool::Align => 330.0,
             Tool::Line => 380.0,
             Tool::Fade => 170.0,
             Tool::Effects => 126.0,
@@ -252,7 +252,7 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App, tool: Tool) -> Option<Act> {
     let again = |a: &Act| {
         matches!(
             a,
-            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) | Act::ToFront | Act::ToBack | Act::Forward | Act::Backward | Act::CenterPage | Act::CenterH | Act::CenterV | Act::FlipH | Act::FlipV | Act::Rotate(_) | Act::AlignItems(_) | Act::Distribute(_) | Act::Lock
+            Act::Bold | Act::Italic | Act::Underline | Act::Align(_) | Act::VAlign(_) | Act::LineSpacing(_) | Act::ToFront | Act::ToBack | Act::Forward | Act::Backward | Act::CenterPage | Act::CenterH | Act::CenterV | Act::FlipH | Act::FlipV | Act::Rotate(_) | Act::AlignItems(_) | Act::Distribute(_) | Act::Lock
         ) || matches!(a, Act::Table(op) if *op != crate::table::Op::DeleteTable)
     };
     if close || out.as_ref().is_some_and(|a| !again(a)) {
@@ -458,6 +458,14 @@ fn align(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
     tiles(ui, app, 4, &[a(Icon::AlignLeft, "Left", Align::Left), a(Icon::AlignCenter, "Center", Align::Center), a(Icon::AlignRight, "Right", Align::Right), a(Icon::AlignJustify, "Full", Align::Justify)], out);
     let v = |icon, words, v| (Some(icon), words, Act::VAlign(v), look.valign == v);
     tiles(ui, app, 3, &[v(Icon::AlignTop, "Top", VAlign::Top), v(Icon::AlignMiddle, "Middle", VAlign::Middle), v(Icon::AlignBottom, "Bottom", VAlign::Bottom)], out);
+    if app.enabled(&Act::Paragraph) {
+        heading(ui, "Line spacing");
+        let now = crate::paragraph::shown(app).line;
+        let names = crate::paragraph::READY.map(crate::paragraph::label);
+        let list: Vec<_> = crate::paragraph::READY.iter().zip(&names).take(5).map(|(v, n)| (None, n.as_str(), Act::LineSpacing(*v), (now - v).abs() < 0.001)).collect();
+        tiles(ui, app, 5, &list, out);
+        tiles(ui, app, 1, &[(None, "Paragraph settings...", Act::Paragraph, false)], out);
+    }
 }
 
 fn effects(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {

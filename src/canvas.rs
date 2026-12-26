@@ -900,36 +900,61 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 let s = buf.as_str();
                 let chars: Vec<char> = s.chars().collect();
                 let styles = char_styles(&look2, &runs, chars.len());
-                let mut job = egui::text::LayoutJob::default();
-                job.wrap.max_width = wrap;
-                job.halign = match look2.align {
-                    Align::Center => egui::Align::Center,
-                    Align::Right => egui::Align::Max,
-                    _ => egui::Align::Min,
-                };
-                let mut byte = 0;
-                let mut k = 0;
-                while k < chars.len() {
-                    let st = styles[k];
-                    let start = byte;
-                    while k < chars.len() && styles[k] == st {
-                        byte += chars[k].len_utf8();
-                        k += 1;
+                // The letters `k..end`, the first ones starting `lead` further in.
+                let job_of = |mut k: usize, end: usize, wrap: f32, lead: f32| {
+                    let mut lead = lead;
+                    let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = wrap;
+                    job.halign = match look2.align {
+                        Align::Center => egui::Align::Center,
+                        Align::Right => egui::Align::Max,
+                        _ => egui::Align::Min,
+                    };
+                    let empty = k == end;
+                    while k < end {
+                        let st = styles[k];
+                        let from = k;
+                        while k < end && styles[k] == st {
+                            k += 1;
+                        }
+                        let words: String = chars[from..k].iter().collect();
+                        let fam = fams[(st.bold as usize) | ((st.italic as usize) << 1)].clone();
+                        let c = Color32::from_rgba_unmultiplied(st.color.0, st.color.1, st.color.2, 255);
+                        job.append(&words, std::mem::take(&mut lead), egui::TextFormat {
+                            font_id: egui::FontId::new((st.size * to_pts).max(4.0), fam),
+                            color: c,
+                            underline: if st.underline { Stroke::new(1.0, c) } else { Stroke::NONE },
+                            ..Default::default()
+                        });
                     }
-                    let fam = fams[(st.bold as usize) | ((st.italic as usize) << 1)].clone();
-                    let c = Color32::from_rgba_unmultiplied(st.color.0, st.color.1, st.color.2, 255);
-                    job.append(&s[start..byte], 0.0, egui::TextFormat {
-                        font_id: egui::FontId::new((st.size * to_pts).max(4.0), fam),
-                        color: c,
-                        underline: if st.underline { Stroke::new(1.0, c) } else { Stroke::NONE },
-                        ..Default::default()
-                    });
+                    if empty {
+                        job.append("", 0.0, egui::TextFormat { font_id: egui::FontId::new((look2.size * to_pts).max(4.0), fams[0].clone()), ..Default::default() });
+                    }
+                    job
+                };
+                let all = job_of(0, chars.len(), wrap, 0.0);
+                if look2.paras.is_empty() {
+                    return ui.fonts_mut(|f| f.layout_job(all));
                 }
-                if chars.is_empty() {
-                    job.append("", 0.0, egui::TextFormat { font_id: egui::FontId::new((look2.size * to_pts).max(4.0), fams[0].clone()), ..Default::default() });
-                }
-                ui.fonts_mut(|f| f.layout_job(job))
+                // Each paragraph on its own, then put together.
+                let mut at = 0;
+                let parts: Vec<_> = chars
+                    .split(|c| *c == '\n')
+                    .enumerate()
+                    .map(|(n, p)| {
+                        let (room, lead) = crate::paragraph::typing_room(&look2.para(n), wrap, scale);
+                        let job = job_of(at, at + p.len(), room, lead);
+                        at += p.len() + 1;
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    })
+                    .collect();
+                crate::paragraph::typing(all, &parts, &look2, wrap, scale, ui.ctx().pixels_per_point())
             };
+            // The words sit where they'll print, a little in from the edge
+            // (as in raster.rs).
+            let plain = matches!(it.content, Content::Text { shape: None, .. });
+            let edge = if plain { (0.06 * scale).max(it.stroke_pt / 72.0 * scale) + 2.0 / ctx.pixels_per_point() } else { 0.0 };
+            let inside = r.shrink(edge.min(r.width().min(r.height()) / 4.0));
             let edit_id = egui::Id::new(("table-cell", id, cell));
             // What a phone's own keyboard changed, in the words or the cursor.
             let typing_key = format!("{id} {cell:?}");
@@ -947,7 +972,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 .align(align)
                 .frame(egui::Frame::NONE)
                 .background_color(Color32::TRANSPARENT)
-                .desired_width(r.width());
+                .desired_width(inside.width());
             if cell.is_some() {
                 edit = edit.margin(egui::Margin::ZERO).desired_rows(1).vertical_align(egui::Align::Min).lock_focus(true);
             }
@@ -959,13 +984,22 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
             if ctx.memory(|m| m.focused().is_none()) {
                 ctx.memory_mut(|m| m.request_focus(edit_id));
             }
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inside));
             let out_edit = edit.show(&mut child);
             let er = out_edit.response.response.clone();
-            if !er.has_focus() && !er.lost_focus() {
+            // Unless a number is being typed in the bars or a window.
+            if !er.has_focus() && !er.lost_focus() && ctx.memory(|m| m.focused().is_none()) {
                 er.request_focus();
             }
-            if let Some(cr) = out_edit.cursor_range {
+            // Using a button lets go of the highlighted words: put them back,
+            // so the next button changes the same ones.
+            if !er.has_focus()
+                && let Some((a, b)) = app.edit_sel
+            {
+                let mut st = egui::text_edit::TextEditState::load(&ctx, edit_id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))));
+                st.store(&ctx, edit_id);
+            } else if let Some(cr) = out_edit.cursor_range {
                 let (a, b) = (cr.primary.index.min(cr.secondary.index), cr.primary.index.max(cr.secondary.index));
                 if app.phone && er.has_focus() {
                     crate::platform::keyboard_sync(&ctx, &typing_key, &text, (a.into(), b.into()));
@@ -977,10 +1011,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) -> Option<Act> {
                 }
             }
             // Keep the item's text (and its spans) in step as you type.
-            if let Some((t, _, runs)) = app.item_mut(id).and_then(|i| i.words_mut(cell))
+            if let Some((t, look, runs)) = app.item_mut(id).and_then(|i| i.words_mut(cell))
                 && *t != text
             {
                 shift_runs(runs, t, &text);
+                look.shift_paras(t, &text);
                 *t = text.clone();
                 app.dirty = true;
                 // a row grows with its words
@@ -1235,7 +1270,7 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
     // no room), kept on the canvas
     // Modern's bar is wider, and keeps clear of the "On this page" card
     let modern_card = app.settings.modern && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("on-this-page-folded"))).unwrap_or(false);
-    let half = if app.settings.modern { 260.0 } else { 190.0 };
+    let half = if app.settings.modern { 280.0 } else { 190.0 };
     let right = if modern_card { area.right() - 290.0 } else { area.right() };
     let x = span.center().x.clamp(area.left() + half, (right - half).max(area.left() + half));
     let below = (pos2(x, (span.bottom() + 16.0).min(area.bottom() - 50.0)), egui::Align2::CENTER_TOP);
@@ -1312,7 +1347,13 @@ fn selection_bar(ui: &mut egui::Ui, app: &mut App, view: &View, area: Rect) -> O
                         }
                     }
                 });
-                if button(ui, "Duplicate", "Make a copy beside it (Ctrl+D)").clicked() {
+                // Text boxes get their paragraph settings here; Duplicate is
+                // under "•••" (and Ctrl+D).
+                if matches!(first.content, Content::Text { .. }) && app.selected.len() == 1 {
+                    if button(ui, "Paragraph", "Line spacing, space between paragraphs, and indents").clicked() {
+                        out = Some(Act::Paragraph);
+                    }
+                } else if button(ui, "Duplicate", "Make a copy beside it (Ctrl+D)").clicked() {
                     out = Some(Act::Duplicate);
                 }
                 let more = button(ui, "•••", "More: arrange, flip, layers, lock…");
@@ -1341,6 +1382,9 @@ fn bar_controls(ui: &mut egui::Ui, app: &mut App, first: &Item, out: &mut Option
             }
             if w::toggle(ui, Face::Text(RichText::new("U").underline()), look.underline, "Underline (Ctrl+U)").clicked() {
                 *out = Some(Act::Underline);
+            }
+            if app.enabled(&Act::Paragraph) {
+                crate::paragraph::button(ui, app, true, out);
             }
             crate::chrome::color_button(ui, app, crate::chrome::Ink::Text);
             if matches!(first.content, Content::Headline { .. }) && ui.button("Edit headline").clicked() {
@@ -2116,6 +2160,7 @@ fn item_menu(ui: &mut egui::Ui, app: &mut App, out: &mut Option<Act>) {
         match app.first_selected().map(|i| &i.content) {
             Some(Content::Text { .. }) => {
                 pick(ui, out, "Text Box Shape...", Act::TextShape);
+                pick(ui, out, "Paragraph Settings...", Act::Paragraph);
                 pick(ui, out, "Apply Speech Bubble", Act::SpeechBubble);
                 pick(ui, out, "Apply Stretch Text", Act::StretchText);
             }

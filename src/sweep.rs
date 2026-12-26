@@ -1367,6 +1367,130 @@ fn sweep_gradient_window() {
     }
 }
 
+/// Paragraph settings the way a person uses them: the whole box, then only
+/// some highlighted words, typing a number, and undo.
+#[test]
+#[ignore]
+fn sweep_paragraphs() {
+    let _lock = sandbox();
+    for modern in [false, true] {
+        let mut h = Harness::new(Look::Light, Accent::Teal, modern);
+        let ctx = h.ctx.clone();
+        let id = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Text").unwrap().1;
+        h.reset(Some(id));
+        h.shell.app.undo.clear();
+        let before = h.shell.app.doc.clone();
+        let text = h.shell.app.item(id).unwrap().words(None).unwrap().0.clone();
+        let press = |h: &mut Harness, name: &str| {
+            let t = h.targets.iter().find(|t| t.label == name).unwrap_or_else(|| panic!("no \"{name}\" in {:?}", h.targets.iter().map(|t| &t.label).collect::<Vec<_>>())).rect.center();
+            h.click(t);
+        };
+        let paras = |h: &Harness| (0..3).map(|k| h.shell.app.item(id).unwrap().look().unwrap().para(k)).collect::<Vec<_>>();
+        let spacing = |h: &Harness| paras(h).iter().map(|p| p.line).collect::<Vec<_>>();
+        // from the text bar
+        press(&mut h, "Line spacing and paragraph settings");
+        press(&mut h, "1.15");
+        assert_eq!(spacing(&h), [1.15; 3]);
+        // the window, for everything in the box
+        press(&mut h, "Line spacing and paragraph settings");
+        press(&mut h, "Paragraph Settings...");
+        assert_eq!(h.open_count(), 1);
+        press(&mut h, "1.35");
+        assert_eq!(spacing(&h), [1.35; 3]);
+        press(&mut h, "Line spacing: More");
+        assert_eq!(spacing(&h), [1.4; 3]);
+        press(&mut h, "Space after: More");
+        press(&mut h, "Hanging");
+        let p = paras(&h)[2];
+        assert_eq!((p.line, p.after, p.first), (1.4, 1.0, -0.25));
+        assert_eq!(h.shell.app.undo.len(), 2, "one step for the bar, one for the window");
+        // now typing in the box, with the middle paragraph highlighted
+        h.shell.app.editing = Some((id, text.clone()));
+        h.frames(3);
+        let edit = egui::Id::new(("table-cell", id, None::<usize>));
+        let at = text.find('\n').unwrap() + 2;
+        let mut st = egui::text_edit::TextEditState::load(&ctx, edit).unwrap();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(at), egui::text::CCursor::new(at + 3))));
+        st.store(&ctx, edit);
+        h.frames(3);
+        assert_eq!(h.shell.app.edit_sel, Some((at, at + 3)));
+        press(&mut h, "2.00");
+        assert_eq!(spacing(&h), [1.4, 2.0, 1.4]);
+        assert_eq!(h.shell.app.edit_sel, Some((at, at + 3)), "still highlighted");
+        // any number can be typed, with a comma too
+        for (typed, line) in [("1.27", 1.27), ("1,8", 1.8), ("99", 5.0)] {
+            press(&mut h, "Line spacing");
+            h.frame(vec![Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }]);
+            for c in typed.chars() {
+                h.frame(vec![Event::Text(c.to_string())]);
+                h.frame(vec![]);
+            }
+            h.frame(vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+            h.frames(3);
+            assert_eq!(spacing(&h), [1.4, line, 1.4], "typing {typed}");
+        }
+        assert_eq!(h.shell.app.item(id).unwrap().words(None).unwrap().0, &text, "the number didn't go in the text");
+        press(&mut h, "Done");
+        h.shell.app.commit_edit();
+        assert_eq!(h.open_count(), 0);
+        while !h.shell.app.undo.is_empty() {
+            h.shell.app.run(Act::Undo, &ctx);
+        }
+        assert!(h.shell.app.doc == before);
+        // the bar floating over a text box in the Classic layout
+        if !modern {
+            h.reset(Some(id));
+            assert!(!h.targets.iter().any(|t| t.label == "Duplicate" && t.rect.top() > 150.0), "Paragraph takes Duplicate's place");
+            press(&mut h, "Paragraph");
+            assert_eq!(h.open_count(), 1);
+            press(&mut h, "1.50");
+            assert_eq!(spacing(&h), [1.5; 3]);
+        }
+        // not for headlines
+        let title = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Headline").unwrap().1;
+        h.reset(Some(title));
+        assert!(!h.shell.app.enabled(&Act::Paragraph));
+    }
+}
+
+/// Words being typed sit where they'll be drawn, whatever their paragraphs.
+#[test]
+#[ignore]
+fn sweep_typing_matches_paragraphs() {
+    use crate::model::Align;
+    let _lock = sandbox();
+    let mut h = Harness::new(Look::Light, Accent::Teal, false);
+    let id = one_of_each(&h.shell.app).into_iter().find(|k| k.0 == "Text").unwrap().1;
+    let text = "First words\n\nSecond part that is long enough to wrap onto more lines than only one, at any size\nLast";
+    for align in [Align::Left, Align::Center, Align::Right] {
+        let tops = |h: &mut Harness, line: f32, before: f32| {
+            h.reset(Some(id));
+            if let Some(crate::model::Item { content: Content::Text { text: t, look, .. }, .. }) = h.shell.app.item_mut(id) {
+                *t = text.into();
+                look.align = align;
+                look.set_paras(vec![crate::paragraph::Para { line, before, left: 0.3, first: -0.2, ..Default::default() }]);
+            }
+            h.shell.app.editing = Some((id, text.into()));
+            h.frames(4);
+            h.texts.iter().filter(|t| text.starts_with(&t.0)).map(|t| t.1).collect::<Vec<_>>()
+        };
+        let (scale, ..): (f32, Pos2, usize, usize) = h.ctx.data(|d| d.get_temp(egui::Id::new("canvas-memo"))).unwrap();
+        let one = tops(&mut h, 1.0, 0.0);
+        let two = tops(&mut h, 2.0, 0.0);
+        let apart = tops(&mut h, 1.0, 36.0);
+        assert!(one.len() >= 4, "{align:?}: {one:?}");
+        assert_eq!(one.len(), two.len());
+        let last = one.len() - 1;
+        let grew = (two[last].top() - two[0].top()) / (one[last].top() - one[0].top());
+        assert!((grew - 2.0).abs() < 0.06, "{align:?}: twice as far apart, not {grew}");
+        let more = (apart[last].top() - apart[0].top()) - (one[last].top() - one[0].top());
+        assert!((more - 1.5 * scale).abs() < 3.0, "{align:?}: three gaps of half an inch, not {}", more / scale);
+        for r in one.iter().chain(&two).chain(&apart) {
+            assert!(r.width() > 1.0 && r.left() > 0.0);
+        }
+    }
+}
+
 /// Words over other words, or half over a button, among what's new on the
 /// screen since `before`.
 fn overlaps(h: &Harness, before: &(Vec<Target>, Vec<(String, Rect)>)) -> Vec<String> {

@@ -34,6 +34,8 @@ never come. If PrintCraft is close to what you need, fork it and make it your ow
 * **Text**: text boxes, headlines with 17 effects (blends, outlines, shadows, neon, perspective…) and arch, wave
   and bulge bends, text inside 28 shapes, speech bubbles, seals, large initial capitals, numbers and handwritten
   signatures.
+* **Paragraphs**: any line spacing (1.00, 1.15, 1.35, 2.00…), space before and after, and left, right, first-line and
+  hanging indents, for a whole text box or just the paragraphs you highlight.
 * **Fonts**: every font on your computer, two bundled open fonts, and free online fonts from
   [Fontsource](https://fontsource.org/) with previews, on the computer and in the browser. You can add font files too. Use the arrow keys in the font list to try fonts on your
   text as you go.

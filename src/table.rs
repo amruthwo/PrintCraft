@@ -300,6 +300,13 @@ impl Table {
     pub fn merge(&mut self, b: Block) {
         let cells = self.in_block(b);
         let words: Vec<String> = cells.iter().map(|i| self.cells[*i].text.trim_end().to_string()).filter(|t| !t.is_empty()).collect();
+        // each paragraph brings its spacing and indents
+        let paras: Vec<_> = cells
+            .iter()
+            .map(|i| &self.cells[*i])
+            .filter(|c| !c.text.trim_end().is_empty())
+            .flat_map(|c| (0..crate::paragraph::count(c.text.trim_end())).map(|k| c.look.para(k)))
+            .collect();
         let keep = self.index(b.0, b.1);
         let one_text = words.len() <= 1 && !self.cells[keep].text.is_empty();
         for i in cells {
@@ -313,6 +320,9 @@ impl Table {
         let c = &mut self.cells[keep];
         if !one_text {
             c.text = words.join("\n");
+            if !paras.is_empty() {
+                c.look.set_paras(paras);
+            }
             c.runs.retain(|r| r.end <= c.text.chars().count());
         }
         (c.across, c.down) = (b.3 - b.1 + 1, b.2 - b.0 + 1);

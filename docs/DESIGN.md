@@ -163,6 +163,24 @@ Headline outlines are drawn around all the letters together (stroked on a
 layer, the letters' insides cleared), so joined letters in script fonts
 don't show lines where they meet.
 
+## Paragraphs
+
+Text boxes and table cells keep line spacing, space before and after, and
+indents for each paragraph (`src/paragraph.rs`; `paras` in the text's look).
+Entry N is for paragraph N, and the last entry goes for the rest too, so one
+entry sets a whole box and a plain box has none.
+
+- **Line spacing** multiplies the line's own height. The extra room goes
+  below a line, so the first line doesn't move, and after the last line it
+  doesn't count.
+- **Before and after** add up between two paragraphs, in points.
+- **Indents** are in inches. A hanging indent is a negative first line: the
+  first line starts at the left indent and the others further in.
+- Point sizes and inches grow and shrink with the letters when words are
+  fitted to their box or a group is resized.
+- While typing, each paragraph is laid out on its own and the rows are then
+  moved into place, so the words sit where they'll print.
+
 ## Headline warp
 
 Before an arch, wave or bulge is applied, letter outlines are flattened into

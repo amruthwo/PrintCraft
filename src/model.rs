@@ -74,6 +74,10 @@ pub struct TextLook {
     pub color: Rgba,
     pub align: Align,
     pub valign: VAlign,
+    /// Spacing and indents, a paragraph each; the last one goes for the rest
+    /// too, and none means plain (see paragraph.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paras: Vec<crate::paragraph::Para>,
 }
 
 impl Default for TextLook {
@@ -87,6 +91,7 @@ impl Default for TextLook {
             color: Rgba::BLACK,
             align: Align::Left,
             valign: VAlign::Top,
+            paras: Vec::new(),
         }
     }
 }
@@ -539,6 +544,7 @@ impl Item {
     pub fn scale_text(&mut self, k: f32) {
         let spans = |look: &mut TextLook, runs: &mut Vec<Span>| {
             look.size *= k;
+            look.scale_paras(k);
             runs.iter_mut().filter_map(|r| r.size.as_mut()).for_each(|s| *s *= k);
         };
         match &mut self.content {
@@ -568,10 +574,10 @@ impl Item {
             _ => None,
         }
     }
-    pub fn words_mut(&mut self, cell: Option<usize>) -> Option<(&mut String, &TextLook, &mut Vec<Span>)> {
+    pub fn words_mut(&mut self, cell: Option<usize>) -> Option<(&mut String, &mut TextLook, &mut Vec<Span>)> {
         match &mut self.content {
             Content::Text { text, look, runs, .. } => Some((text, look, runs)),
-            Content::Table(t) => t.cells.get_mut(cell?).map(|c| (&mut c.text, &c.look, &mut c.runs)),
+            Content::Table(t) => t.cells.get_mut(cell?).map(|c| (&mut c.text, &mut c.look, &mut c.runs)),
             _ => None,
         }
     }

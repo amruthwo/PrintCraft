@@ -34,6 +34,7 @@ mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 mod gfx;
 mod gradient;
+mod paragraph;
 mod icons;
 #[cfg(target_os = "macos")]
 mod macdrop;

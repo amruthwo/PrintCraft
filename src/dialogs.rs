@@ -154,6 +154,7 @@ pub enum Dialog {
     Effects { which: u8, amount: f32, angle: f32, size: f32, color: Rgba, style: u8 },
     TextShape,
     Backdrop,
+    Paragraph,
     Gradient(Box<crate::gradient::State>),
     /// Insert Table, or Table Look.
     Table(crate::table::State),
@@ -1286,6 +1287,7 @@ fn show(ctx: &egui::Context, app: &mut App, d: &mut Dialog, acts: &mut Vec<Act>)
                 close = true;
             }
         }
+        Dialog::Paragraph => crate::paragraph::window(ctx, app, &mut open, &mut close),
         Dialog::Gradient(g) => crate::gradient::window(ctx, app, g, &mut open, &mut close),
         Dialog::Table(t) => crate::table::window(ctx, app, t, &mut open, &mut close),
         Dialog::Backdrop => {

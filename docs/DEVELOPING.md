@@ -132,7 +132,7 @@ the window and quits. Switches (environment variables):
 
 | Variable | Values |
 |---|---|
-| `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish), `blends` (gradients and tables); otherwise a poster |
+| `PRINTCRAFT_SAMPLE` | `card` (a 3-page card), `calendar` (a filled month), `lines` (every line style and flourish), `blends` (gradients and tables), `paragraphs` (line spacing and indents); otherwise a poster |
 | `PRINTCRAFT_LAYOUT` | `modern` or `touch` |
 | `PRINTCRAFT_FRAMES` | frames to draw before the picture is taken, when something has to download first |
 | `PRINTCRAFT_SIZE` | the window's size, such as `390x844` (phone-sized windows get the phone layout, `phone.rs`) |
@@ -146,7 +146,7 @@ the window and quits. Switches (environment variables):
 | `PRINTCRAFT_RULERS` | `1`: the touch layout's rulers, with two guidelines |
 | `PRINTCRAFT_PROJECTS` | how many projects are open |
 | `PRINTCRAFT_TABS` | presses Tab N times (to check the keyboard focus ring) |
-| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `missing-fonts` (the offer to get a design's fonts), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `table` and `table-typing` (with the `blends` sample: a table with cells chosen, or being typed in), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
+| `PRINTCRAFT_OPEN` | `google` (the Pictures window), `new` / `new-calendar` (New Project), `pagesetup`, `report`, `update` (a real check), `update-found` (a made-up new version), `missing-fonts` (the offer to get a design's fonts), `save`, `quit` and `recover` (the questions about unsaved work), `settings[:<section>]` (0 Look … 6 Troubleshooting), `drop-choice` (a picture dropped onto a picture), `components` (every control in the current style), `color:<0|1|2>` (the color chooser on its Swatches, Custom or Goes with tab), `table` and `table-typing` (with the `blends` sample: a table with cells chosen, or being typed in), `typing` (the first text box being typed in), `tool:<words>` (runs the first tool or menu item whose name has those words, e.g. `tool:address book`), `welcome` (the start window), or `photo:<tool>[:<cut-out tool>]` (the Photo Editor on a made-up photo; tools 0 crop … 5 cut out, 6 touch up; cut-out tool 0 starts with a heart shape, 2 with a magic-wand pick; touch up starts with the blue ball touched out, zoomed in with `photo:6:2`) |
 
 A check picture never changes anything outside the app: settings aren't
 saved, and web pages, folders, file pickers, printers and the clipboard are
